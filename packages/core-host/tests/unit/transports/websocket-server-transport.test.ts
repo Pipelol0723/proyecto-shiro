@@ -302,9 +302,9 @@ describe('WebSocketServerTransport', () => {
     client.send(serializeEnvelope('user:message', { text: 'válido', userId: 'u1' }));
 
     await vi.waitFor(() => {
-      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith('user:message', { text: 'válido', userId: 'u1' });
     });
-    expect(handler).toHaveBeenCalledWith('user:message', { text: 'válido', userId: 'u1' });
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
   it('clientCount decrementa cuando un cliente se desconecta', async () => {
