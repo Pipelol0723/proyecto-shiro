@@ -133,3 +133,24 @@ La decisión original (structured outputs por provider) sigue siendo correcta �
 - [ADR 0005](0005-typed-events-string-literals.md) — `EventMap` tipado define la forma del payload.
 - [Ollama Structured Outputs](https://ollama.com/blog/structured-outputs) — referencia externa.
 - [Anthropic Tool Use](https://docs.claude.com/en/docs/build-with-claude/tool-use) — referencia externa.
+
+## Nota 2026-11-28
+
+Enmienda, implementada en el mismo PR. El conjunto de emociones pasa de cinco a nueve. Lo decidió el dueño el 2026-11-28 al fijar el sistema de expresiones del personaje ([biblia](../design/shiro-character-bible.md), §6.2): se añaden `sorprendida`, `feliz`, `avergonzada` y `somnolienta`. Las cinco anteriores no cambian, así que lo que ya está guardado en la memoria sigue siendo válido.
+
+Esta nota fija tres cosas más.
+
+**1. El modelo sabe cuándo usar cada una.** Con cinco bastaba la lista de nombres de la sección `FORMATO DE SALIDA`. Con nueve, no: «feliz» y «divertida», o «vulnerable» y «avergonzada», se confunden. El personaje puede dar una frase por emoción (`emotions.<emoción>.when` en su YAML) y el prompt las lista una por línea. Las frases son del personaje y no del código, porque la contención de Shiro («subexpresa», biblia §6.3) no vale para otro. Sin frases, el prompt lista los nombres como antes. La lista sale siempre del enum: una clave del YAML que el código no conoce no llega al modelo.
+
+**2. Lo que no es una emoción no entra.** `asleep` (dormida) y `yawn` (bostezo) son caras del avatar: las pide la presencia ([ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md)) o un gesto, no la respuesta del modelo. `somnolienta` sí es una emoción de la respuesta. Que el avatar se adormile solo cuando nadie le habla es otra cosa y queda fuera.
+
+**3. Dónde se toca al añadir una emoción.** Las consecuencias decían «tres sitios». Hoy son más:
+
+- el enum (`types/emotions.ts`);
+- el YAML del personaje: voz (`tts_stability`, `tts_style`), expresión y cuándo;
+- los alias del modelo Live2D provisional;
+- en el cliente, la cara por parámetros, el color del orbe en cada tema y la lista de la pantalla del personaje.
+
+Los esquemas de los dos LLM salen del enum y no se tocan. Los mapas del cliente son `Record<Emotion, …>` y dejan de compilar hasta que se completan. Lo que el compilador no ve tiene un test: el YAML, los alias y los temas. El modelo por capas lleva su propio mapa en el manifiesto ([ADR 0028](0028-avatar-motores-y-manifiesto.md)).
+
+Sin medir todavía: cómo reparte entre nueve el modelo local. La degradación no cambia: una emoción ausente o desconocida sigue siendo `neutral`.

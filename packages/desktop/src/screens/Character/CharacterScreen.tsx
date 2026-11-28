@@ -60,6 +60,10 @@ export function CharacterScreen(): JSX.Element {
                 ['pensativa', 'thinking'],
                 ['molesta', 'annoyed'],
                 ['vulnerable', 'soft'],
+                ['sorprendida', 'surprise'],
+                ['feliz', 'happy'],
+                ['avergonzada', 'shy'],
+                ['somnolienta', 'sleepy'],
               ] as const
             ).map(([emotion, avatar]) => (
               <li key={emotion} className={styles.emotion}>

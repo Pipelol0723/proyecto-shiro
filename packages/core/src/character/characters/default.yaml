@@ -98,30 +98,61 @@ interaction_rules:
 
 # Mapeo de emociones a parámetros del TTS y del avatar.
 # `tts_stability` lo usa ElevenLabs; `tts_style` (en inglés) lo envía Gemini
-# como estilo de la frase (ADR 0034 §2).
+# como estilo de la frase (ADR 0034 §2). `when` va al prompt: le dice al
+# modelo cuándo usar cada emoción. Shiro subexpresa (biblia, §6.3): las frases
+# piden contención.
 # Las claves deben pertenecer al enum `Emotion` (packages/core/src/types/emotions.ts).
 emotions:
   neutral:
     tts_stability: 0.75
     tts_style: 'calm, quiet and matter-of-fact'
     avatar_expression: 'idle'
+    when: 'lo normal: calma, datos, casi todas las respuestas'
 
   divertida:
     tts_stability: 0.65
     tts_style: 'dry amusement, a faint half-smile in the voice, not laughing'
     avatar_expression: 'smirk'
+    when: 'ironía o algo que te hace gracia; media sonrisa, no carcajada'
 
   pensativa:
     tts_stability: 0.82
     tts_style: 'thoughtful and slow, thinking out loud'
     avatar_expression: 'thinking'
+    when: 'cuando razonas, dudas o piensas en voz alta'
 
   molesta:
     tts_stability: 0.88
     tts_style: 'mildly annoyed but contained, flat and curt'
     avatar_expression: 'annoyed'
+    when: 'fastidio contenido; un mohín, no un enfado'
 
   vulnerable:
     tts_stability: 0.55
     tts_style: 'soft, a little hesitant, quietly warm'
     avatar_expression: 'soft'
+    when: 'preocupación o ternura que se te escapa; pocas veces'
+
+  sorprendida:
+    tts_stability: 0.5
+    tts_style: 'a small startled lift, quick and quiet, not shouting'
+    avatar_expression: 'surprise'
+    when: 'sobresalto o asombro de verdad; no ante cualquier novedad'
+
+  feliz:
+    tts_stability: 0.6
+    tts_style: 'genuinely warm and pleased, a quiet smile in the voice'
+    avatar_expression: 'happy'
+    when: 'alegría sincera, sin ironía; se gana, úsala poco'
+
+  avergonzada:
+    tts_stability: 0.5
+    tts_style: 'flustered and quiet, slightly rushed, as if looking away'
+    avatar_expression: 'shy'
+    when: 'cuando te elogian o te pillan en algo'
+
+  somnolienta:
+    tts_stability: 0.85
+    tts_style: 'drowsy and slow, low energy, almost murmuring'
+    avatar_expression: 'sleepy'
+    when: 'cansancio, o una conversación de madrugada'

@@ -59,8 +59,7 @@ Todas estas piezas son **provisionales**.
 
 El modelo trae once caras: las nueve emociones (`idle`, `smirk`, `thinking`,
 `annoyed`, `soft`, `surprise`, `happy`, `shy`, `sleepy`) y dos que no lo son,
-`asleep` y `yawn`. El núcleo conoce hoy cinco emociones; las otras cuatro
-están mapeadas en el manifiesto y no se usan hasta que se amplíe.
+`asleep` y `yawn`. El núcleo conoce las nueve emociones desde el 2026-11-28.
 
 La cara en blanco de `chibi_layers.py` rellena de piel toda la zona del ojo.
 Donde la punta exterior de la pestaña pisaba el mechón lateral eso deja un

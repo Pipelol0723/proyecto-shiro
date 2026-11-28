@@ -35,16 +35,16 @@ them (it sets `theme-<name>` on `document.body`).
 There are **no utility classes and no styling props** — you style your own
 layout with these tokens (all defined per theme, so they adapt automatically):
 
-| Family        | Tokens                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Surface / bg  | `--bg`, `--bg-grad`, `--surface`, `--surface-solid`, `--surface-border`, `--surface-hover`                         |
-| Text          | `--ink`, `--ink-mute`, `--ink-faint`                                                                               |
-| Accent        | `--accent`, `--accent-soft`, `--accent-2`                                                                          |
-| Emotion (Orb) | `--neutral-color`, `--divertida-color`, `--pensativa-color`, `--molesta-color`, `--vulnerable-color`, `--orb-halo` |
-| Radius        | `--radius-sm` (8) `--radius-md` (14) `--radius-lg` (22) `--radius-xl` (32)                                         |
-| Fonts         | `--font-display`, `--font-body`, `--font-mono`                                                                     |
-| Elevation     | `--shadow-md`, `--shadow-lg`                                                                                       |
-| Easing        | `--ease-out`, `--ease-in-out`                                                                                      |
+| Family        | Tokens                                                                                                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Surface / bg  | `--bg`, `--bg-grad`, `--surface`, `--surface-solid`, `--surface-border`, `--surface-hover`                                                                                                               |
+| Text          | `--ink`, `--ink-mute`, `--ink-faint`                                                                                                                                                                     |
+| Accent        | `--accent`, `--accent-soft`, `--accent-2`                                                                                                                                                                |
+| Emotion (Orb) | `--neutral-color`, `--divertida-color`, `--pensativa-color`, `--molesta-color`, `--vulnerable-color`, `--sorprendida-color`, `--feliz-color`, `--avergonzada-color`, `--somnolienta-color`, `--orb-halo` |
+| Radius        | `--radius-sm` (8) `--radius-md` (14) `--radius-lg` (22) `--radius-xl` (32)                                                                                                                               |
+| Fonts         | `--font-display`, `--font-body`, `--font-mono`                                                                                                                                                           |
+| Elevation     | `--shadow-md`, `--shadow-lg`                                                                                                                                                                             |
+| Easing        | `--ease-out`, `--ease-in-out`                                                                                                                                                                            |
 
 Icons (`IconChat`, `IconModules`, `IconCharacter`, `IconAvatar`, `IconSetup`,
 `IconMic`, `IconSend`) are line glyphs that draw in `currentColor` and take a

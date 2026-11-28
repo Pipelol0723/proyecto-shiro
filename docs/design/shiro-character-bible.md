@@ -238,9 +238,10 @@ está acotado al modelo de prueba).
 
 ### 6.2. Expresiones nuevas (decididas el 2026-11-28)
 
-El set pasa de cinco emociones a nueve. Las cuatro nuevas ya están dibujadas
-en la chibi; **en el código faltan**: `emotions.ts` sigue con cinco, y hasta
-que se amplíe estas caras no las pide nadie.
+El set pasa de cinco emociones a nueve. Las cuatro nuevas están dibujadas
+en la chibi y, desde ese mismo día, en el código: `emotions.ts` tiene las
+nueve y el personaje le dice al modelo cuándo usar cada una (nota 2026-11-28
+del [ADR 0014](../adr/0014-llm-structured-output-text-emotion.md)).
 
 | Emoción       | Expresión  | Cuándo                   | Por qué encaja                              |
 | ------------- | ---------- | ------------------------ | ------------------------------------------- |
