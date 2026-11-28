@@ -286,6 +286,7 @@ _(La condición «`release.yml` con Actions por SHA y clave nueva» ya no está 
 
 **Esfuerzo:** núcleo ≈ 26,5 h · recortables ≈ 15 h · total ≈ 41,5 h. Candidato a sustituir un recortable si el diario muestra recuerdos duplicados: L-BUG-06 (drainer idempotente).
 
+- **P-30, en curso (2026-11-28).** Hecha la primera mitad (L-TEST-05, PR #196): dobles de prueba compartidos (modelo con `generateWithTools`, router, memoria y herramientas) y 16 tests de la rama de herramientas del pipeline y de dos turnos seguidos; uno fija que hoy no hay cola, y lo cambiará IN-1. Falta la segunda (L-TEST-07): que el e2e del arranque no pase por el camino de error y quitar las esperas reales.
 - **P-30 antes de P-31a.** El SDK es el módulo más caro de romper (tool-use y self-dev): sin tests de la rama real, una subida mayor es a ciegas.
 - **P-31c después de P-32.** Orden de los PRs que tocan `anthropic-llm.ts`: P-30 → P-31a → P-32 → P-31c, para que cada uno toque el loop una vez y con el anterior ya fusionado.
 - **P-35 antes del protocolo.** La URL se publica ya por el canal que existe (`system:health`), y P-41b solo la mueve al `hello`. No se inventa un canal provisional.
