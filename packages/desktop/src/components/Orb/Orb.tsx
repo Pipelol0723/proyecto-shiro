@@ -2,7 +2,7 @@
  * Orb — placeholder visual del avatar (ADR 0009).
  *
  * SVG metaball animado que reacciona a 4 estados del companion:
- * - emotion: gradiente de color (neutral/divertida/pensativa/molesta/vulnerable).
+ * - emotion: gradiente de color, uno por emoción (`--<emoción>-color` del tema).
  * - speaking: amplitud pulsante (escala el SVG con la "voz").
  * - listening: anillos giran más rápido + halo más intenso.
  * - thinking: partículas orbitando alrededor del orb.
@@ -31,6 +31,10 @@ const EMOTION_TO_VAR: Record<Emotion, string> = {
   pensativa: '--pensativa-color',
   molesta: '--molesta-color',
   vulnerable: '--vulnerable-color',
+  sorprendida: '--sorprendida-color',
+  feliz: '--feliz-color',
+  avergonzada: '--avergonzada-color',
+  somnolienta: '--somnolienta-color',
 };
 
 export function Orb(props: OrbProps): JSX.Element {

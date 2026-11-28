@@ -10,7 +10,8 @@
  * - Los campos **opcionales** enriquecen el prompt si están, pero no
  *   son esenciales — un personaje puede definirse mínimamente.
  * - `emotions` lo leen los módulos TTS (`tts_stability` para ElevenLabs,
- *   `tts_style` para Gemini) y el AvatarModule, no el LLM.
+ *   `tts_style` para Gemini) y el AvatarModule. Su campo `when` sí llega
+ *   al LLM: el prompt le dice con él cuándo usar cada emoción.
  */
 
 import { z } from 'zod';
@@ -48,6 +49,8 @@ const EmotionMappingSchema = z.record(
     /** Frase de estilo (en inglés) que GeminiTTS envía como `speech_metadata.style`. */
     tts_style: z.string().trim().min(1).optional(),
     avatar_expression: z.string().optional(),
+    /** Cuándo usar la emoción, en una frase. Va al prompt (FORMATO DE SALIDA). */
+    when: z.string().trim().min(1).optional(),
   }),
 );
 

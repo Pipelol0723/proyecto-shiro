@@ -122,7 +122,7 @@ describe('buildSystemPrompt', () => {
         feliz: { when: 'alegría sincera, no irónica' },
         neutral: { tts_stability: 0.7 },
       },
-    } as Character);
+    });
     expect(prompt).toContain('- feliz: alegría sincera, no irónica');
     // Una emoción sin indicación sale igual, con su nombre: no se pierde ninguna.
     expect(prompt).toMatch(/^- neutral$/m);
@@ -134,7 +134,7 @@ describe('buildSystemPrompt', () => {
     const prompt = buildSystemPrompt({
       ...MINIMAL,
       emotions: { furiosa: { when: 'nunca' }, feliz: { when: 'alegría sincera' } },
-    } as Character);
+    });
     expect(prompt).not.toContain('furiosa');
   });
 

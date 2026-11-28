@@ -40,8 +40,12 @@
  * - `soft → default`: Hiyori no tiene una expresión vulnerable / suave;
  *   default es la opción más neutral hasta el modelo definitivo.
  *
- * Las expresiones de Hiyori que NO usamos (`surprise`) quedan no mapeadas
- * — el modelo definitivo de Shiro tampoco las usará probablemente.
+ * Las cuatro expresiones del 2026-11-28:
+ *
+ * - `surprise → surprise`: Hiyori la trae tal cual.
+ * - `happy → smile`: la misma sonrisa que el smirk; Hiyori no distingue.
+ * - `shy → default` y `sleepy → default`: no tiene nada parecido. El rubor
+ *   y los párpados los pone el cliente con parámetros (`expression-map.ts`).
  */
 export const HIYORI_EXPRESSION_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   idle: 'default',
@@ -49,4 +53,8 @@ export const HIYORI_EXPRESSION_ALIASES: Readonly<Record<string, string>> = Objec
   thinking: 'default',
   annoyed: 'anger',
   soft: 'default',
+  surprise: 'surprise',
+  happy: 'smile',
+  shy: 'default',
+  sleepy: 'default',
 });

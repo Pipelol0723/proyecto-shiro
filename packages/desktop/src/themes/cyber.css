@@ -31,6 +31,10 @@
   --pensativa-color: #b366ff;
   --molesta-color: #ff3344;
   --vulnerable-color: #4a90c9;
+  --sorprendida-color: #ff2bb0;
+  --feliz-color: #7dff6a;
+  --avergonzada-color: #ff7ab8;
+  --somnolienta-color: #6f7bd9;
 
   --shadow-lg: 0 0 60px -10px rgba(0, 255, 225, 0.2), 0 0 1px 1px rgba(0, 255, 225, 0.08) inset;
   --shadow-md: 0 0 20px -5px rgba(0, 255, 225, 0.15);

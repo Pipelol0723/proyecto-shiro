@@ -94,7 +94,7 @@ export function buildSystemPrompt(character: Character): string {
   }
 
   // ─── Formato de salida (obligatorio, refuerza ADR 0014) ───
-  sections.push(buildOutputFormatSection());
+  sections.push(buildOutputFormatSection(character));
 
   return sections.join('\n\n');
 }
@@ -105,13 +105,28 @@ export function buildSystemPrompt(character: Character): string {
  * `tool_use` en Anthropic). En la práctica el refuerzo es necesario
  * porque ningún provider enforza `required` de forma 100% estricta
  * con inputs cortos.
+ *
+ * Si el personaje dice cuándo usar alguna emoción (`emotions.<emoción>.when`),
+ * la lista sale con una línea por emoción. Con nueve para elegir, los nombres
+ * solos no bastan: «feliz» y «divertida» se confunden. La lista sale siempre
+ * del enum, no del personaje: una clave que el código no conoce no llega al
+ * modelo.
  */
-function buildOutputFormatSection(): string {
-  const emotionList = [...EMOTIONS].join(', ');
-  return [
+function buildOutputFormatSection(character: Character): string {
+  const mapping = character.emotions ?? {};
+  const hasHints = EMOTIONS.some((emotion) => mapping[emotion]?.when !== undefined);
+  const lines = [
     'FORMATO DE SALIDA',
     'Cada respuesta debe incluir SIEMPRE el campo "emotion" con uno de:',
-    emotionList + '.',
-    'Es obligatorio — nunca lo omitas. Si dudas, usa "neutral".',
-  ].join('\n');
+  ];
+  if (hasHints) {
+    for (const emotion of EMOTIONS) {
+      const when = mapping[emotion]?.when;
+      lines.push(when === undefined ? `- ${emotion}` : `- ${emotion}: ${when}`);
+    }
+  } else {
+    lines.push([...EMOTIONS].join(', ') + '.');
+  }
+  lines.push('Es obligatorio — nunca lo omitas. Si dudas, usa "neutral".');
+  return lines.join('\n');
 }

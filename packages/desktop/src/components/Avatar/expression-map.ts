@@ -34,6 +34,10 @@ export const EMOTION_EXPRESSION_NAME: Readonly<Record<Emotion, string>> = {
   pensativa: 'default',
   molesta: 'anger',
   vulnerable: 'default',
+  sorprendida: 'surprise',
+  feliz: 'smile',
+  avergonzada: 'default',
+  somnolienta: 'default',
 };
 
 /**
@@ -88,6 +92,40 @@ const EMOTION_FACE_TARGETS: Readonly<Record<Emotion, Partial<Record<FaceParamId,
     ParamBrowRY: 0.6,
     ParamBrowLForm: 0.4,
     ParamBrowRForm: 0.4,
+  },
+  // Cejas arriba y boca sin sonrisa. Los ojos «muy abiertos» no se tocan:
+  // la apertura es del parpadeo.
+  sorprendida: {
+    ParamMouthForm: -0.2,
+    ParamBrowLY: 0.9,
+    ParamBrowRY: 0.9,
+  },
+  // Sonrisa contenida y ojos en arco: más ojo y menos boca que el smirk.
+  feliz: {
+    ParamMouthForm: 0.8,
+    ParamEyeLSmile: 1,
+    ParamEyeRSmile: 1,
+    ParamCheek: 0.6,
+    ParamBrowLY: 0.3,
+    ParamBrowRY: 0.3,
+  },
+  // Mira a un lado, rubor fuerte.
+  avergonzada: {
+    ParamMouthForm: -0.2,
+    ParamCheek: 1,
+    ParamBrowLY: 0.3,
+    ParamBrowRY: 0.3,
+    ParamBrowLForm: 0.3,
+    ParamBrowRForm: 0.3,
+    ParamEyeBallX: 0.5,
+  },
+  // Cejas caídas y ojos entornados (con la forma, no con la apertura).
+  somnolienta: {
+    ParamMouthForm: -0.1,
+    ParamEyeLSmile: 0.3,
+    ParamEyeRSmile: 0.3,
+    ParamBrowLY: -0.4,
+    ParamBrowRY: -0.4,
   },
 };
 

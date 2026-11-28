@@ -147,8 +147,7 @@ Definidas por rasgos en `expressions.json`. Resumen:
 | `yawn`     | — (gesto)            | Ojos cerrados, boca abierta              |
 
 Las nueve primeras son las emociones (decidido, P, 2026-11-28). El código
-todavía conoce cinco: las cuatro nuevas están dibujadas y mapeadas en el
-manifiesto de la chibi, y no se usan hasta que se amplíe `emotions.ts`.
+las conoce desde ese día (`emotions.ts`).
 
 **Regla de oro: Shiro subexpresa.** Y una regla técnica: ninguna expresión
 toca la boca que habla ni el parpadeo. La «o» de la sorpresa es la forma de
