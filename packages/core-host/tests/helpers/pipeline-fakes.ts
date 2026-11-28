@@ -53,8 +53,6 @@ export interface FakeToolCall {
 export interface FakeLLMOptions {
   /** Lo que contesta; por defecto, `<id> responde`. Puede depender de la petición. */
   response?: LLMResponse | ((request: LLMRequest) => LLMResponse);
-  /** `generate` rechaza con este error. */
-  error?: Error;
   /**
    * Con valor (aunque sea vacío), el modelo sabe usar herramientas:
    * `generateWithTools` existe y pide estas, en orden. Sin valor, el método no
@@ -63,6 +61,8 @@ export interface FakeLLMOptions {
   toolScript?: readonly FakeToolCall[];
   /** `generateWithTools` rechaza con este error antes de pedir nada. */
   toolsError?: Error;
+  /** `generateWithTools` rechaza con este error después de las herramientas. */
+  failAfterTools?: Error;
   /** Cada llamada espera a esto antes de contestar. */
   hold?: (request: LLMRequest) => Promise<void>;
 }
@@ -92,7 +92,6 @@ export function makeFakeLLM(id: string, opts: FakeLLMOptions = {}): FakeLLM {
     generate: async (request) => {
       requests.push(request);
       await opts.hold?.(request);
-      if (opts.error !== undefined) throw opts.error;
       return respond(request);
     },
   };
@@ -106,6 +105,7 @@ export function makeFakeLLM(id: string, opts: FakeLLMOptions = {}): FakeLLM {
         const outcome = await options.executeTool(call.name, call.args);
         toolOutcomes.push({ name: call.name, ...outcome });
       }
+      if (opts.failAfterTools !== undefined) throw opts.failAfterTools;
       return respond(request);
     };
   }

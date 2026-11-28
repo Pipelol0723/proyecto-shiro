@@ -7,13 +7,13 @@
  * herramientas al modelo, que el permiso va y vuelve por el bus, que lo hecho
  * queda en la memoria y qué pasa si el bucle falla (ADR 0022 §4 a §6).
  *
- * Sin esperas reales: los turnos se dejan en vuelo con promesas que el test
- * resuelve a mano.
+ * Sin esperas fijas: los turnos se dejan en vuelo con promesas que el test
+ * resuelve a mano, y `vi.waitFor` solo sondea hasta que se cumple algo.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@proyecto-shiro/core';
-import type { EventMap, LoadedModules, ToolTurnMetadata } from '@proyecto-shiro/core';
+import type { EventMap, LoadedModules } from '@proyecto-shiro/core';
 import { wireConversationFlow } from '../../src/pipeline/conversation-flow.js';
 import {
   deferred,
@@ -200,7 +200,7 @@ describe('wireConversationFlow — rama de herramientas', () => {
     await bus.emit('user:message', { text: 'lee y escribe', userId: 'u1' });
 
     const toolTurns = memory.saved.filter((entry) => entry.role === 'tool');
-    expect(toolTurns.map((entry) => entry.metadata as unknown as ToolTurnMetadata)).toMatchObject([
+    expect(toolTurns.map((entry) => entry.metadata)).toMatchObject([
       { kind: 'tool', toolId: 'fs:read', approved: null, result: { ok: true } },
       { kind: 'tool', toolId: 'fs:write', approved: false, result: { ok: false } },
     ]);
@@ -306,6 +306,112 @@ describe('wireConversationFlow — rama de herramientas', () => {
     expect(llmLocal.requests).toHaveLength(1);
     expect(responded).toHaveLength(1);
     expect(responded[0]).toMatchObject({ text: 'respondo yo', tier: 'local' });
+  });
+
+  // Lo que pasa hoy, no lo que debería: el modelo local contesta sin saber lo
+  // que ya se hizo. P-32 quita el paso a local cuando hubo efectos.
+  it('si el bucle falla después de ejecutar una acción, la acción queda hecha y guardada, y responde el local', async () => {
+    const execute = vi.fn(() => Promise.resolve({ ok: true, output: 'escrito' }));
+    const llmCloud = makeFakeLLM('llm:cloud-fake', {
+      toolScript: [{ name: 'fs_write', args: { path: 'a.txt', content: 'x' } }],
+      failAfterTools: new Error('la segunda vuelta falló'),
+    });
+    const llmLocal = makeFakeLLM('llm:local-fake', {
+      response: { text: 'respondo yo', emotion: 'neutral' },
+    });
+    const { bus, memory, responded, failed } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud,
+      llmLocal,
+      tools: registryWith([writeTool(execute)]),
+    });
+    answerApprovals(bus, true);
+
+    await bus.emit('user:message', { text: 'escribe a.txt', userId: 'u1' });
+
+    expect(execute).toHaveBeenCalledOnce();
+    expect(memory.saved.map((entry) => entry.role)).toEqual(['user', 'tool', 'assistant']);
+    expect(failed).toEqual([{ reason: 'unknown', tier: 'cloud', userId: 'u1' }]);
+    expect(responded.map((p) => p.text)).toEqual(['respondo yo']);
+    expect(responded[0]).toMatchObject({ tier: 'local' });
+  });
+
+  it('una respuesta sin texto del bucle cuenta como fallo de la nube y responde el modelo local', async () => {
+    const llmCloud = makeFakeLLM('llm:cloud-fake', {
+      toolScript: [],
+      response: { text: '  ', emotion: 'neutral' },
+    });
+    const llmLocal = makeFakeLLM('llm:local-fake', {
+      response: { text: 'respondo yo', emotion: 'neutral' },
+    });
+    const { bus, memory, responded, failed } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud,
+      llmLocal,
+      tools: registryWith([fakeTool()]),
+    });
+
+    await bus.emit('user:message', { text: 'lee a.txt', userId: 'u1' });
+
+    expect(failed).toEqual([{ reason: 'empty', tier: 'cloud', userId: 'u1' }]);
+    expect(responded.map((p) => p.text)).toEqual(['respondo yo']);
+    // Lo vacío no se guarda: solo el mensaje del dueño y la respuesta del local.
+    expect(memory.saved.map((entry) => entry.text)).toEqual(['lee a.txt', 'respondo yo']);
+  });
+
+  it('lo que Shiro hizo con una herramienta entra en el contexto del turno siguiente', async () => {
+    const llmCloud = makeFakeLLM('llm:cloud-fake', {
+      toolScript: [{ name: 'fs_read', args: { path: 'a.txt' } }],
+    });
+    const { bus } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud,
+      tools: registryWith([fakeTool()]),
+    });
+
+    await bus.emit('user:message', { text: 'lee a.txt', userId: 'u1' });
+    await bus.emit('user:message', { text: '¿qué decía?', userId: 'u1' });
+
+    expect(llmCloud.toolRequests).toHaveLength(2);
+    expect(llmCloud.toolRequests[0]?.request.context).toBeUndefined();
+    const context = llmCloud.toolRequests[1]?.request.context ?? '';
+    expect(context).toContain('Usuario: lee a.txt');
+    expect(context).toContain('Acción de Shiro: Ejecuté fs:read');
+    expect(context).not.toContain('¿qué decía?');
+  });
+
+  it('dos turnos que piden permiso a la vez no se pisan: aprobar uno no suelta el otro', async () => {
+    const execute = vi.fn(() => Promise.resolve({ ok: true, output: 'escrito' }));
+    const llmCloud = makeFakeLLM('llm:cloud-fake', {
+      toolScript: [{ name: 'fs_write', args: { path: 'a.txt', content: 'x' } }],
+    });
+    const { bus, responded, approvalRequests } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud,
+      tools: registryWith([writeTool(execute)]),
+    });
+
+    const turns = Promise.all([
+      bus.emit('user:message', { text: 'uno', userId: 'u1' }),
+      bus.emit('user:message', { text: 'dos', userId: 'u1' }),
+    ]);
+    await vi.waitFor(() => {
+      expect(approvalRequests).toHaveLength(2);
+    });
+    const [first, second] = approvalRequests.map((request) => request.requestId);
+    expect(first).not.toBe(second);
+
+    await bus.emit('tool:approval', { requestId: second ?? '', approved: true, userId: 'u1' });
+    await vi.waitFor(() => {
+      expect(responded).toHaveLength(1);
+    });
+    // Solo se ejecutó la aprobada; el otro turno sigue esperando.
+    expect(execute).toHaveBeenCalledOnce();
+
+    await bus.emit('tool:approval', { requestId: first ?? '', approved: false, userId: 'u1' });
+    await turns;
+    expect(execute).toHaveBeenCalledOnce();
+    expect(responded).toHaveLength(2);
   });
 });
 
