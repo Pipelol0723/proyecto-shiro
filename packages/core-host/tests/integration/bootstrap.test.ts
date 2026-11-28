@@ -566,3 +566,60 @@ describe('core-host bootstrap — arranque ordenado (P-13)', () => {
     expect(startMemory).not.toHaveBeenCalled();
   });
 });
+
+describe('core-host bootstrap — modelo local caliente', () => {
+  let result: BootstrapResult | null = null;
+
+  afterEach(async () => {
+    if (result) {
+      await result.shutdown();
+      result = null;
+    }
+  });
+
+  function localWithWarmUp(): { local: ILLMModule; warmUp: ReturnType<typeof vi.fn> } {
+    const warmUp = vi.fn(() => Promise.resolve());
+    return { local: Object.assign(makeFakeLLM('llm:local-fake'), { warmUp }), warmUp };
+  }
+
+  it('si se pide, deja cargando el modelo local al arrancar, sin esperarlo', async () => {
+    const { local } = localWithWarmUp();
+    let loaded: () => void = () => undefined;
+    const warmUp = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          loaded = resolve;
+        }),
+    );
+    Object.assign(local, { warmUp });
+
+    // El arranque termina aunque la carga siga en curso.
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      registerModules: withFakes({ local }),
+      warmUpLocalModel: true,
+    });
+
+    expect(warmUp).toHaveBeenCalledTimes(1);
+    loaded();
+  });
+
+  it('sin pedirlo, el arranque no toca el modelo local', async () => {
+    const { local, warmUp } = localWithWarmUp();
+
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      registerModules: withFakes({ local }),
+    });
+
+    expect(warmUp).not.toHaveBeenCalled();
+  });
+});

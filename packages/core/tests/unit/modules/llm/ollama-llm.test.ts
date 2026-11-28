@@ -11,6 +11,7 @@ import {
 } from '../../../../src/modules/llm/ollama-options.js';
 import type { ModuleDeps } from '../../../../src/core/module-loader.js';
 import { EventBus } from '../../../../src/core/event-bus.js';
+import { classifyTurnFailure } from '../../../../src/types/turn-failure.js';
 
 function makeDeps(): ModuleDeps {
   const logger = new Logger('error', { module: 'test' });
@@ -419,5 +420,118 @@ describe('OllamaLLM — opciones de Ollama (revisión de P-16)', () => {
     await generate({ numCtx: 4096, numPredict: 1024 });
 
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('OllamaLLM — arranque en frío', () => {
+  let fetchSpy: ReturnType<typeof vi.fn<typeof fetch>>;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Un fetch que no contesta y falla cuando le cortan, como el de verdad. */
+  const hangUntilAborted: typeof fetch = (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
+      });
+    });
+
+  function bodyOf(call: number): Record<string, unknown> {
+    const init = fetchSpy.mock.calls[call]?.[1];
+    return JSON.parse(String(init?.body)) as Record<string, unknown>;
+  }
+
+  it('warmUp pide a Ollama que cargue el modelo, sin generar nada', async () => {
+    fetchSpy.mockResolvedValue(mockResponse({ done: true, done_reason: 'load' }));
+    const llm = new OllamaLLM({ model: 'qwen2.5:3b' }, makeDeps());
+
+    await llm.warmUp();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('http://localhost:11434/api/chat');
+    const body = bodyOf(0);
+    // Los mismos keep_alive y contexto que un turno: con otros, Ollama recarga.
+    expect(body).toMatchObject({
+      model: 'qwen2.5:3b',
+      messages: [],
+      stream: false,
+      keep_alive: DEFAULT_OLLAMA_KEEP_ALIVE,
+      options: { num_ctx: DEFAULT_OLLAMA_NUM_CTX },
+    });
+    expect(body).not.toHaveProperty('format');
+  });
+
+  it('warmUp no lanza si Ollama no está o le falta el modelo: lo dirá el turno', async () => {
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+
+    fetchSpy.mockRejectedValueOnce(new TypeError('fetch failed'));
+    await expect(llm.warmUp()).resolves.toBeUndefined();
+
+    fetchSpy.mockResolvedValueOnce(
+      mockResponse('model not found', { ok: false, status: 404, statusText: 'Not Found' }),
+    );
+    await expect(llm.warmUp()).resolves.toBeUndefined();
+  });
+
+  it('dos warmUp a la vez hacen una sola petición', async () => {
+    let release: (response: Response) => void = () => undefined;
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+
+    const first = llm.warmUp();
+    const second = llm.warmUp();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    release(mockResponse({ done: true }));
+    await Promise.all([first, second]);
+
+    // Terminada la carga, otra llamada vuelve a pedirla: Ollama pudo descargarlo.
+    fetchSpy.mockResolvedValueOnce(mockResponse({ done: true }));
+    await llm.warmUp();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('cargar puede tardar minutos: warmUp espera mucho más que un turno', () => {
+    const cfg = OllamaLLMConfigSchema.parse({ model: 'x' });
+    expect(cfg.warmUpTimeoutMs).toBeGreaterThanOrEqual(5 * cfg.timeoutMs);
+  });
+
+  it('si el turno agota su tiempo, el motivo es «timeout» y el modelo se queda cargando', async () => {
+    fetchSpy.mockImplementationOnce(hangUntilAborted);
+    fetchSpy.mockResolvedValueOnce(mockResponse({ done: true, done_reason: 'load' }));
+    const llm = new OllamaLLM({ model: 'x', timeoutMs: 20 }, makeDeps());
+
+    const err: unknown = await llm.generate({ text: 'hola' }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(OllamaLLMError);
+    expect(classifyTurnFailure(err)).toBe('timeout');
+    // Cortar la petición cancela la carga en Ollama. Se vuelve a pedir, ya sin
+    // prisa, para que el siguiente mensaje encuentre el modelo listo.
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(bodyOf(1)).toMatchObject({ messages: [] });
+  });
+
+  it('si Ollama no está, el motivo es «unavailable» y no se insiste', async () => {
+    const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    fetchSpy.mockRejectedValue(new TypeError('fetch failed', { cause: refused }));
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+
+    const err: unknown = await llm.generate({ text: 'hola' }).catch((e: unknown) => e);
+
+    expect(classifyTurnFailure(err)).toBe('unavailable');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

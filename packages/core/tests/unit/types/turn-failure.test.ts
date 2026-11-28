@@ -34,9 +34,26 @@ describe('classifyTurnFailure', () => {
     },
   );
 
-  it('una petición cortada por el tiempo límite es «unavailable»', () => {
-    const aborted = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
-    expect(classifyTurnFailure(wrap(aborted))).toBe('unavailable');
+  it.each(['AbortError', 'TimeoutError'])(
+    'una petición cortada por el tiempo límite (%s) es «timeout», no «unavailable»',
+    (name) => {
+      const aborted = Object.assign(new Error('This operation was aborted'), { name });
+      expect(classifyTurnFailure(wrap(aborted))).toBe('timeout');
+    },
+  );
+
+  it.each(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'])(
+    'el servicio aceptó la petición y no contestó (%s): «timeout»',
+    (code) => {
+      const socketError = Object.assign(new Error('timeout'), { code });
+      expect(classifyTurnFailure(wrap(new TypeError('fetch failed', { cause: socketError })))).toBe(
+        'timeout',
+      );
+    },
+  );
+
+  it('«timeout» está en la lista cerrada', () => {
+    expect(isTurnFailureReason('timeout')).toBe(true);
   });
 
   it('la etiqueta failureReason que pone el módulo manda sobre las demás pistas', () => {

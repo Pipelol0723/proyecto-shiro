@@ -59,6 +59,15 @@ describe('describeTurnFailure', () => {
     }
   });
 
+  it('un tiempo agotado no dice que Ollama esté cerrado: dice que tarda y que se reintente', () => {
+    const local = describeTurnFailure({ reason: 'timeout', tier: 'local' });
+    expect(local).toMatch(/Ollama tardó/);
+    expect(local).toMatch(/cargando el modelo/);
+    expect(local).toMatch(/vuelve a intentarlo/);
+    expect(local).not.toMatch(/Comprueba que está abierto/);
+    expect(describeTurnFailure({ reason: 'timeout', tier: 'cloud' })).toMatch(/tardó/);
+  });
+
   it('nombra la causa: la clave, el límite, Ollama o el modelo que falta', () => {
     expect(describeTurnFailure({ reason: 'auth', tier: 'cloud' })).toMatch(/clave/);
     expect(describeTurnFailure({ reason: 'missing-key', tier: 'cloud' })).toMatch(/clave/);
