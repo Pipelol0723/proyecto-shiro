@@ -87,6 +87,12 @@ export interface BootstrapOptions {
   logger?: Logger;
   /** Acelera/relentece el simulador. Default 1 (humano). 0 = inmediato. */
   simulationSpeed?: number;
+  /**
+   * Solo para tests. Se llama con las fábricas reales ya registradas y antes
+   * de instanciar ningún módulo: registrar otra con el mismo nombre la
+   * sustituye. Así un test cambia los modelos por dobles sin tocar la config.
+   */
+  registerModules?: (loader: ModuleLoader) => void;
 }
 
 export interface BootstrapResult {
@@ -189,6 +195,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // Tools agénticas (ADR 0022). PR #1: el registry arranca vacío. Las
   // tools FS/shell (Node-only) se registrarán en él en PRs siguientes.
   loader.register('ToolsRegistry', (cfg, deps) => new ToolsRegistry(cfg, deps));
+  options.registerModules?.(loader);
 
   // 4. Orchestrator: instancia los 7 módulos y emite `bus:ready`.
   const orchestrator = new Orchestrator({ bus, loader, logger, config: options.config });
