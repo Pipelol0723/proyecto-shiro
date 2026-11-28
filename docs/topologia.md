@@ -53,8 +53,9 @@ El procedimiento está en [`RESTORE.md`](../RESTORE.md). Resumen:
 
 Un ensayo es `npm run backup:check` sobre una copia: comprueba los archivos, abre la memoria copiada y restaura el volcado de Letta en un contenedor temporal. Se anota aquí cada vez. Toca cada trimestre y antes de subir Letta de versión.
 
-| Fecha      | Copia ensayada                                              | Memoria   | Letta               | Resultado |
-| ---------- | ----------------------------------------------------------- | --------- | ------------------- | --------- |
-| 2026-11-20 | Copia local de la memoria de desarrollo, hecha en el ensayo | 70 turnos | 49 tablas, 48 filas | Correcto  |
+| Fecha      | Copia ensayada                                              | Memoria   | Letta                | Resultado |
+| ---------- | ----------------------------------------------------------- | --------- | -------------------- | --------- |
+| 2026-11-20 | Copia local de la memoria de desarrollo, hecha en el ensayo | 70 turnos | 49 tablas, 48 filas  | Correcto  |
+| 2026-11-28 | Primera copia a otro equipo, traída de vuelta por `scp`     | 25 turnos | 49 tablas, 168 filas | Correcto  |
 
-El ensayo del 2026-11-20 probó el procedimiento en el equipo de desarrollo, con datos de prueba. **Falta el ensayo con una copia traída del destino de verdad**: lo hace el dueño y lo anota en esta tabla.
+El ensayo del 2026-11-20 probó el procedimiento en el equipo de desarrollo, con datos de prueba. El del 2026-11-28 es el primero con una copia de verdad: la memoria que se usa a diario, copiada a otro equipo por SSH, traída de vuelta y restaurada en un Letta temporal.
