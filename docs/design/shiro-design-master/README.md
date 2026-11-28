@@ -1,6 +1,6 @@
 # Shiro — Diseño maestro
 
-**Versión:** 0.3 · **Fecha:** 11 de noviembre de 2026 · **Estado:**
+**Versión:** 0.4 · **Fecha:** 28 de noviembre de 2026 · **Estado:**
 **aprobado por Pipe**.
 
 > **Nota de autoría.** Este diseño maestro lo redactó **Claude** (el asistente
@@ -100,10 +100,9 @@ como base de trabajo.
 
 ### 3.5. Silueta sobre fondos oscuros
 
-El uniforme tiene un contraste de ≈1,2:1 contra el fondo de la app. **Por
-decidir:** contorno de luz fino del color del halo, o solo líneas y ribetes.
-Se decide comparando las dos versiones en la chibi (P). La paleta no se toca
-en ningún caso.
+El uniforme tiene un contraste de ≈1,2:1 contra el fondo de la app.
+**Decidido (P, 2026-11-28): sin contorno de luz.** La silueta la definen las
+líneas y los ribetes. La paleta no se toca en ningún caso.
 
 ### 3.6. Sombreado
 
@@ -140,13 +139,24 @@ Definidas por rasgos en `expressions.json`. Resumen:
 | `thinking` | `pensativa`          | Mirada desviada, cejas levemente juntas  |
 | `annoyed`  | `molesta`            | Mohín, no furia                          |
 | `soft`     | `vulnerable`         | Cejas arriba y hacia dentro, rubor suave |
-| `surprise` | — (propuesta)        | Ojos muy abiertos                        |
-| `happy`    | — (propuesta)        | Sonrisa contenida                        |
-| `shy`      | — (propuesta)        | Mira a un lado, rubor fuerte             |
-| `sleepy`   | — (propuesta)        | Párpados caídos                          |
+| `surprise` | `sorprendida`        | Ojos muy abiertos, boca en «o» pequeña   |
+| `happy`    | `feliz`              | Sonrisa contenida, ojos en arco          |
+| `shy`      | `avergonzada`        | Mira a un lado, rubor fuerte             |
+| `sleepy`   | `somnolienta`        | Párpados caídos                          |
+| `asleep`   | — (presencia)        | Ojos cerrados, brillo muy bajo           |
+| `yawn`     | — (gesto)            | Ojos cerrados, boca abierta              |
+
+Las nueve primeras son las emociones (decidido, P, 2026-11-28). El código
+todavía conoce cinco: las cuatro nuevas están dibujadas y mapeadas en el
+manifiesto de la chibi, y no se usan hasta que se amplíe `emotions.ts`.
 
 **Regla de oro: Shiro subexpresa.** Y una regla técnica: ninguna expresión
-toca la apertura de la boca ni el parpadeo.
+toca la apertura de la boca ni el parpadeo. La «o» de la sorpresa es la forma
+de la boca en reposo de esa cara; el bostezo es un gesto, no una emoción.
+
+**Si el color del borrador y la paleta no coinciden, manda la paleta** (P,
+2026-11-28). El iris de la chibi se repintó así: azul medio arriba y celeste
+abajo, sin la franja oscura del borrador.
 
 ## 6. Formatos
 
@@ -171,13 +181,13 @@ auriculares, cuello y pañuelo, líneas con cuadrados.
 
 ## 8. Lo que queda por decidir
 
-| Qué                                       | Cuándo se decide                | Cómo                                    |
-| ----------------------------------------- | ------------------------------- | --------------------------------------- |
-| Largo de la falda                         | Con la maqueta 3D               | Dos valores del deslizador, lado a lado |
-| Contorno de luz                           | Con la chibi                    | Con y sin contorno, lado a lado         |
-| Físicas del busto                         | Con la maqueta 3D               | Ajuste a ojo                            |
-| Ampliar las emociones del código de 5 a 9 | Tras validar el prototipo       | Decisión de arquitectura aparte         |
-| Trazado exacto de las líneas por prenda   | Al preparar las texturas del 3D | Mapa en SVG                             |
+| Qué                                     | Cuándo se decide                | Cómo                                    |
+| --------------------------------------- | ------------------------------- | --------------------------------------- |
+| Largo de la falda                       | Con la maqueta 3D               | Dos valores del deslizador, lado a lado |
+| Físicas del busto                       | Con la maqueta 3D               | Ajuste a ojo                            |
+| Trazado exacto de las líneas por prenda | Al preparar las texturas del 3D | Mapa en SVG                             |
+
+Aplazado por Pipe (2026-11-28): vestuarios alternativos y poses nuevas.
 
 ## 9. Relación con la biblia del repo
 
@@ -204,3 +214,4 @@ la contradicción.
 | 0.1     | 2026-11-11 | Primera versión, con las decisiones de Pipe del 9 al 11 de noviembre                    |
 | 0.2     | 2026-11-11 | Aprobado por Pipe. La biblia del repo pasa a v0.2 con las mismas decisiones             |
 | 0.3     | 2026-11-11 | Entra en el repo con nota de autoría. NSFW: no planeado ahora, sin descartarlo a futuro |
+| 0.4     | 2026-11-28 | Sin contorno de luz, manda la paleta, nueve emociones y las caras `asleep` y `yawn`     |
