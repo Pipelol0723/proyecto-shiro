@@ -1,15 +1,16 @@
 # ADR 0036: Turnos propios e iniciativa — cola, `turnId` y hablar primero
 
-- **Status**: Proposed
+- **Status**: Accepted (sin implementar)
 - **Fecha**: 2026-11-24
-- **Decidido por**: Pipelol0723 (pendiente de aceptar)
+- **Decidido por**: Pipelol0723
 
-> **Estado (2026-11-24):** propuesta escrita por un agente a partir de lo que
-> el dueño decidió el 2026-11-19 para la
+> **Estado (2026-11-28):** el dueño aceptó la decisión el 2026-11-28, tal como
+> estaba propuesta. **Sin implementar**: la cumplen los pasos IN-1 a IN-6 de la
 > [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos)
-> del plan de mejora. **Sin aceptar y sin implementar.** Es el paso IN-0; lo
-> cumplen los pasos IN-1 a IN-6. La tabla «Qué viene del dueño y qué propone
-> el agente» separa lo uno de lo otro.
+> del plan de mejora. La propuesta la escribió un agente el 2026-11-24 a partir
+> de lo que el dueño decidió el 2026-11-19. La tabla «Qué viene del dueño y qué
+> propone el agente» separa lo uno de lo otro; lo que propuso el agente quedó
+> aceptado con el ADR.
 
 ## Contexto
 
