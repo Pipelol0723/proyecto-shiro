@@ -145,6 +145,17 @@ describe('CharacterSchema', () => {
     expect(unknown).toEqual([]);
   });
 
+  it.each(['dos\nlíneas', 'retorno\r\nde carro'])(
+    'rechaza un «cuándo» de más de una línea: metería líneas falsas en el prompt',
+    (when) => {
+      const result = CharacterSchema.safeParse({
+        ...MINIMAL_CHARACTER,
+        emotions: { neutral: { when } },
+      });
+      expect(result.success).toBe(false);
+    },
+  );
+
   it('rechaza un «cuándo» vacío', () => {
     const result = CharacterSchema.safeParse({
       ...MINIMAL_CHARACTER,

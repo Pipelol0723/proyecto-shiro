@@ -353,6 +353,19 @@ describe('LayersPlayer — expresiones', () => {
     player.setEmotion(c.emotion);
     expect(player.expression).toBe(c.expression);
   });
+
+  // El modelo de pruebas se hizo con cinco emociones. Un modelo que no mapea
+  // las del 2026-11-28 sigue funcionando: esas caen en idle.
+  it.each(['sorprendida', 'feliz', 'avergonzada', 'somnolienta'])(
+    'un modelo que no mapea «%s» la pinta como idle',
+    (emotion) => {
+      expect(Object.keys(manifest.emotions)).not.toContain(emotion);
+      const { player } = makePlayer(manifest);
+      player.setExpression('smirk');
+      player.setEmotion(emotion);
+      expect(player.expression).toBe('idle');
+    },
+  );
 });
 
 describe('LayersPlayer — brillo', () => {

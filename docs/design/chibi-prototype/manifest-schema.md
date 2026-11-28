@@ -86,9 +86,9 @@ arranque y a la que se cae cuando se pide una que no está.
 
 ### Emociones
 
-| Campo      | Tipo                     | Obligatorio | Por defecto | Qué es                                                                                                                           |
-| ---------- | ------------------------ | ----------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `emotions` | mapa emoción → expresión | no          | `{}`        | Emoción del núcleo (`neutral`, `divertida`, `pensativa`, `molesta`, `vulnerable`) → expresión. Una emoción ausente cae en `idle` |
+| Campo      | Tipo                     | Obligatorio | Por defecto | Qué es                                                                                                                                                                                 |
+| ---------- | ------------------------ | ----------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `emotions` | mapa emoción → expresión | no          | `{}`        | Emoción del núcleo (`neutral`, `divertida`, `pensativa`, `molesta`, `vulnerable`, `sorprendida`, `feliz`, `avergonzada`, `somnolienta`) → expresión. Una emoción ausente cae en `idle` |
 
 ## Reglas que cruzan campos
 

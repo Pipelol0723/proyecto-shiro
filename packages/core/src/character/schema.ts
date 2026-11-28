@@ -49,8 +49,16 @@ const EmotionMappingSchema = z.record(
     /** Frase de estilo (en inglés) que GeminiTTS envía como `speech_metadata.style`. */
     tts_style: z.string().trim().min(1).optional(),
     avatar_expression: z.string().optional(),
-    /** Cuándo usar la emoción, en una frase. Va al prompt (FORMATO DE SALIDA). */
-    when: z.string().trim().min(1).optional(),
+    /**
+     * Cuándo usar la emoción, en una frase. Va al prompt (FORMATO DE SALIDA),
+     * una emoción por línea: por eso no admite saltos de línea.
+     */
+    when: z
+      .string()
+      .trim()
+      .min(1)
+      .regex(/^[^\r\n]+$/, 'debe ser una sola línea')
+      .optional(),
   }),
 );
 

@@ -19,7 +19,7 @@
     "IconSend": "packages/desktop/src/components/Icons/Icons.tsx"
   },
   "dtsPropsFor": {
-    "Orb": "emotion?: 'neutral' | 'divertida' | 'pensativa' | 'molesta' | 'vulnerable';\n  speaking?: boolean;\n  listening?: boolean;\n  thinking?: boolean;\n  size?: number;",
+    "Orb": "emotion?: 'neutral' | 'divertida' | 'pensativa' | 'molesta' | 'vulnerable' | 'sorprendida' | 'feliz' | 'avergonzada' | 'somnolienta';\n  speaking?: boolean;\n  listening?: boolean;\n  thinking?: boolean;\n  size?: number;",
     "ThemeSwitcher": "value: 'kawaii' | 'cyber' | 'editorial';\n  onChange: (next: 'kawaii' | 'cyber' | 'editorial') => void;",
     "IconChat": "size?: number;",
     "IconModules": "size?: number;",
