@@ -28,12 +28,6 @@ function makeLogger(): Logger {
   return new Logger('error', { module: 'integration-test' });
 }
 
-function tick(ms = 30): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 describe('WebSocket round-trip (cliente ↔ server)', () => {
   const cleanup: (() => Promise<void>)[] = [];
 
@@ -60,7 +54,8 @@ describe('WebSocket round-trip (cliente ↔ server)', () => {
 
     // Espera a que el cliente esté conectado.
     await waitFor(() => clientTransport.getState() === 'open');
-    await tick();
+    // El servidor ya lo tiene en su lista: lo que emita le llega.
+    await waitFor(() => serverTransport.clientCount === 1);
 
     const received: { text: string; userId: string }[] = [];
     serverBus.on('user:message', (payload) => {
@@ -88,7 +83,8 @@ describe('WebSocket round-trip (cliente ↔ server)', () => {
     const clientBus = new EventBus({ logger: makeLogger(), transports: [clientTransport] });
 
     await waitFor(() => clientTransport.getState() === 'open');
-    await tick();
+    // El servidor ya lo tiene en su lista: lo que emita le llega.
+    await waitFor(() => serverTransport.clientCount === 1);
 
     const received: { startedAt: string }[] = [];
     clientBus.on('bus:ready', (payload) => {
@@ -127,7 +123,8 @@ describe('WebSocket round-trip (cliente ↔ server)', () => {
     const clientBus = new EventBus({ logger: makeLogger(), transports: [clientTransport] });
 
     await waitFor(() => clientTransport.getState() === 'open');
-    await tick();
+    // El servidor ya lo tiene en su lista: lo que emita le llega.
+    await waitFor(() => serverTransport.clientCount === 1);
 
     const replies: { text: string; emotion: string }[] = [];
     clientBus.on('llm:responded', (payload) => {

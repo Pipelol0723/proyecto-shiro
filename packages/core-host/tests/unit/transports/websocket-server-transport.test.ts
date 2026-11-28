@@ -8,13 +8,6 @@ function makeLogger(): Logger {
   return new Logger('error', { module: 'test' });
 }
 
-/** Espera unos ticks para que los eventos del event loop se procesen. */
-function tick(ms = 10): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 /** Convierte el RawData del paquete `ws` a string UTF-8 sin ambigüedad. */
 function rawToString(data: RawData): string {
   if (typeof data === 'string') return data;
@@ -111,8 +104,12 @@ describe('WebSocketServerTransport', () => {
     expect(await connectOutcome(url, 'https://evil.example')).toBe('403');
     // «null» es el Origin de una página file:// o de un iframe aislado.
     expect(await connectOutcome(url, 'null')).toBe('403');
-    await tick(20);
     expect(t.clientCount).toBe(0);
+    // Y siguen sin contar: un cliente legítimo después es el único.
+    expect(await connectOutcome(url)).toBe('open');
+    await vi.waitFor(() => {
+      expect(t.clientCount).toBe(1);
+    });
   });
 
   it('un Origin rechazado no dispara los connection handlers', async () => {
@@ -123,9 +120,14 @@ describe('WebSocketServerTransport', () => {
     const onConnection = vi.fn();
     t.onConnection(onConnection);
 
-    await connectOutcome(`ws://127.0.0.1:${t.port}/bus`, 'https://evil.example');
-    await tick(20);
+    const url = `ws://127.0.0.1:${t.port}/bus`;
+    expect(await connectOutcome(url, 'https://evil.example')).toBe('403');
     expect(onConnection).not.toHaveBeenCalled();
+    // Un cliente legítimo después: el handler se dispara una sola vez, por él.
+    expect(await connectOutcome(url)).toBe('open');
+    await vi.waitFor(() => {
+      expect(onConnection).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each(['http://tauri.localhost', 'http://localhost:5173', 'http://127.0.0.1:5173'])(
@@ -151,8 +153,11 @@ describe('WebSocketServerTransport', () => {
     await t.ready();
     expect(await connectOutcome(`ws://127.0.0.1:${t.port}/otro`)).toBe('400');
     expect(await connectOutcome(`ws://127.0.0.1:${t.port}/bus/extra`)).toBe('400');
-    await tick(20);
     expect(t.clientCount).toBe(0);
+    expect(await connectOutcome(`ws://127.0.0.1:${t.port}/bus`)).toBe('open');
+    await vi.waitFor(() => {
+      expect(t.clientCount).toBe(1);
+    });
   });
 
   it('ready() resuelve cuando el server está escuchando', async () => {
@@ -201,8 +206,9 @@ describe('WebSocketServerTransport', () => {
       client.close();
     });
     await new Promise<void>((resolve) => client.once('open', () => resolve()));
-    await tick(20);
-    expect(t.clientCount).toBe(1);
+    await vi.waitFor(() => {
+      expect(t.clientCount).toBe(1);
+    });
   });
 
   it('send() broadcast un evento a un cliente conectado', async () => {
@@ -242,8 +248,9 @@ describe('WebSocketServerTransport', () => {
       new Promise<void>((r) => c1.once('open', () => r())),
       new Promise<void>((r) => c2.once('open', () => r())),
     ]);
-    await tick(20);
-    expect(t.clientCount).toBe(2);
+    await vi.waitFor(() => {
+      expect(t.clientCount).toBe(2);
+    });
 
     const got1 = new Promise<string>((r) => c1.once('message', (d: RawData) => r(rawToString(d))));
     const got2 = new Promise<string>((r) => c2.once('message', (d: RawData) => r(rawToString(d))));
@@ -269,9 +276,9 @@ describe('WebSocketServerTransport', () => {
     await new Promise<void>((resolve) => client.once('open', () => resolve()));
 
     client.send(serializeEnvelope('user:message', { text: 'hola', userId: 'u1' }));
-    await tick(20);
-
-    expect(handler).toHaveBeenCalledWith('user:message', { text: 'hola', userId: 'u1' });
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledWith('user:message', { text: 'hola', userId: 'u1' });
+    });
   });
 
   it('envelopes inválidos del cliente se ignoran sin llamar al handler', async () => {
@@ -290,9 +297,14 @@ describe('WebSocketServerTransport', () => {
 
     client.send('{not json');
     client.send(JSON.stringify({ v: 99, kind: 'event', name: 'x', payload: null, ts: 't' }));
-    await tick(20);
+    // Uno válido detrás: los mensajes llegan en orden, así que cuando este
+    // llega los dos anteriores ya se procesaron, y se ignoraron.
+    client.send(serializeEnvelope('user:message', { text: 'válido', userId: 'u1' }));
 
-    expect(handler).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+    expect(handler).toHaveBeenCalledWith('user:message', { text: 'válido', userId: 'u1' });
   });
 
   it('clientCount decrementa cuando un cliente se desconecta', async () => {
@@ -302,12 +314,14 @@ describe('WebSocketServerTransport', () => {
 
     const client = new WebSocket(`ws://localhost:${t.port}/bus`);
     await new Promise<void>((resolve) => client.once('open', () => resolve()));
-    await tick(20);
-    expect(t.clientCount).toBe(1);
+    await vi.waitFor(() => {
+      expect(t.clientCount).toBe(1);
+    });
 
     client.close();
-    await tick(50);
-    expect(t.clientCount).toBe(0);
+    await vi.waitFor(() => {
+      expect(t.clientCount).toBe(0);
+    });
   });
 
   it('close() cierra el server y desconecta clientes', async () => {
@@ -344,16 +358,18 @@ describe('WebSocketServerTransport', () => {
       c1.close();
     });
     await new Promise<void>((resolve) => c1.once('open', () => resolve()));
-    await tick(20);
-    expect(handler).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
 
     const c2 = new WebSocket(`ws://localhost:${t.port}/bus`);
     cleanup.push(() => {
       c2.close();
     });
     await new Promise<void>((resolve) => c2.once('open', () => resolve()));
-    await tick(20);
-    expect(handler).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('onConnection() admite varios handlers y los invoca todos', async () => {
@@ -375,10 +391,10 @@ describe('WebSocketServerTransport', () => {
       client.close();
     });
     await new Promise<void>((resolve) => client.once('open', () => resolve()));
-    await tick(20);
-
-    expect(first).toHaveBeenCalledTimes(1);
-    expect(second).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('onConnection() captura errores del handler sin tumbar la conexión', async () => {
@@ -386,16 +402,25 @@ describe('WebSocketServerTransport', () => {
     cleanup.push(() => t.close());
     await t.ready();
 
-    t.onConnection(() => Promise.reject(new Error('boom')));
+    const failing = vi.fn(() => Promise.reject(new Error('boom')));
+    t.onConnection(failing);
 
     const client = new WebSocket(`ws://localhost:${t.port}/bus`);
     cleanup.push(() => {
       client.close();
     });
     await new Promise<void>((resolve) => client.once('open', () => resolve()));
-    await tick(30);
+    await vi.waitFor(() => {
+      expect(failing).toHaveBeenCalledTimes(1);
+    });
 
-    // El cliente sigue conectado pese al fallo del handler.
+    // El cliente sigue conectado pese al fallo del handler: le llega un
+    // mensaje enviado después.
+    const received = new Promise<string>((resolve) => {
+      client.once('message', (data: RawData) => resolve(rawToString(data)));
+    });
+    await t.send('bus:ready', { startedAt: 'now' });
+    expect(JSON.parse(await received)).toMatchObject({ name: 'bus:ready' });
     expect(t.clientCount).toBe(1);
     expect(client.readyState).toBe(WebSocket.OPEN);
   });
@@ -431,15 +456,16 @@ describe('WebSocketServerTransport — no atender hasta estar listo (P-13)', () 
       const url = `ws://127.0.0.1:${transport.port}/bus`;
 
       expect(await connectOutcome(url)).toBe('503');
-      await tick(20);
       expect(connections).not.toHaveBeenCalled();
       expect(transport.clientCount).toBe(0);
 
       transport.acceptConnections();
 
+      // Solo cuenta la conexión de después; la rechazada con 503, no.
       expect(await connectOutcome(url)).toBe('open');
-      await tick(20);
-      expect(connections).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(connections).toHaveBeenCalledTimes(1);
+      });
     } finally {
       await transport.close();
     }
