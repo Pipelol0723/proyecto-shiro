@@ -90,17 +90,47 @@ describe('EventBus', () => {
     });
 
     it('espera handlers async en paralelo', async () => {
+      // Cada handler se queda parado hasta que el test lo suelta.
+      let releaseFirst: () => void = () => undefined;
+      let releaseSecond: () => void = () => undefined;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const secondGate = new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      });
+      const started: string[] = [];
       const order: string[] = [];
       bus.on('foo:bar', async () => {
-        await new Promise((r) => setTimeout(r, 30));
+        started.push('h1');
+        await firstGate;
         order.push('h1');
       });
       bus.on('foo:bar', async () => {
-        await new Promise((r) => setTimeout(r, 10));
+        started.push('h2');
+        await secondGate;
         order.push('h2');
       });
-      await bus.emit('foo:bar', { value: 1 });
-      // h2 (10ms) termina antes que h1 (30ms) porque corren en paralelo
+
+      let emitted = false;
+      const emit = bus.emit('foo:bar', { value: 1 }).then(() => {
+        emitted = true;
+      });
+
+      // En paralelo: h2 arranca con h1 todavía parado.
+      await vi.waitFor(() => {
+        expect(started).toEqual(['h1', 'h2']);
+      });
+
+      // h2 puede acabar antes que h1, y emit sigue esperando a h1.
+      releaseSecond();
+      await vi.waitFor(() => {
+        expect(order).toEqual(['h2']);
+      });
+      expect(emitted).toBe(false);
+
+      releaseFirst();
+      await emit;
       expect(order).toEqual(['h2', 'h1']);
     });
   });
