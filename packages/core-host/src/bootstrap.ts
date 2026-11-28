@@ -91,6 +91,10 @@ export interface BootstrapOptions {
    * Solo para tests. Se llama con las fábricas reales ya registradas y antes
    * de instanciar ningún módulo: registrar otra con el mismo nombre la
    * sustituye. Así un test cambia los modelos por dobles sin tocar la config.
+   *
+   * Vale para los dos LLM y el router. La memoria tiene que seguir siendo un
+   * `MemoryManager` (el arranque usa su ciclo de vida), y con un doble de STT
+   * el aviso de que Whisper no responde no se emite.
    */
   registerModules?: (loader: ModuleLoader) => void;
 }

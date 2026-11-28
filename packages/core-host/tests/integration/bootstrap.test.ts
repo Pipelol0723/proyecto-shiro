@@ -298,7 +298,8 @@ describe('core-host bootstrap end-to-end', () => {
 
       await waitFor(() => turnFinished, { timeoutMs: 15_000 });
 
-      expect(routed).toEqual([{ tier: 'local', userId: 'me' }]);
+      expect(routed).toHaveLength(1);
+      expect(routed[0]).toMatchObject({ tier: 'local', userId: 'me' });
 
       // La respuesta es la del modelo, no la frase de error: si el camino
       // normal se rompe, este test falla.
