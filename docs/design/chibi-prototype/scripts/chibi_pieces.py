@@ -3,11 +3,11 @@
 Parte de las capas de chibi_layers.py y del JPG original (solo lectura) y escribe:
   <salida>/assets/*.png          capas y piezas, recortadas y a media resolucion
   <salida>/avatar.manifest.json  descripcion del modelo para el reproductor
-  <salida>/hoja-de-contacto.png  las 5 expresiones, bocas, parpadeo y miniaturas
+  <salida>/hoja-de-contacto.png  las expresiones, bocas, parpadeo y miniaturas
 
 Las piezas dibujadas aqui (parpados, cejas, bocas, rubor) son provisionales:
-las definitivas las sustituyen cuando lleguen. Los ojos abiertos y las cejas de
-reposo son los pixeles originales del borrador.
+las definitivas las sustituyen cuando lleguen. Los ojos abiertos son los
+pixeles originales del borrador, con el iris repintado segun la paleta.
 
 Uso: python chibi_pieces.py <origen.jpg> <carpeta_capas> <salida>
 """
@@ -27,9 +27,12 @@ BG = (0x0E, 0x11, 0x18)
 LINE = (1, 1, 1)
 SKIN = (0xF5, 0xE1, 0xD3)
 SKIN_SHADE = (0xE6, 0xC3, 0xAD)
-GAZE_MAX = (30, 14)                      # desplazamiento maximo del iris, en px del original
+GAZE_MAX = (40, 16)                      # desplazamiento maximo del iris, en px del original
+HAIR = (0xBB, 0xE2, 0xF2)
 HAIR_SHADE = (0x7F, 0xBE, 0xDC)
-IRIS_SHADE = (0x4F, 0x90, 0xC0)
+IRIS = (0x9F, 0xE3, 0xFF)                # mitad inferior del iris (paleta)
+IRIS_SHADE = (0x4F, 0x90, 0xC0)          # mitad superior del iris (paleta)
+BROW_LINE = (0x26, 0x3A, 0x46)           # trazo de las cejas, medido en el borrador
 BLUSH = (0xF4, 0xA9, 0xB0)
 
 FX0, FY0, FX1, FY1 = FACE_BOX
@@ -45,7 +48,7 @@ def load_pose(path):
     g = globals()
     cfg = json.loads(Path(path).read_text(encoding="utf-8"))
     for key in ("FACE_BOX", "MIRROR_X", "LASH_OPEN", "LASH_CLOSED", "BROW", "MOUTH_C", "BLUSH_C",
-                "SCALE", "PAD", "MODEL_NAME", "CREDITS", "GAZE_MAX"):
+                "SCALE", "PAD", "MODEL_NAME", "CREDITS", "GAZE_MAX", "CORNER_LINES"):
         if key in cfg:
             g[key] = cfg[key]
     g["FX0"], g["FY0"], g["FX1"], g["FY1"] = g["FACE_BOX"]
@@ -163,11 +166,19 @@ LASH_OPEN = ((1528, 1312), (1685, 1268), (1852, 1308))     # exterior, cima, int
 LASH_CLOSED = ((1532, 1432), (1690, 1470), (1848, 1436))
 
 
-def lash_curve(level, tilt):
-    p0, ap, p2 = (np.array(a, np.float32) * (1 - level) + np.array(b, np.float32) * level
-                  for a, b in zip(LASH_OPEN, LASH_CLOSED))
+def lash_curve(level, tilt=0.0, droop=0.0):
+    """Linea central de la pestana. level 0 = abierta, 1 = cerrada; negativo =
+    ojo mas abierto (sube el centro y las comisuras no se mueven). tilt baja la
+    comisura interior (enfado) y droop la exterior (sueno)."""
+    if level < 0:
+        p0, ap, p2 = (np.array(a, np.float32) for a in LASH_OPEN)
+        ap = ap + (0, level * (LASH_CLOSED[1][1] - LASH_OPEN[1][1]))
+    else:
+        p0, ap, p2 = (np.array(a, np.float32) * (1 - level) + np.array(b, np.float32) * level
+                      for a, b in zip(LASH_OPEN, LASH_CLOSED))
     p2 = p2 + (0, tilt)
-    ap = ap + (0, tilt * 0.45)
+    p0 = p0 + (0, droop)
+    ap = ap + (0, (tilt + droop) * 0.45)
     return bezier(p0, through(p0, ap, p2), p2)
 
 
@@ -177,6 +188,18 @@ def disk(r):
 
 def grow(mask, r):
     return cv2.dilate(mask.astype(np.uint8), disk(r)) > 0
+
+
+def nearest_fill(rgb, target, source):
+    """Rellena target con el color del pixel de source mas cercano."""
+    from scipy import ndimage
+
+    if not source.any():
+        return rgb
+    iy, ix = ndimage.distance_transform_edt(~source, return_distances=False, return_indices=True)
+    out = rgb.copy()
+    out[target] = rgb[iy[target], ix[target]]
+    return out
 
 
 def split_eyes(orig_face, eyes_mask):
@@ -211,9 +234,13 @@ def split_eyes(orig_face, eyes_mask):
             cv2.fillConvexPoly(hull, cv2.convexHull(pts), 1)
             view = iris[sl]
             view |= hull > 0
-    # Su contorno es un trazo oscuro fino pegado a el; la pestana es gruesa y no entra.
-    thin_dark = dark & ~grow(cv2.morphologyEx(dark.astype(np.uint8), cv2.MORPH_OPEN, disk(5)), 3)
-    iris = iris | (thin_dark & grow(iris, 5) & eyes_mask)
+    # Su contorno es un trazo oscuro fino pegado a el; la pestana es gruesa y no
+    # entra. Lo oscuro de dentro del iris (su franja de sombra) no cuenta como
+    # grueso: si contara, el tramo de contorno que la toca se quedaria en las
+    # lineas, quieto, cuando el iris se mueve.
+    outside = dark & ~iris
+    thin_dark = outside & ~grow(cv2.morphologyEx(outside.astype(np.uint8), cv2.MORPH_OPEN, disk(5)), 3)
+    iris = iris | (thin_dark & grow(iris, 6) & eyes_mask)
 
     sclera = eyes_mask & ~dark & ~blue & ~skin_like & ~iris & (mx > 140) & (mx - mn < 40)
     sclera = cv2.morphologyEx(sclera.astype(np.uint8), cv2.MORPH_OPEN, disk(2)) > 0
@@ -223,55 +250,165 @@ def split_eyes(orig_face, eyes_mask):
     return opening, sclera, iris
 
 
-def iris_piece(orig_face, iris, extra=28):
+def recolor_iris(orig_face, iris):
+    """Lleva el iris a la paleta: mitad superior IRIS_SHADE, inferior IRIS.
+
+    El borrador lo pinta de otra forma (franja oscura arriba, centro claro y
+    borde medio); manda la paleta. Se conservan el contorno fino y los brillos.
+    """
+    out = orig_face.copy()
+    mx, mn = orig_face.max(axis=2), orig_face.min(axis=2)
+    half = int(round(MIRROR_X - FX0))
+    yy = np.arange(FH, dtype=np.float32)[:, None]
+    white = np.array([255, 255, 255], np.float32)
+    for sl in (np.s_[:, :half], np.s_[:, half:]):
+        m = iris[sl]
+        if not m.any():
+            continue
+        rows = np.where(m.any(axis=1))[0]
+        v = np.clip((yy - rows[0]) / max(1, rows[-1] - rows[0]), 0, 1)
+        t = np.clip((v - 0.40) / 0.12, 0, 1)
+        t = (t * t * (3 - 2 * t))[..., None]
+        flat = np.array(IRIS_SHADE, np.float32) * (1 - t) + np.array(IRIS, np.float32) * t
+        o = orig_face[sl]
+        # Contorno: oscuro y neutro. La franja de sombra del borrador es mas clara.
+        contour = np.clip((70 - mx[sl]) / 40, 0, 1)[..., None]
+        new = flat * (1 - contour) + o * contour
+        # Brillos: claros y poco saturados; los que quedaban a la sombra se aclaran.
+        shine = (mx[sl] > 120) & (mx[sl] - mn[sl] < 50)
+        lit = np.where((mn[sl] > 185)[..., None], o, o * 0.4 + white * 0.6)
+        new = np.where(shine[..., None], lit, new)
+        out[sl] = np.where(m[..., None], new, o)
+    return out
+
+
+def iris_piece(iris_rgb, iris, extra=28):
     """Iris como pieza suelta. Se alarga hacia arriba: esa parte la tapa la
-    pestana en el dibujo y solo se ve cuando la mirada baja."""
+    pestana en el dibujo y solo se ve cuando la mirada baja o el ojo se abre mas."""
     piece = Piece()
-    rgb = orig_face.copy()
+    rgb = iris_rgb.copy()
     alpha = iris.astype(np.float32)
     for x in np.unique(np.where(iris)[1]):
         col = np.where(iris[:, x])[0]
         top = col[0]
         src = min(top + 10, col[-1])
         y0 = max(0, top - extra)
-        rgb[y0:top, x] = orig_face[src, x]
+        # Lisa, del tono de arriba; solo el contorno lateral sigue hacia arriba.
+        rgb[y0:top, x] = iris_rgb[src, x] if iris_rgb[src, x].max() < 70 else IRIS_SHADE
         alpha[y0:top, x] = 1.0
     piece.paste(rgb, alpha)
     return piece
 
 
-def eye_state(orig_face, eyes_mask, parts, level, tilt=0.0):
+# Borde del mechon lateral junto a cada ojo, de arriba abajo: la linea que la
+# punta exterior de la pestana tapa en el dibujo. Medido a ojo, como el resto.
+CORNER_LINES = {
+    "left": ((1522, 1230), (1524, 1300), (1528, 1340), (1537, 1400)),
+    "right": ((2452, 1230), (2453, 1295), (2443, 1345), (2432, 1400)),
+}
+
+
+def repair_corners(base_face, orig_face, eyes_mask, opening):
+    """Rehace la comisura exterior de la cara en blanco.
+
+    chibi_layers.py rellena de piel toda la zona del ojo, pero la punta
+    exterior de la pestana pisaba el mechon lateral y su borde: al bajar el
+    parpado asomaba ahi un parche de piel sobre el pelo. Bajo la punta se
+    pinta pelo por fuera de CORNER_LINES, piel por dentro y la linea encima.
+    """
+    cols = np.where(opening.any(axis=0))[0]
+    half = int(round(MIRROR_X - FX0))
+    xs = np.arange(FW, dtype=np.float32)[None, :]
+    ys = np.arange(FH, dtype=np.float32) + FY0
+    lash = eyes_mask & (orig_face.max(axis=2) < 80)
+    piece = Piece()
+    piece.paste(base_face, np.ones((FH, FW), np.float32))
+    total = 0
+    for name, zone, outside in (("left", xs < cols[cols < half].min() + 12, -1),
+                                ("right", xs > cols[cols >= half].max() - 12, 1)):
+        pts = np.array(CORNER_LINES[name], np.float32)
+        tip = grow(lash & zone, 3) & zone
+        x_line = np.interp(ys, pts[:, 1], pts[:, 0])[:, None] - FX0
+        hair_side = (xs - x_line) * outside > 0
+        piece.paint((tip & hair_side).astype(np.float32), HAIR)
+        piece.paint((tip & ~hair_side).astype(np.float32), SKIN)
+        dense = np.stack([np.interp(ys, pts[:, 1], pts[:, 0]), ys], axis=1)
+        dense = dense[(ys >= pts[0, 1]) & (ys <= pts[-1, 1])]
+        piece.paint(stroke_mask(dense, 6.5) * grow(tip, 2), LINE)
+        total += int(tip.sum())
+    return piece.rgb, total
+
+
+def eye_state(orig_face, eyes_mask, parts, level, tilt=0.0, droop=0.0, lower=None):
     """Un estado de parpado, en dos piezas: el blanco del ojo y las lineas.
 
     El iris va aparte y el reproductor lo dibuja entre las dos, recortado por
-    el blanco. level 0 = ojo abierto del borrador; 1 = cerrado.
+    el blanco. level 0 = ojo abierto del borrador; 1 = cerrado; negativo = mas
+    abierto que el borrador. lower = (extremos, centro): cuanto sube el
+    parpado inferior, como fraccion del alto del ojo.
     """
     opening, sclera, _ = parts
     xx = np.arange(FW, dtype=np.float32)[None, :] + FX0
     yy = np.arange(FH, dtype=np.float32)[:, None] + FY0
-    hide = np.zeros((FH, FW), bool)
-    left = lash_curve(level, tilt)
-    if level > 0:
-        for pts, side in ((left, xx < MIRROR_X), (mirror(left), xx >= MIRROR_X)):
-            order = np.argsort(pts[:, 0])
-            y_lid = np.interp(xx[0], pts[order, 0], pts[order, 1])[None, :]
-            above = (yy < y_lid + 2) if level < 1 else np.ones((FH, FW), bool)
-            hide |= side & above
+    cols = opening.any(axis=0)
+    top = np.where(cols, opening.argmax(axis=0), FH)[None, :] + FY0           # primera fila del hueco
+    hide = np.zeros((FH, FW), bool)       # lo que el parpado superior tapa
+    old_lash = np.zeros((FH, FW), bool)   # pestana del borrador, cuando se redibuja mas arriba
+    extra = np.zeros((FH, FW), bool)      # hueco que se gana al abrir mas el ojo
+    hide_low = np.zeros((FH, FW), bool)   # lo que tapa el parpado inferior
+    low_curves = []
+    left = lash_curve(level, tilt, droop)
+    for pts, side in ((left, xx < MIRROR_X), (mirror(left), xx >= MIRROR_X)):
+        order = np.argsort(pts[:, 0])
+        y_lid = np.interp(xx[0], pts[order, 0], pts[order, 1])[None, :]
+        if level > 0:
+            hide |= side & ((yy < y_lid + 2) if level < 1 else True)
+        elif level < 0:
+            over_eye = side & cols[None, :] & (yy < top + 2)
+            old_lash |= over_eye
+            extra |= over_eye & (yy > y_lid)
+        if lower:
+            # Arco hacia arriba: el parpado inferior sube mas en el centro.
+            xs = np.where(cols & side[0])[0]
+            rows = np.where(opening[:, xs].any(axis=1))[0] + FY0
+            t = np.clip((np.arange(FW) - xs[0]) / max(1, xs[-1] - xs[0]), 0, 1)
+            rise = lower[0] + (lower[1] - lower[0]) * np.sin(np.pi * t)
+            y_low = rows[-1] - rise * (rows[-1] - rows[0])
+            hide_low |= side & (yy > y_low[None, :])
+            # La linea del parpado solo donde corta el hueco del ojo.
+            keep = xs[(y_low[xs] > top[0, xs]) & (xs > xs[0] + 4) & (xs < xs[-1] - 4)]
+            low_curves.append(np.stack([keep + FX0, y_low[keep]], axis=1))
 
+    # Blanco del ojo: el del borrador (con su sombra gris), extendido por
+    # cercania a lo que tapaba el iris. Sin eso, al mover el iris quedaba un
+    # filo blanco donde estuvo su borde.
+    clean = cv2.erode(sclera.astype(np.uint8), disk(2)) > 0
+    hole = opening | extra
+    white_rgb = np.full_like(orig_face, 255.0)
+    if clean.any():
+        fill = nearest_fill(orig_face, hole & ~clean, clean)
+        smooth = cv2.medianBlur(fill.clip(0, 255).astype(np.uint8), 21).astype(np.float32)
+        white_rgb = np.where((hole & ~clean)[..., None], smooth, fill)
+        shade = clean & (orig_face.max(axis=2) < 225)          # sombra de la pestana sobre el blanco
+        if shade.any():
+            white_rgb[extra] = np.median(orig_face[shade], axis=0)
     white = Piece()
-    white_rgb = np.where(sclera[..., None], orig_face, 255.0).astype(np.float32)
-    white.paste(white_rgb, (opening & ~hide).astype(np.float32))
+    white.paste(white_rgb, (hole & ~hide & ~hide_low).astype(np.float32))
 
     lines = Piece()
-    lines.paste(orig_face, (eyes_mask & ~opening & ~hide).astype(np.float32))
-    if level > 0:
-        w0 = 30 - 13 * level
+    lines.paste(orig_face, (eyes_mask & ~opening & ~hide & ~old_lash & ~hide_low).astype(np.float32))
+    if level != 0:
+        w0 = 30 - 13 * max(level, 0)
         t = np.linspace(0, 1, len(left))
         widths = w0 * (0.42 + 0.58 * np.sin(np.pi * t) ** 0.8)
         for pts, out_dir in ((left, -1.0), (mirror(left), 1.0)):
             lines.paint(stroke_mask(pts, widths), LINE)
-            tip = pts[0] + (out_dir * 40, 12 + 6 * level)      # colita exterior
-            lines.paint(stroke_mask(np.array([pts[0], tip]), [widths[0] + 4, 2]), LINE)
+            if level > 0:                                      # colita exterior
+                tip = pts[0] + (out_dir * 40, 12 + 6 * level)
+                lines.paint(stroke_mask(np.array([pts[0], tip]), [widths[0] + 4, 2]), LINE)
+    for pts in low_curves:
+        t = np.linspace(0, 1, len(pts))
+        lines.paint(stroke_mask(pts, 3 + 5 * np.sin(np.pi * t)), LINE)
     return white, lines
 
 
@@ -286,13 +423,18 @@ def brow_pts(d_outer=0, d_apex=0, d_inner=0, shift=(0, 0)):
     return bezier(o, through(o, a, i), i)
 
 
-def brows_piece(left_kw, right_kw):
+def brows_piece(left_kw=None, right_kw=None):
+    """Las dos cejas. Todas salen de aqui, tambien las de reposo, para que el
+    acabado no cambie de una cara a otra: finas, del tono de volumen del pelo
+    (el del borrador; con el tono base no se distinguen sobre el flequillo),
+    con su trazo oscuro y la punta exterior afilada."""
     piece = Piece()
+    left_kw = left_kw or {}
     t = np.linspace(0, 1, 240)
-    widths = 4 + 8 * np.sin(np.pi * t)
-    for pts in (brow_pts(**left_kw), mirror(brow_pts(**right_kw))):
-        piece.paint(stroke_mask(pts, widths + 4), IRIS_SHADE)
-        piece.paint(stroke_mask(pts, widths), HAIR_SHADE)
+    widths = 3 + 11 * t**0.6 * (1 - 0.35 * t**6)
+    for pts in (brow_pts(**left_kw), mirror(brow_pts(**(right_kw or left_kw)))):
+        piece.paint(stroke_mask(pts, widths + 7), BROW_LINE)
+        piece.paint(stroke_mask(pts[10:], widths[10:]), HAIR_SHADE)
     return piece
 
 
@@ -321,6 +463,17 @@ def mouth_open(w, h):
     return piece
 
 
+def mouth_oval(rx, ry, dy=0.0, inner=0.0):
+    """Boca redonda: la «o» pequena de la sorpresa o el bostezo."""
+    piece = Piece()
+    cx, cy = MOUTH_C
+    outside = ellipse_mask((cx, cy + dy), (rx, ry))
+    piece.paint(outside, LINE)
+    if inner:
+        piece.paint(ellipse_mask((cx, cy + dy + ry * 0.25), (rx * inner, ry * inner * 0.8)) * outside, BLUSH, 0.85)
+    return piece
+
+
 # ---------- programa -------------------------------------------------------------
 def main():
     src, layers, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
@@ -334,7 +487,6 @@ def main():
     face = (slice(FY0, FY1), slice(FX0, FX1))
     orig_face = rgb[face]
     m_eyes = read_mask(layers / "mask_eyes.png")[face]
-    m_brows = read_mask(layers / "mask_brows.png")[face]
 
     pieces = {}
 
@@ -342,40 +494,51 @@ def main():
     # es una pieza aparte que el reproductor mueve entre las dos. Abiertos =
     # borrador; el resto, parpado bajado sobre el borrador.
     parts = split_eyes(orig_face, m_eyes)
-    pieces["iris"] = iris_piece(orig_face, parts[2])
+    pieces["iris"] = iris_piece(recolor_iris(orig_face, parts[2]), parts[2])
     eye_states = {}
-    for state, (level, tilt) in {
-        "eyes_open": (0.0, 0), "eyes_lid12": (0.12, 0), "eyes_lid22": (0.22, 0),
-        "eyes_lid38t": (0.38, 26), "eyes_half": (0.55, 0), "eyes_closed": (1.0, 0),
+    for state, kw in {
+        "eyes_open": dict(level=0.0), "eyes_lid12": dict(level=0.12), "eyes_lid22": dict(level=0.22),
+        "eyes_lid38t": dict(level=0.38, tilt=26), "eyes_half": dict(level=0.55), "eyes_closed": dict(level=1.0),
+        # Caras nuevas: mas abiertos (sorpresa), en arco (feliz) y caidos (sueno).
+        "eyes_wide": dict(level=-0.17), "eyes_smile": dict(level=0.18, lower=(0.2, 0.36)),
+        "eyes_sleepy": dict(level=0.62, droop=18),
     }.items():
-        white, lines = eye_state(orig_face, m_eyes, parts, level, tilt)
+        white, lines = eye_state(orig_face, m_eyes, parts, **kw)
         pieces[f"{state}_lines"] = lines
         eye_states[state] = {"white": None, "lines": f"{state}_lines"}
-        if level < 1:
+        if kw["level"] < 1:
             pieces[f"{state}_white"] = white
             eye_states[state]["white"] = f"{state}_white"
     print(f"ojos: hueco={int(parts[0].sum())} px, blanco={int(parts[1].sum())} px, iris={int(parts[2].sum())} px")
 
-    # Cejas: reposo = borrador; el resto, dibujadas.
-    p = Piece()
-    p.paste(orig_face, m_brows.astype(np.float32))
-    pieces["brows_idle"] = p
-    neutral = dict()
-    pieces["brows_smirk"] = brows_piece(neutral, dict(shift=(0, -16), d_apex=-4))
-    pieces["brows_thinking"] = brows_piece(dict(d_outer=0, d_apex=8, d_inner=20, shift=(9, 2)),
-                                           dict(d_outer=-6, d_apex=-2, d_inner=8, shift=(9, -6)))
-    pieces["brows_annoyed"] = brows_piece(dict(d_outer=-10, d_apex=8, d_inner=30),
-                                          dict(d_outer=-10, d_apex=8, d_inner=30))
-    pieces["brows_soft"] = brows_piece(dict(d_outer=9, d_apex=-4, d_inner=-24),
-                                       dict(d_outer=9, d_apex=-4, d_inner=-24))
+    # Cejas: todas dibujadas con el mismo trazo; las de reposo siguen la
+    # posicion de las del borrador (la base ya trae esa zona sin cejas).
+    up_in = dict(d_outer=30, d_apex=-8, d_inner=-62)             # arriba y hacia dentro
+    pieces["brows_idle"] = brows_piece()
+    pieces["brows_smirk"] = brows_piece({}, dict(shift=(0, -16), d_apex=-4))
+    pieces["brows_thinking"] = brows_piece(dict(d_outer=2, d_apex=14, d_inner=40, shift=(8, 12)),
+                                           dict(d_outer=-10, d_apex=-30, d_inner=-6, shift=(6, -24)))
+    pieces["brows_annoyed"] = brows_piece(dict(d_outer=-26, d_apex=10, d_inner=62))
+    pieces["brows_soft"] = brows_piece(up_in)
+    pieces["brows_surprise"] = brows_piece(dict(d_apex=-18, shift=(0, -40)))
+    pieces["brows_happy"] = brows_piece(dict(d_apex=-6, shift=(0, -6)))
+    pieces["brows_shy"] = brows_piece(dict(up_in, shift=(0, -8)))
+    pieces["brows_sleepy"] = brows_piece(dict(d_outer=14, shift=(0, 12)))
+    pieces["brows_yawn"] = brows_piece(dict(d_outer=16, d_inner=-50, shift=(0, -12)))
 
     # Bocas cerradas, una por expresion, y tres aperturas para hablar.
     cx, cy = MOUTH_C
     pieces["mouth_idle"] = mouth_line((cx - 22, cy), (cx, cy), (cx + 22, cy))
     pieces["mouth_smirk"] = mouth_line((cx - 24, cy + 3), (cx + 2, cy + 5), (cx + 26, cy - 11))
-    pieces["mouth_thinking"] = mouth_line((cx - 4, cy + 3), (cx + 9, cy + 2), (cx + 22, cy - 1))
+    pieces["mouth_thinking"] = mouth_line((cx + 6, cy + 3), (cx + 16, cy + 1), (cx + 26, cy + 2))
     pieces["mouth_annoyed"] = mouth_line((cx - 24, cy + 8), (cx, cy - 7), (cx + 24, cy + 8))
     pieces["mouth_soft"] = mouth_line((cx - 16, cy - 2), (cx, cy + 4), (cx + 16, cy - 2))
+    pieces["mouth_surprise"] = mouth_oval(10, 12, dy=2, inner=0.55)
+    pieces["mouth_happy"] = mouth_line((cx - 25, cy - 4), (cx, cy + 9), (cx + 25, cy - 4))
+    pieces["mouth_shy"] = mouth_line((cx - 10, cy + 2), (cx, cy - 1), (cx + 10, cy + 2))
+    pieces["mouth_sleepy"] = mouth_line((cx - 12, cy + 1), (cx, cy + 3), (cx + 12, cy + 1))
+    pieces["mouth_asleep"] = mouth_oval(6, 5, dy=2)
+    pieces["mouth_yawn"] = mouth_oval(36, 52, dy=24, inner=0.55)
     pieces["mouth_open_s"] = mouth_open(32, 14)
     pieces["mouth_open_m"] = mouth_open(40, 27)
     pieces["mouth_open_l"] = mouth_open(46, 42)
@@ -398,6 +561,9 @@ def main():
     rt = {}
     for name in ("base", "glow", "outline"):
         l_rgb, l_a = read_rgba(layers / f"{name}.png")
+        if name == "base":
+            l_rgb[face], fixed = repair_corners(l_rgb[face], orig_face, m_eyes, parts[0])
+            print(f"comisuras: {fixed} px rehechos bajo la punta de la pestana")
         rt[name] = resize_rgba(l_rgb[by0:by1, bx0:bx1], l_a[by0:by1, bx0:bx1], size)
         save_rgba(assets / f"{name}.png", *rt[name])
     for name, piece in pieces.items():
@@ -409,9 +575,16 @@ def main():
     expressions = {
         "idle": dict(eyes="eyes_open", brows="brows_idle", mouth="mouth_idle", blush=0.0, gaze=[0, 0], glow=dict(level=1.0, pattern="steady")),
         "smirk": dict(eyes="eyes_lid22", brows="brows_smirk", mouth="mouth_smirk", blush=0.0, gaze=[0, 0], glow=dict(level=1.0, pattern="flash")),
-        "thinking": dict(eyes="eyes_lid12", brows="brows_thinking", mouth="mouth_thinking", blush=0.0, gaze=[0.85, 0.35], glow=dict(level=0.9, pattern="pulse")),
+        "thinking": dict(eyes="eyes_lid12", brows="brows_thinking", mouth="mouth_thinking", blush=0.0, gaze=[1, 0.6], glow=dict(level=0.9, pattern="pulse")),
         "annoyed": dict(eyes="eyes_lid38t", brows="brows_annoyed", mouth="mouth_annoyed", blush=0.0, gaze=[0, 0], glow=dict(level=0.7, pattern="steady")),
-        "soft": dict(eyes="eyes_open", brows="brows_soft", mouth="mouth_soft", blush=0.45, gaze=[0, -0.4], glow=dict(level=0.6, pattern="steady")),
+        "soft": dict(eyes="eyes_open", brows="brows_soft", mouth="mouth_soft", blush=0.45, gaze=[0, -0.8], glow=dict(level=0.6, pattern="steady")),
+        "surprise": dict(eyes="eyes_wide", brows="brows_surprise", mouth="mouth_surprise", blush=0.0, gaze=[0, 0], glow=dict(level=1.3, pattern="flash")),
+        "happy": dict(eyes="eyes_smile", brows="brows_happy", mouth="mouth_happy", blush=0.3, gaze=[0, 0], glow=dict(level=1.1, pattern="steady")),
+        "shy": dict(eyes="eyes_lid12", brows="brows_shy", mouth="mouth_shy", blush=0.9, gaze=[-1, -0.7], glow=dict(level=0.8, pattern="steady")),
+        "sleepy": dict(eyes="eyes_sleepy", brows="brows_sleepy", mouth="mouth_sleepy", blush=0.0, gaze=[0, -0.7], glow=dict(level=0.4, pattern="pulse")),
+        # Sin emocion propia: las pide la presencia (dormida) o un gesto (bostezo).
+        "asleep": dict(eyes="eyes_closed", brows="brows_sleepy", mouth="mouth_asleep", blush=0.0, gaze=[0, 0], glow=dict(level=0.25, pattern="pulse")),
+        "yawn": dict(eyes="eyes_closed", brows="brows_yawn", mouth="mouth_yawn", blush=0.0, gaze=[0, 0], glow=dict(level=0.5, pattern="steady")),
     }
     gaze_max = [round(GAZE_MAX[0] * SCALE), round(GAZE_MAX[1] * SCALE)]
     manifest = {
@@ -434,7 +607,8 @@ def main():
             "blush": "blush",
         },
         "expressions": expressions,
-        "emotions": {"neutral": "idle", "divertida": "smirk", "pensativa": "thinking", "molesta": "annoyed", "vulnerable": "soft"},
+        "emotions": {"neutral": "idle", "divertida": "smirk", "pensativa": "thinking", "molesta": "annoyed", "vulnerable": "soft",
+                     "sorprendida": "surprise", "feliz": "happy", "avergonzada": "shy", "somnolienta": "sleepy"},
     }
     (out / "avatar.manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -481,11 +655,12 @@ def main():
         return img8.astype(np.float32)
 
     names = list(expressions)
-    row1 = [label(cv2.resize(figure(n), (w * 620 // h, 620), interpolation=cv2.INTER_AREA), n) for n in names]
+    row1 = [label(cv2.resize(figure(n), (w * 620 // h, 620), interpolation=cv2.INTER_AREA), n) for n in names[:5]]
     face_w = row1[0].shape[1]
     face_h = face_w * fh // fw
     crop = lambda img: cv2.resize(img[fy:fy + fh, fx:fx + fw], (face_w, face_h), interpolation=cv2.INTER_AREA)
-    row2 = [label(crop(figure(n)), n) for n in names]
+    faces = [label(crop(figure(n)), n) for n in names]
+    face_rows = [faces[i:i + 5] for i in range(0, len(faces), 5)]
     row3 = [label(crop(figure("idle", mouth=m)), t) for m, t in
             (("mouth_idle", "boca cerrada"), ("mouth_open_s", "boca s"), ("mouth_open_m", "boca m"), ("mouth_open_l", "boca l"))]
     row3.append(label(crop(figure("idle", eyes="eyes_half")), "parpadeo medio"))
@@ -514,7 +689,7 @@ def main():
         return img
 
     width = face_w * 5
-    sheet = np.vstack([hstack(r, width) for r in (row1, row2, row3, row4, row5)])
+    sheet = np.vstack([hstack(r, width) for r in (row1, *face_rows, row3, row4, row5)])
     save_rgb(out / "hoja-de-contacto.png", sheet)
 
     # ---- Comprobacion de paleta ---------------------------------------------------
