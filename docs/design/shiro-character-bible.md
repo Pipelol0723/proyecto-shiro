@@ -1,6 +1,6 @@
 # Shiro — Character Bible
 
-> **Estado:** v0.2 (2026-11-11) · identidad visual aprobada por Pipe. Los
+> **Estado:** v0.3 (2026-11-28) · identidad visual aprobada por Pipe. Los
 > puntos aún abiertos están en el §8.
 > **Propósito:** documento canónico de diseño del personaje Shiro (identidad
 > visual, personalidad, voz y sistema de expresiones). Sirve de referencia
@@ -152,7 +152,7 @@ de IA.
 | Piel                | `#F6E2D4` | Cálida, pálida                 |
 | Piel sombra         | `#E7C3AE` | —                              |
 | Iris                | `#9FE3FF` | Azul luminoso                  |
-| Iris sombra         | `#4F90C0` | Anillo exterior                |
+| Iris sombra         | `#4F90C0` | Mitad superior del iris        |
 | **Glow firma**      | `#FFFFFF` | Blanco puro emisivo (la firma) |
 | Glow halo           | `#CFF1FF` | Halo frío alrededor del blanco |
 | Rubor               | `#F4A9B0` | Mejillas (dandere)             |
@@ -236,16 +236,22 @@ está acotado al modelo de prueba).
 > (apertura de boca) ni el parpadeo. Usar _forma_ de boca/ojos y cejas, que son
 > parámetros independientes (mismo criterio que el avatar actual).
 
-### 6.2. Expresiones propuestas (para el modelo nuevo)
+### 6.2. Expresiones nuevas (decididas el 2026-11-28)
 
-Encaja con su perfil; ampliar el enum cuando el modelo las soporte:
+El set pasa de cinco emociones a nueve. Las cuatro nuevas ya están dibujadas
+en la chibi; **en el código faltan**: `emotions.ts` sigue con cinco, y hasta
+que se amplíe estas caras no las pide nadie.
 
-| Propuesta       | Nombre sugerido    | Cuándo                   | Por qué encaja                              |
-| --------------- | ------------------ | ------------------------ | ------------------------------------------- |
-| Sorprendida     | `surprise`         | Sobresalto, asombro      | Da reactividad; contrasta con su calma      |
-| Feliz (genuina) | `happy` / `smile+` | Alegría real, no irónica | El "premio": calidez que se gana            |
-| Avergonzada     | `shy` / `bashful`  | Elogio, pillada          | Núcleo dandere — mira al lado, rubor fuerte |
-| Somnolienta     | `sleepy`           | Cansancio, madrugada     | Humaniza, da vida al idle nocturno          |
+| Emoción       | Expresión  | Cuándo                   | Por qué encaja                              |
+| ------------- | ---------- | ------------------------ | ------------------------------------------- |
+| `sorprendida` | `surprise` | Sobresalto, asombro      | Da reactividad; contrasta con su calma      |
+| `feliz`       | `happy`    | Alegría real, no irónica | El "premio": calidez que se gana            |
+| `avergonzada` | `shy`      | Elogio, pillada          | Núcleo dandere — mira al lado, rubor fuerte |
+| `somnolienta` | `sleepy`   | Cansancio, madrugada     | Humaniza, da vida al idle nocturno          |
+
+Hay además dos caras que no son emociones: `asleep` (dormida; la pide la
+presencia del [ADR 0035](../adr/0035-avatar-eleccion-de-modelo-en-caliente.md))
+y `yawn` (el bostezo, un gesto).
 
 ### 6.3. Regla de oro de las expresiones
 
@@ -271,17 +277,21 @@ su diseño a uno solo).
 cara canónica, ojos sin heterocromía, convivencia de ahoge y auriculares,
 vestuario, marcas del circuito (solo cuadrados) y tono.
 
+**v0.3 (2026-11-28).** Decisiones de Pipe:
+
+- **Silueta sobre fondos oscuros: sin contorno de luz.** La definen las
+  líneas y los ribetes.
+- **Color frente a borrador: manda la paleta.** Donde el borrador pinta algo
+  de otro color (el iris, con su franja oscura), se corrige el arte.
+- **Nueve emociones**, con los nombres del §6.2. La parte de código
+  (`emotions.ts` y lo que cuelga de él) queda pendiente.
+- **Sin vestuarios nuevos ni poses nuevas por ahora.**
+
 Pendiente de decidir:
 
 - **Largo de la falda:** el del borrador o algo más larga. Se decide con la
   maqueta 3D, donde es un deslizador.
-- **Silueta sobre fondos oscuros:** con o sin un contorno de luz fino del
-  color del halo. Se decide comparando las dos versiones en la chibi.
 - **Físicas del busto:** ajuste a ojo con la maqueta 3D.
-- Vestuario alternativo (casual/hoodie) para variantes futuras.
-- Set final de emociones (ampliar `emotions.ts` de 5 a 9).
-- Naming de las nuevas expresiones/blendshapes (alinear con `avatar_expression`
-  del character YAML para que lleguen al modelo sin alias).
 - Trazado exacto de las líneas de circuito por prenda.
 
 **Diseño maestro en datos:** la paleta, las expresiones por rasgos y las

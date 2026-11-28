@@ -246,11 +246,10 @@ Criterio acordado con quien implementa el motor en el cliente:
   no conoce no se usan, y una emoción sin mapa va a `idle`. Ampliar el núcleo
   es otra decisión (queda fuera del ADR 0028).
 - **Contorno de luz**: el manifiesto solo dice si el modelo lo trae. En la
-  app va apagado por defecto hasta que el autor decida, viéndolo con y sin.
+  app va apagado. El autor decidió el 2026-11-28 que Shiro va sin contorno.
 - **Expresión `asleep`**: el ADR 0035 prevé que «dormida» sea la forma más
-  ligera con cara de dormida. Cuando llegue ese paso hará falta una expresión
-  `asleep` en el manifiesto de la chibi (ojos cerrados, brillo bajo). No está
-  hecha.
+  ligera con cara de dormida. La chibi ya trae la expresión `asleep` (ojos
+  cerrados, brillo bajo) desde el 2026-11-28; falta que el motor la pida.
 
 ## Nota 2026-11-18 — el esquema de la app
 
