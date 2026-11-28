@@ -517,7 +517,7 @@ Dos cruces con la vía del avatar:
 
 | ID   | Paso                                                                                               | Depende de                             | Esfuerzo  |
 | ---- | -------------------------------------------------------------------------------------------------- | -------------------------------------- | --------- |
-| VP-1 | Caras `sleepy` y `asleep` y el bostezo de la chibi (sesión de diseño)                              | Permiso del dueño: hoy, «todavía no»   | S         |
+| VP-1 | Caras `sleepy` y `asleep` y el bostezo de la chibi (sesión de diseño)                              | Hechas en parte el 2026-11-28 (PR 197) | S         |
 | VP-2 | Gestos en reposo y emoción con inercia, en el prototipo y con su tabla de casos (sesión de diseño) | VP-1                                   | S         |
 | VP-3 | A la app: caras de sueño, planificador de gestos y emoción que vuelve a la calma                   | AV-3, AV-4, VP-2                       | M (5 h)   |
 | VP-4 | Estado «somnolienta» y despertar corto con un clic (enmienda de ADR 0035)                          | AV-4, VP-1                             | S-M (3 h) |

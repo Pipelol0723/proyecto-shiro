@@ -22,7 +22,7 @@ Archivos que lo acompañan, en esta misma carpeta:
 | Archivo                  | Qué es                                             |
 | ------------------------ | -------------------------------------------------- |
 | `palette.json`           | Los colores, con nombre, hex y uso                 |
-| `expressions.json`       | Las nueve expresiones, definidas por rasgos        |
+| `expressions.json`       | Las once caras, definidas por rasgos               |
 | `proportions-guide.svg`  | Regla de cabezas de la Shiro normal y de la chibi  |
 | `circuit-vocabulary.svg` | Los elementos permitidos en las líneas de circuito |
 
@@ -151,8 +151,9 @@ todavía conoce cinco: las cuatro nuevas están dibujadas y mapeadas en el
 manifiesto de la chibi, y no se usan hasta que se amplíe `emotions.ts`.
 
 **Regla de oro: Shiro subexpresa.** Y una regla técnica: ninguna expresión
-toca la apertura de la boca ni el parpadeo. La «o» de la sorpresa es la forma
-de la boca en reposo de esa cara; el bostezo es un gesto, no una emoción.
+toca la boca que habla ni el parpadeo. La «o» de la sorpresa es la forma de
+la boca en reposo de esa cara; el bostezo es un gesto, no una emoción, y es
+la única cara con la boca abierta.
 
 **Si el color del borrador y la paleta no coinciden, manda la paleta** (P,
 2026-11-28). El iris de la chibi se repintó así: azul medio arriba y celeste

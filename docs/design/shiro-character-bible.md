@@ -152,7 +152,7 @@ de IA.
 | Piel                | `#F6E2D4` | Cálida, pálida                 |
 | Piel sombra         | `#E7C3AE` | —                              |
 | Iris                | `#9FE3FF` | Azul luminoso                  |
-| Iris sombra         | `#4F90C0` | Anillo exterior                |
+| Iris sombra         | `#4F90C0` | Mitad superior del iris        |
 | **Glow firma**      | `#FFFFFF` | Blanco puro emisivo (la firma) |
 | Glow halo           | `#CFF1FF` | Halo frío alrededor del blanco |
 | Rubor               | `#F4A9B0` | Mejillas (dandere)             |

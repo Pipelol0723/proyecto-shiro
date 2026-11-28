@@ -29,10 +29,9 @@ SKIN = (0xF5, 0xE1, 0xD3)
 SKIN_SHADE = (0xE6, 0xC3, 0xAD)
 GAZE_MAX = (40, 16)                      # desplazamiento maximo del iris, en px del original
 HAIR = (0xBB, 0xE2, 0xF2)
-HAIR_SHADE = (0x7F, 0xBE, 0xDC)
+HAIR_SHADE = (0x7F, 0xBE, 0xDD)
 IRIS = (0x9F, 0xE3, 0xFF)                # mitad inferior del iris (paleta)
 IRIS_SHADE = (0x4F, 0x90, 0xC0)          # mitad superior del iris (paleta)
-BROW_LINE = (0x26, 0x3A, 0x46)           # trazo de las cejas, medido en el borrador
 BLUSH = (0xF4, 0xA9, 0xB0)
 
 FX0, FY0, FX1, FY1 = FACE_BOX
@@ -267,7 +266,7 @@ def recolor_iris(orig_face, iris):
             continue
         rows = np.where(m.any(axis=1))[0]
         v = np.clip((yy - rows[0]) / max(1, rows[-1] - rows[0]), 0, 1)
-        t = np.clip((v - 0.40) / 0.12, 0, 1)
+        t = np.clip((v - 0.44) / 0.12, 0, 1)
         t = (t * t * (3 - 2 * t))[..., None]
         flat = np.array(IRIS_SHADE, np.float32) * (1 - t) + np.array(IRIS, np.float32) * t
         o = orig_face[sl]
@@ -282,20 +281,23 @@ def recolor_iris(orig_face, iris):
     return out
 
 
-def iris_piece(iris_rgb, iris, extra=28):
+def iris_piece(iris_rgb, iris, extra=64):
     """Iris como pieza suelta. Se alarga hacia arriba: esa parte la tapa la
     pestana en el dibujo y solo se ve cuando la mirada baja o el ojo se abre mas."""
     piece = Piece()
     rgb = iris_rgb.copy()
     alpha = iris.astype(np.float32)
-    for x in np.unique(np.where(iris)[1]):
-        col = np.where(iris[:, x])[0]
-        top = col[0]
-        src = min(top + 10, col[-1])
-        y0 = max(0, top - extra)
-        # Lisa, del tono de arriba; solo el contorno lateral sigue hacia arriba.
-        rgb[y0:top, x] = iris_rgb[src, x] if iris_rgb[src, x].max() < 70 else IRIS_SHADE
-        alpha[y0:top, x] = 1.0
+    half = int(round(MIRROR_X - FX0))
+    columns = np.unique(np.where(iris)[1])
+    for eye in (columns[columns < half], columns[columns >= half]):
+        for x in eye:
+            col = np.where(iris[:, x])[0]
+            top = col[0]
+            y0 = max(0, top - extra)
+            # Lisa, del tono de arriba; el contorno sigue subiendo por los dos lados.
+            side = min(x - eye[0], eye[-1] - x) < 6
+            rgb[y0:top, x] = iris_rgb[min(top + 10, col[-1]), x] if side else IRIS_SHADE
+            alpha[y0:top, x] = 1.0
     piece.paste(rgb, alpha)
     return piece
 
@@ -318,6 +320,8 @@ def repair_corners(base_face, orig_face, eyes_mask, opening):
     """
     cols = np.where(opening.any(axis=0))[0]
     half = int(round(MIRROR_X - FX0))
+    if not (cols < half).any() or not (cols >= half).any():
+        return base_face, 0
     xs = np.arange(FW, dtype=np.float32)[None, :]
     ys = np.arange(FH, dtype=np.float32) + FY0
     lash = eyes_mask & (orig_face.max(axis=2) < 80)
@@ -370,6 +374,8 @@ def eye_state(orig_face, eyes_mask, parts, level, tilt=0.0, droop=0.0, lower=Non
         if lower:
             # Arco hacia arriba: el parpado inferior sube mas en el centro.
             xs = np.where(cols & side[0])[0]
+            if len(xs) < 12:              # ese lado no tiene hueco de ojo
+                continue
             rows = np.where(opening[:, xs].any(axis=1))[0] + FY0
             t = np.clip((np.arange(FW) - xs[0]) / max(1, xs[-1] - xs[0]), 0, 1)
             rise = lower[0] + (lower[1] - lower[0]) * np.sin(np.pi * t)
@@ -377,7 +383,8 @@ def eye_state(orig_face, eyes_mask, parts, level, tilt=0.0, droop=0.0, lower=Non
             hide_low |= side & (yy > y_low[None, :])
             # La linea del parpado solo donde corta el hueco del ojo.
             keep = xs[(y_low[xs] > top[0, xs]) & (xs > xs[0] + 4) & (xs < xs[-1] - 4)]
-            low_curves.append(np.stack([keep + FX0, y_low[keep]], axis=1))
+            if len(keep) > 1:
+                low_curves.append(np.stack([keep + FX0, y_low[keep]], axis=1))
 
     # Blanco del ojo: el del borrador (con su sombra gris), extendido por
     # cercania a lo que tapaba el iris. Sin eso, al mover el iris quedaba un
@@ -425,16 +432,15 @@ def brow_pts(d_outer=0, d_apex=0, d_inner=0, shift=(0, 0)):
 
 def brows_piece(left_kw=None, right_kw=None):
     """Las dos cejas. Todas salen de aqui, tambien las de reposo, para que el
-    acabado no cambie de una cara a otra: finas, del tono de volumen del pelo
-    (el del borrador; con el tono base no se distinguen sobre el flequillo),
-    con su trazo oscuro y la punta exterior afilada."""
+    acabado no cambie de una cara a otra: finas, del color del pelo y con el
+    trazo del dibujo, como pide la paleta, y la punta exterior afilada."""
     piece = Piece()
     left_kw = left_kw or {}
     t = np.linspace(0, 1, 240)
     widths = 3 + 11 * t**0.6 * (1 - 0.35 * t**6)
     for pts in (brow_pts(**left_kw), mirror(brow_pts(**(right_kw or left_kw)))):
-        piece.paint(stroke_mask(pts, widths + 7), BROW_LINE)
-        piece.paint(stroke_mask(pts[10:], widths[10:]), HAIR_SHADE)
+        piece.paint(stroke_mask(pts, widths + 6), LINE)
+        piece.paint(stroke_mask(pts[10:], widths[10:]), HAIR)
     return piece
 
 

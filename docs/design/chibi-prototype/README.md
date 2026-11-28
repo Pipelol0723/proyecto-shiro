@@ -53,8 +53,9 @@ original por una curva de párpado y dibujando la pestaña encima; los más
 abiertos (`eyes_wide`), subiendo esa curva; los que sonríen (`eyes_smile`),
 subiendo además el párpado inferior en arco. El iris se repinta con los dos
 tonos de la paleta. Cejas, bocas y rubor están dibujados por código, también
-las cejas de reposo, para que el acabado no cambie de una cara a otra. Todas
-estas piezas son **provisionales**.
+las cejas de reposo, para que el acabado no cambie de una cara a otra; las
+cejas llevan el color del pelo y el trazo del dibujo, los dos de la paleta.
+Todas estas piezas son **provisionales**.
 
 El modelo trae once caras: las nueve emociones (`idle`, `smirk`, `thinking`,
 `annoyed`, `soft`, `surprise`, `happy`, `shy`, `sleepy`) y dos que no lo son,
@@ -124,6 +125,10 @@ python test-model/make_test_model.py
 - El movimiento de la mirada es discreto: el iris casi llena el ojo de la
   chibi y el recorrido es de unos 20 × 8 píxeles. Por eso `thinking`, que
   depende de la mirada, es la cara que peor se lee.
+- El parpadeo solo pasa por el fotograma medio desde `eyes_open`. Con
+  `surprise` (`eyes_wide`) salta de muy abierto a cerrado.
+- `test-model/` y `behavior-cases.json` no traen las caras nuevas: el modelo
+  sintético sigue con sus cinco expresiones.
 - Cada pieza de cara ocupa la caja entera de la cara, así que un modelo
   cargado, con sus 43 piezas, ronda los 80 MB de memoria.
 - La paleta de las piezas dibujadas es la canónica; la de las ilustraciones

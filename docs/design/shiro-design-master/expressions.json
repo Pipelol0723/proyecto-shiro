@@ -4,9 +4,10 @@
   "nota": "Expresiones de Shiro definidas por rasgos, no por formato. Cada motor (capas, VRM, Live2D) las implementa a su manera. 'glow.level' es la intensidad de las líneas de circuito respecto al reposo (1.0).",
   "reglas": [
     "Shiro subexpresa: los cambios son pequeños.",
-    "Ninguna expresión toca la apertura de la boca ni el parpadeo: 'mouth' es la forma de la boca en reposo de esa cara.",
+    "Ninguna emoción toca la boca que habla ni el parpadeo: 'mouth' es la forma de la boca en reposo de esa cara.",
     "idle y annoyed no deben confundirse: la comisura hacia abajo es solo de annoyed.",
-    "El rubor es timidez."
+    "El rubor es timidez.",
+    "El bostezo es un gesto, no una emoción: es la única cara con la boca abierta."
   ],
   "expressions": {
     "idle": {
