@@ -32,7 +32,7 @@
     },
     "glowHalo": {
       "hex": "#CFF1FF",
-      "uso": "Halo del brillo y contorno de luz",
+      "uso": "Halo del brillo",
       "origen": "biblia"
     },
     "blush": { "hex": "#F4A9B0", "uso": "Rubor", "origen": "biblia" },

@@ -47,11 +47,25 @@ del motor no dependan de nada de fuera.
    ADR 0028: `setExpression`, `setMouthOpen`, `setBlink`, `setGlow` y
    `setLookAt`.
 
-Las cejas de reposo son los píxeles de la ilustración de origen. Cada ojo se
-separa en tres piezas —el blanco visible, el iris y las líneas— por cada
-estado de párpado; los ojos entornados se obtienen recortando el ojo original
-por una curva de párpado y dibujando la pestaña encima. Cejas de expresión,
-bocas y rubor están dibujados por código y son **provisionales**.
+Cada ojo se separa en tres piezas —el blanco visible, el iris y las líneas—
+por cada estado de párpado. Los ojos entornados se obtienen recortando el ojo
+original por una curva de párpado y dibujando la pestaña encima; los más
+abiertos (`eyes_wide`), subiendo esa curva; los que sonríen (`eyes_smile`),
+subiendo además el párpado inferior en arco. El iris se repinta con los dos
+tonos de la paleta. Cejas, bocas y rubor están dibujados por código, también
+las cejas de reposo, para que el acabado no cambie de una cara a otra; las
+cejas llevan el color del pelo y el trazo del dibujo, los dos de la paleta.
+Todas estas piezas son **provisionales**.
+
+El modelo trae once caras: las nueve emociones (`idle`, `smirk`, `thinking`,
+`annoyed`, `soft`, `surprise`, `happy`, `shy`, `sleepy`) y dos que no lo son,
+`asleep` y `yawn`. El núcleo conoce hoy cinco emociones; las otras cuatro
+están mapeadas en el manifiesto y no se usan hasta que se amplíe.
+
+La cara en blanco de `chibi_layers.py` rellena de piel toda la zona del ojo.
+Donde la punta exterior de la pestaña pisaba el mechón lateral eso deja un
+parche de piel sobre el pelo al bajar el párpado: `chibi_pieces.py` lo rehace
+con `CORNER_LINES`, el borde del mechón de cada lado.
 
 **Mirada móvil.** El reproductor pinta el iris desplazado y recortado por el
 blanco del ojo, así que el párpado lo tapa solo. `setLookAt(x, y)` va de −1 a
@@ -109,9 +123,14 @@ python test-model/make_test_model.py
 - La geometría de cada pose (elipses de los ojos, cajas de cejas y boca) está
   medida a ojo y vive en el JSON de la pose.
 - El movimiento de la mirada es discreto: el iris casi llena el ojo de la
-  chibi y el recorrido es de unos 15 × 7 píxeles.
+  chibi y el recorrido es de unos 20 × 8 píxeles. Por eso `thinking`, que
+  depende de la mirada, es la cara que peor se lee.
+- El parpadeo solo pasa por el fotograma medio desde `eyes_open`. Con
+  `surprise` (`eyes_wide`) salta de muy abierto a cerrado.
+- `test-model/` y `behavior-cases.json` no traen las caras nuevas: el modelo
+  sintético sigue con sus cinco expresiones.
 - Cada pieza de cara ocupa la caja entera de la cara, así que un modelo
-  cargado ronda los 50 MB de memoria.
+  cargado, con sus 43 piezas, ronda los 80 MB de memoria.
 - La paleta de las piezas dibujadas es la canónica; la de las ilustraciones
   de origen coincide en torno al 80 % de la figura (el resto son bordes
   suavizados y degradados).

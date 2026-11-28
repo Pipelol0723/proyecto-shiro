@@ -20,6 +20,13 @@ enmienda o un ADR.
 > [ADR 0036](../adr/0036-turnos-propios-e-iniciativa.md), que el dueño aceptó
 > ese día. Contesta las «Preguntas abiertas para el ADR» de más abajo, o las
 > aplaza de forma expresa a un paso del plan.
+>
+> **Nota 2026-11-28 (caras):** el dueño pidió las caras del paso 1 y están hechas en
+> el generador y en el modelo real: `sleepy`, `asleep` y `yawn`. Dos
+> diferencias con lo escrito abajo: llevan cejas y bocas propias, y el bostezo
+> es una expresión con los ojos cerrados, no boca abierta más parpadeo fijado.
+> Falta llevarlas al modelo sintético de prueba y a los casos, que se acuerda
+> con quien mantiene el motor. El paso 2 sigue sin pedirse.
 
 ## De dónde sale
 
