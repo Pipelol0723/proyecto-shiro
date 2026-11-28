@@ -6,6 +6,10 @@
  * server genera (`router:routed` → `llm:responded` → `tts:audio-ended`).
  *
  * Es el primer test "end-to-end real" del split cliente/server.
+ *
+ * Los tests que mandan un turno sustituyen los modelos y el router por
+ * dobles (`withFakes`). Antes usaban Ollama de verdad: sin él en marcha, el
+ * turno acababa en la frase de error y el test pasaba igual (R-190).
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,6 +24,9 @@ import {
   WebSocketTransport,
   type Character,
   type EventMap,
+  type ILLMModule,
+  type LLMTier,
+  type ModuleLoader,
   type WebSocketCtor,
 } from '@proyecto-shiro/core';
 import { WebSocket } from 'ws';
@@ -27,6 +34,7 @@ import { parse as parseYaml } from 'yaml';
 import { MemoryManager } from '@proyecto-shiro/core/node';
 import { bootstrap, type BootstrapResult } from '../../src/bootstrap.js';
 import { WebSocketServerTransport } from '../../src/transports/websocket-server-transport.js';
+import { makeFakeLLM, makeFakeRouter } from '../helpers/pipeline-fakes.js';
 
 const FIXTURE_YAML = `
 version: 1
@@ -85,6 +93,17 @@ function loadFixtureConfig() {
 
 function makeLogger(): Logger {
   return new Logger('error', { module: 'integration' });
+}
+
+/** Sustituye los dos modelos y el router por dobles: el turno no sale de aquí. */
+function withFakes(
+  fakes: { local?: ILLMModule; cloud?: ILLMModule; tier?: LLMTier } = {},
+): (loader: ModuleLoader) => void {
+  return (loader) => {
+    loader.register('OllamaLLM', () => fakes.local ?? makeFakeLLM('llm:local-fake'));
+    loader.register('AnthropicLLM', () => fakes.cloud ?? makeFakeLLM('llm:cloud-fake'));
+    loader.register('HybridRouter', () => makeFakeRouter(fakes.tier ?? 'local'));
+  };
 }
 
 async function waitFor(
@@ -233,6 +252,11 @@ describe('core-host bootstrap end-to-end', () => {
         character: FIXTURE_CHARACTER,
         logger: makeLogger(),
         simulationSpeed: 0,
+        registerModules: withFakes({
+          local: makeFakeLLM('llm:local-fake', {
+            response: { text: 'respuesta del modelo falso', emotion: 'divertida' },
+          }),
+        }),
       });
 
       const clientTransport = new WebSocketTransport({
@@ -249,6 +273,10 @@ describe('core-host bootstrap end-to-end', () => {
 
       const routed: EventMap['router:routed'][] = [];
       const responded: EventMap['llm:responded'][] = [];
+      const failed: EventMap['llm:failed'][] = [];
+      clientBus.on('llm:failed', (p) => {
+        failed.push(p);
+      });
       // Tras el LLM, el server o bien emite `tts:audio` (cadena TTS OK)
       // o `tts:audio-ended` (cadena TTS entera falló). Cualquiera de las
       // dos cierra el turno desde el punto de vista del server.
@@ -268,17 +296,77 @@ describe('core-host bootstrap end-to-end', () => {
 
       await clientBus.emit('user:message', { text: 'hola Shiro', userId: 'me' });
 
-      // Presupuesto generoso: el turno pasa por router (timeout 2s) + LLM
-      // real/fallback. Con la suite entera en paralelo, los 3s por defecto
-      // de waitFor se quedaban cortos y el test salía flaky.
       await waitFor(() => turnFinished, { timeoutMs: 15_000 });
 
-      expect(routed).toHaveLength(1);
-      expect(routed[0]).toMatchObject({ userId: 'me' });
+      expect(routed).toEqual([{ tier: 'local', userId: 'me' }]);
 
+      // La respuesta es la del modelo, no la frase de error: si el camino
+      // normal se rompe, este test falla.
+      expect(failed).toHaveLength(0);
       expect(responded).toHaveLength(1);
-      expect(responded[0]?.text).toBeTruthy();
-      expect(responded[0]?.emotion).toBeDefined();
+      expect(responded[0]).toMatchObject({
+        text: 'respuesta del modelo falso',
+        emotion: 'divertida',
+        tier: 'local',
+        userId: 'me',
+      });
+
+      await clientTransport.close();
+    },
+  );
+
+  it(
+    'el permiso de una herramienta va y vuelve por el WebSocket',
+    { timeout: 20_000 },
+    async () => {
+      const llmCloud = makeFakeLLM('llm:cloud-fake', {
+        toolScript: [{ name: 'fs_write', args: { path: 'nota.txt', content: 'x' } }],
+        response: { text: 'vale, no lo toco', emotion: 'neutral' },
+      });
+      result = await bootstrap({
+        port: 0,
+        config: loadFixtureConfig(),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes({ cloud: llmCloud, tier: 'cloud' }),
+      });
+
+      const clientTransport = new WebSocketTransport({
+        url: `ws://localhost:${result.transport.port}/bus`,
+        logger: makeLogger(),
+        webSocketCtor: WebSocket as unknown as WebSocketCtor,
+      });
+      const clientBus = new EventBus<EventMap>({
+        logger: makeLogger(),
+        transports: [clientTransport],
+      });
+      await waitFor(() => clientTransport.getState() === 'open');
+
+      // El cliente dice que no: así la herramienta de verdad no escribe nada.
+      const requests: EventMap['tool:requires-approval'][] = [];
+      clientBus.on('tool:requires-approval', (p) => {
+        requests.push(p);
+        void clientBus.emit('tool:approval', {
+          requestId: p.requestId,
+          approved: false,
+          userId: p.userId,
+        });
+      });
+      const responded: EventMap['llm:responded'][] = [];
+      clientBus.on('llm:responded', (p) => {
+        responded.push(p);
+      });
+
+      await clientBus.emit('user:message', { text: 'escribe nota.txt', userId: 'me' });
+      await waitFor(() => responded.length === 1, { timeoutMs: 15_000 });
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({ toolId: 'fs:write', toolName: 'fs_write', userId: 'me' });
+      expect(llmCloud.toolOutcomes).toHaveLength(1);
+      expect(llmCloud.toolOutcomes[0]).toMatchObject({ name: 'fs_write', ok: false });
+      expect(llmCloud.toolOutcomes[0]?.output).toMatch(/no aprobó/);
+      expect(responded[0]).toMatchObject({ text: 'vale, no lo toco', tier: 'cloud' });
 
       await clientTransport.close();
     },
@@ -294,6 +382,7 @@ describe('core-host bootstrap end-to-end', () => {
         character: FIXTURE_CHARACTER,
         logger: makeLogger(),
         simulationSpeed: 0,
+        registerModules: withFakes(),
       });
       const url = `ws://localhost:${result.transport.port}/bus`;
       const connect = (): { bus: EventBus<EventMap>; transport: WebSocketTransport } => {
@@ -330,6 +419,7 @@ describe('core-host bootstrap end-to-end', () => {
 
       const texts = snapshots[0]?.entries.map((entry) => entry.text) ?? [];
       expect(texts).toContain('recuerda esto');
+      expect(texts).toContain('llm:local-fake responde');
 
       await first.transport.close();
       await second.transport.close();
@@ -343,6 +433,7 @@ describe('core-host bootstrap end-to-end', () => {
       character: FIXTURE_CHARACTER,
       logger: makeLogger(),
       simulationSpeed: 0,
+      registerModules: withFakes(),
     });
 
     const url = `ws://localhost:${result.transport.port}/bus`;
@@ -379,7 +470,8 @@ describe('core-host bootstrap end-to-end', () => {
     await bus1.emit('user:message', { text: 'ping', userId: 'u' });
     await waitFor(() => r1.length === 1 && r2.length === 1, { timeoutMs: 15_000 });
 
-    expect(r1[0]?.text).toBe(r2[0]?.text);
+    expect(r1[0]?.text).toBe('llm:local-fake responde');
+    expect(r2[0]?.text).toBe('llm:local-fake responde');
 
     await cliente1.close();
     await cliente2.close();
