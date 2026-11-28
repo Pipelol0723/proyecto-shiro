@@ -8,7 +8,7 @@
  * Ver ADR 0016 (wiring) y ADR 0017 (memoria).
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus, Logger } from '@proyecto-shiro/core';
 import type {
   EventMap,
@@ -158,6 +158,12 @@ function makeModules(overrides: Partial<LoadedModules> = {}): LoadedModules {
 async function flushPromises(): Promise<void> {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
+
+// Si un test con el reloj falso falla a medias, el reloj no puede quedarse
+// falso para los que vienen detrás (R-200).
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('wireConversationFlow', () => {
   it('al recibir user:message emite router:routed → llm:responded', async () => {
@@ -321,7 +327,6 @@ describe('wireConversationFlow', () => {
     expect(ended[0]?.userId).toBe('u1');
 
     dispose();
-    vi.useRealTimers();
   });
 
   it('si el router falla, emite fallback con emoción neutral', async () => {

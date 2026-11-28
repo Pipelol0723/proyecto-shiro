@@ -1,12 +1,13 @@
 {
-  "version": "0.1",
-  "fecha": "2026-11-11",
+  "version": "0.2",
+  "fecha": "2026-11-28",
   "nota": "Expresiones de Shiro definidas por rasgos, no por formato. Cada motor (capas, VRM, Live2D) las implementa a su manera. 'glow.level' es la intensidad de las líneas de circuito respecto al reposo (1.0).",
   "reglas": [
     "Shiro subexpresa: los cambios son pequeños.",
-    "Ninguna expresión toca la apertura de la boca ni el parpadeo.",
+    "Ninguna emoción toca la boca que habla ni el parpadeo: 'mouth' es la forma de la boca en reposo de esa cara.",
     "idle y annoyed no deben confundirse: la comisura hacia abajo es solo de annoyed.",
-    "El rubor es timidez."
+    "El rubor es timidez.",
+    "El bostezo es un gesto, no una emoción: es la única cara con la boca abierta."
   ],
   "expressions": {
     "idle": {
@@ -60,18 +61,18 @@
       "glow": { "level": 0.6, "pattern": "fijo" }
     },
     "surprise": {
-      "emotion": null,
-      "estado": "propuesta",
+      "emotion": "sorprendida",
+      "estado": "en uso en la chibi; falta en el código",
       "brows": "arriba",
       "eyelids": "muy abiertos",
-      "mouth": "pequeña, entreabierta",
+      "mouth": "en «o» pequeña",
       "gaze": "al frente",
       "blush": 0.0,
       "glow": { "level": 1.3, "pattern": "pico breve y vuelta a 1.0" }
     },
     "happy": {
-      "emotion": null,
-      "estado": "propuesta",
+      "emotion": "feliz",
+      "estado": "en uso en la chibi; falta en el código",
       "brows": "relajadas",
       "eyelids": "entornados en arco",
       "mouth": "sonrisa contenida",
@@ -80,24 +81,44 @@
       "glow": { "level": 1.1, "pattern": "fijo" }
     },
     "shy": {
-      "emotion": null,
-      "estado": "propuesta",
+      "emotion": "avergonzada",
+      "estado": "en uso en la chibi; falta en el código",
       "brows": "arriba y hacia dentro",
-      "eyelids": "normales",
+      "eyelids": "apenas entornados",
       "mouth": "pequeña",
-      "gaze": "a un lado",
+      "gaze": "a un lado y algo baja",
       "blush": 0.9,
       "glow": { "level": 0.8, "pattern": "fijo" }
     },
     "sleepy": {
-      "emotion": null,
-      "estado": "propuesta",
+      "emotion": "somnolienta",
+      "estado": "en uso en la chibi; falta en el código",
       "brows": "relajadas, bajas",
       "eyelids": "medio cerrados",
       "mouth": "relajada",
       "gaze": "baja",
       "blush": 0.0,
       "glow": { "level": 0.4, "pattern": "pulso muy lento" }
+    },
+    "asleep": {
+      "emotion": null,
+      "estado": "en uso en la chibi; la pide la presencia (ADR 0035), no una emoción",
+      "brows": "relajadas, bajas",
+      "eyelids": "cerrados",
+      "mouth": "un punto",
+      "gaze": "al frente",
+      "blush": 0.0,
+      "glow": { "level": 0.25, "pattern": "pulso muy lento" }
+    },
+    "yawn": {
+      "emotion": null,
+      "estado": "en uso en la chibi; es un gesto, no una emoción",
+      "brows": "arriba y hacia dentro",
+      "eyelids": "cerrados",
+      "mouth": "abierta, ovalada",
+      "gaze": "al frente",
+      "blush": 0.0,
+      "glow": { "level": 0.5, "pattern": "fijo" }
     }
   },
   "mouth": {

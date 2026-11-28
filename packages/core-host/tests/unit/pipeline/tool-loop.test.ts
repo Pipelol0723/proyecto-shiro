@@ -5,16 +5,11 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
-import { EventBus, Logger, ToolsRegistry } from '@proyecto-shiro/core';
-import type { IToolModule, MemoryEntry, ModuleDeps, ToolContext } from '@proyecto-shiro/core';
+import { Logger } from '@proyecto-shiro/core';
+import type { MemoryEntry, ToolContext } from '@proyecto-shiro/core';
 import { buildToolDefs, makeToolExecutor } from '../../../src/pipeline/tool-loop.js';
 import type { ApprovalGate } from '../../../src/pipeline/approval-gate.js';
-
-function deps(): ModuleDeps {
-  const logger = new Logger('error', { module: 'test' });
-  return { logger, bus: new EventBus({ logger }) };
-}
+import { fakeTool, registryWith } from '../../helpers/pipeline-fakes.js';
 
 function ctx(): ToolContext {
   return { logger: new Logger('error', { module: 'test' }), userId: 'me' };
@@ -26,24 +21,6 @@ function gateStub(approved: boolean): ApprovalGate {
     requestApproval: vi.fn(() => Promise.resolve(approved)),
     dispose: vi.fn(),
   };
-}
-
-function fakeTool(over: Partial<IToolModule> = {}): IToolModule {
-  return {
-    id: 'fs:read',
-    name: 'fs_read',
-    description: 'Lee un archivo',
-    schema: z.object({ path: z.string() }),
-    permissionTier: 'auto',
-    execute: () => Promise.resolve({ ok: true, output: 'contenido' }),
-    ...over,
-  };
-}
-
-function registryWith(tools: IToolModule[]): ToolsRegistry {
-  const reg = new ToolsRegistry({}, deps());
-  for (const t of tools) reg.register(t);
-  return reg;
 }
 
 describe('buildToolDefs', () => {
