@@ -108,13 +108,34 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toMatch(/obligatorio/i);
   });
 
-  it('FORMATO DE SALIDA lista las 5 emociones del enum', () => {
+  it('sin indicaciones en el personaje, lista las nueve emociones en una línea', () => {
     const prompt = buildSystemPrompt(MINIMAL);
-    expect(prompt).toMatch(/neutral/);
-    expect(prompt).toMatch(/divertida/);
-    expect(prompt).toMatch(/pensativa/);
-    expect(prompt).toMatch(/molesta/);
-    expect(prompt).toMatch(/vulnerable/);
+    expect(prompt).toContain(
+      'neutral, divertida, pensativa, molesta, vulnerable, sorprendida, feliz, avergonzada, somnolienta.',
+    );
+  });
+
+  it('con indicaciones, dice cuándo usar cada emoción', () => {
+    const prompt = buildSystemPrompt({
+      ...MINIMAL,
+      emotions: {
+        feliz: { when: 'alegría sincera, no irónica' },
+        neutral: { tts_stability: 0.7 },
+      },
+    } as Character);
+    expect(prompt).toContain('- feliz: alegría sincera, no irónica');
+    // Una emoción sin indicación sale igual, con su nombre: no se pierde ninguna.
+    expect(prompt).toMatch(/^- neutral$/m);
+    expect(prompt).toMatch(/^- somnolienta$/m);
+    expect(prompt).not.toContain('neutral, divertida');
+  });
+
+  it('una emoción del personaje que el código no conoce no llega al prompt', () => {
+    const prompt = buildSystemPrompt({
+      ...MINIMAL,
+      emotions: { furiosa: { when: 'nunca' }, feliz: { when: 'alegría sincera' } },
+    } as Character);
+    expect(prompt).not.toContain('furiosa');
   });
 
   it('NO menciona "JSON" — el wording natural deja el formato técnico al provider', () => {

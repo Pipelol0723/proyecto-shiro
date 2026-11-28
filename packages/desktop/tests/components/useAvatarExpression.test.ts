@@ -58,6 +58,19 @@ describe('resolveFaceParams', () => {
     const p = resolveFaceParams('vulnerable');
     for (const id of FACE_PARAM_IDS) expect(p[id]).toBeTypeOf('number');
   });
+
+  it('las cuatro emociones nuevas tienen su propia cara', () => {
+    // Sorprendida: cejas arriba.
+    expect(resolveFaceParams('sorprendida' as Emotion).ParamBrowLY).toBeGreaterThan(0.5);
+    // Feliz: ojos en arco, más que en el smirk.
+    expect(resolveFaceParams('feliz' as Emotion).ParamEyeLSmile).toBeGreaterThan(0.7);
+    // Avergonzada: rubor fuerte y mirada a un lado.
+    const shy = resolveFaceParams('avergonzada' as Emotion);
+    expect(shy.ParamCheek).toBe(1);
+    expect(shy.ParamEyeBallX).not.toBe(0);
+    // Somnolienta: cejas caídas.
+    expect(resolveFaceParams('somnolienta' as Emotion).ParamBrowLY).toBeLessThan(0);
+  });
 });
 
 // ─── useAvatarExpression (wiring) ────────────────────────────────────

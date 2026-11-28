@@ -121,15 +121,36 @@ describe('CharacterSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('default.yaml: las cinco emociones tienen tts_style', () => {
+  it('default.yaml: cada emoción tiene voz, expresión y cuándo usarla', () => {
     const loader = new CharacterLoader({ logger: new Logger('error') });
     const character = loader.loadFromFile(DEFAULT_CHARACTER_PATH);
-    expect(EMOTIONS).toHaveLength(5);
+    expect(EMOTIONS).toHaveLength(9);
     for (const emotion of EMOTIONS) {
-      const style = character.emotions?.[emotion]?.tts_style;
-      expect(typeof style, `falta tts_style en ${emotion}`).toBe('string');
-      expect(style?.length).toBeGreaterThan(0);
+      const mapping = character.emotions?.[emotion] as Record<string, unknown> | undefined;
+      expect(typeof mapping?.tts_stability, `falta tts_stability en ${emotion}`).toBe('number');
+      for (const field of ['tts_style', 'avatar_expression', 'when']) {
+        const value = mapping?.[field];
+        expect(typeof value, `falta ${field} en ${emotion}`).toBe('string');
+        expect(String(value).length).toBeGreaterThan(0);
+      }
     }
+  });
+
+  it('default.yaml no mapea emociones que el código no conoce', () => {
+    const loader = new CharacterLoader({ logger: new Logger('error') });
+    const character = loader.loadFromFile(DEFAULT_CHARACTER_PATH);
+    const unknown = Object.keys(character.emotions ?? {}).filter(
+      (key) => !(EMOTIONS as readonly string[]).includes(key),
+    );
+    expect(unknown).toEqual([]);
+  });
+
+  it('rechaza un «cuándo» vacío', () => {
+    const result = CharacterSchema.safeParse({
+      ...MINIMAL_CHARACTER,
+      emotions: { neutral: { when: '  ' } },
+    });
+    expect(result.success).toBe(false);
   });
 
   it('acepta interaction_rules como array de strings', () => {
