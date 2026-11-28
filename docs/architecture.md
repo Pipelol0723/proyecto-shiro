@@ -309,6 +309,17 @@ sequenceDiagram
 - La memoria se inserta en dos puntos: lee contexto para el LLM, escribe
   cada turno de la conversación.
 
+### Turnos con identidad e iniciativa (planificado)
+
+Hoy todo turno nace de un `user:message`, no hay cola (dos mensajes seguidos
+corren a la vez) y un turno en vuelo no se puede parar. El
+[ADR 0036](adr/0036-turnos-propios-e-iniciativa.md), aceptado y sin
+implementar, lo cambia: cada turno tendrá `turnId` y origen, pasará por una
+cola única y podrá cancelarse; y un módulo de iniciativa podrá abrir turnos
+desde el servidor (saludar, avisar de un recordatorio), dentro de un regulador
+y de un tope de gasto. Lo cumplen los pasos IN-1 a IN-6 del
+[plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero
 
 La salida de voz (ver [ADR 0020](adr/0020-tts-elevenlabs-systemtts-fallback-y-multidevice-diferido.md) y [ADR 0034](adr/0034-tts-gemini-voz-disenada.md)) se reparte así. El diagrama muestra la cadena de tres que se obtiene al activar Gemini; por defecto `tts.active` es `ElevenLabsTTS` y la cadena es ElevenLabs → SystemTTS:
