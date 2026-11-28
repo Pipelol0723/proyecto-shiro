@@ -256,6 +256,7 @@ El `.env` se carga automáticamente al arrancar el server (flag `--env-file-if-e
 
 - **Ollama** corriendo en `localhost:11434` con `qwen2.5:3b` descargado (`ollama pull qwen2.5:3b`). Para GPUs con más VRAM, sube a `:7b` o `:14b` editando `config/modules.config.yaml`.
 - **Anthropic API key** (opcional pero recomendada para que el `HybridRouter` pueda escalar a Claude en preguntas complejas).
+- Al arrancar, el servidor pide a Ollama que cargue ese modelo, sin esperarlo. Cargar tarda de unos segundos a varios minutos según la memoria libre del equipo. Si le hablas antes de que acabe y el turno agota su minuto, el aviso dice que Ollama tarda (no que esté cerrado) y el modelo sigue cargándose para el siguiente intento.
 
 ### Requisitos para el hito Memoria (Letta)
 

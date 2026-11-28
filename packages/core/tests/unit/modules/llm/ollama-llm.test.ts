@@ -445,7 +445,7 @@ describe('OllamaLLM — arranque en frío', () => {
 
   function bodyOf(call: number): Record<string, unknown> {
     const init = fetchSpy.mock.calls[call]?.[1];
-    return JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return JSON.parse(init?.body as string) as Record<string, unknown>;
   }
 
   it('warmUp pide a Ollama que cargue el modelo, sin generar nada', async () => {

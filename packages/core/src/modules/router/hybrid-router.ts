@@ -50,8 +50,9 @@ export const HybridRouterConfigSchema = z.object({
   /** Host del servidor Ollama. Default `http://localhost:11434`. */
   classifier_host: z.string().url().default('http://localhost:11434'),
   /**
-   * Timeout total del clasificador en ms. Default 2s. Si Ollama tarda
-   * más (cold load), caemos al fallback heurístico.
+   * Cuánto se espera al clasificador, en ms. Default 2s. Si Ollama tarda
+   * más (cold load), decide el fallback heurístico. La petición no se corta
+   * (ver `CLASSIFIER_ABANDON_MS`).
    */
   timeout_ms: z.number().int().positive().default(2_000),
   /**
@@ -77,6 +78,14 @@ export const HybridRouterConfigSchema = z.object({
 });
 
 export type HybridRouterConfig = z.infer<typeof HybridRouterConfigSchema>;
+
+/**
+ * Cuánto se deja viva una petición al clasificador a la que ya no se espera.
+ * Al agotar `timeout_ms` no se corta, porque cortarla cancela la carga del
+ * modelo en Ollama y la respuesta del turno la empezaría de cero. Este tope
+ * solo evita que una petición colgada se quede para siempre.
+ */
+export const CLASSIFIER_ABANDON_MS = 120_000;
 
 // ─── Errores ──────────────────────────────────────────────────────────
 
@@ -183,6 +192,11 @@ function buildClassifierSchema(): Record<string, unknown> {
 
 // ─── Implementación ───────────────────────────────────────────────────
 
+interface Classification {
+  tier: LLMTier;
+  requiresTools: boolean;
+}
+
 export class HybridRouter implements IRouterModule {
   readonly id = 'router:hybrid';
   private readonly config: HybridRouterConfig;
@@ -224,38 +238,65 @@ export class HybridRouter implements IRouterModule {
     }
   }
 
-  private async askClassifier(text: string): Promise<{ tier: LLMTier; requiresTools: boolean }> {
+  /**
+   * Pregunta al clasificador y espera `timeout_ms`. Si no llega a tiempo,
+   * lanza y `route` decide con la heurística; la petición sigue sola hasta
+   * que acaba o hasta `CLASSIFIER_ABANDON_MS`, y su resultado se descarta.
+   */
+  private async askClassifier(text: string): Promise<Classification> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => {
+    const abandon = setTimeout(() => {
       controller.abort();
-    }, this.config.timeout_ms);
+    }, CLASSIFIER_ABANDON_MS);
+    // Una petición abandonada no tiene que retener el proceso al apagar.
+    (abandon as { unref?: () => void }).unref?.();
+    const request = this.requestClassification(text, controller.signal).finally(() => {
+      clearTimeout(abandon);
+    });
 
-    let response: Response;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const tooSlow = new Promise<never>((_resolve, reject) => {
+      giveUp = setTimeout(() => {
+        reject(
+          new HybridRouterError(
+            `el clasificador no contestó en ${String(this.config.timeout_ms)} ms`,
+          ),
+        );
+      }, this.config.timeout_ms);
+    });
+
     try {
-      response = await fetch(`${this.config.classifier_host}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: this.config.classifier_model,
-          messages: [
-            { role: 'system', content: CLASSIFIER_SYSTEM_PROMPT },
-            { role: 'user', content: text },
-          ],
-          format: buildClassifierSchema(),
-          stream: false,
-          keep_alive: this.config.keep_alive,
-          options: {
-            // Con salida estructurada, Ollama recomienda temperatura 0.
-            temperature: 0,
-            num_ctx: this.config.num_ctx,
-            num_predict: this.config.num_predict,
-          },
-        }),
-        signal: controller.signal,
-      });
+      return await Promise.race([request, tooSlow]);
     } finally {
-      clearTimeout(timeout);
+      clearTimeout(giveUp);
+      // Si ganó el reloj, la petición acaba sin que nadie la espere: que su
+      // fallo no quede como un rechazo sin atender.
+      request.catch(() => undefined);
     }
+  }
+
+  private async requestClassification(text: string, signal: AbortSignal): Promise<Classification> {
+    const response = await fetch(`${this.config.classifier_host}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: this.config.classifier_model,
+        messages: [
+          { role: 'system', content: CLASSIFIER_SYSTEM_PROMPT },
+          { role: 'user', content: text },
+        ],
+        format: buildClassifierSchema(),
+        stream: false,
+        keep_alive: this.config.keep_alive,
+        options: {
+          // Con salida estructurada, Ollama recomienda temperatura 0.
+          temperature: 0,
+          num_ctx: this.config.num_ctx,
+          num_predict: this.config.num_predict,
+        },
+      }),
+      signal,
+    });
 
     if (!response.ok) {
       throw new HybridRouterError(`clasificador devolvió HTTP ${response.status}`);

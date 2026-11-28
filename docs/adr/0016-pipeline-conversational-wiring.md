@@ -206,3 +206,22 @@ El error específico (timeout de Ollama, 401 de Anthropic, etc.) va al log. El u
   corrige P-32 del [plan de mejora](../plan-mejora-2026-11.md), que quita el
   paso a local cuando ya hubo efectos.
 - Es el arreglo IN-F del plan de mejora.
+
+## Nota 2026-11-28 — motivo `timeout` y modelo local caliente
+
+Enmienda, implementada en el mismo PR. Sale de la primera sesión de uso real: el primer mensaje se quedó sin respuesta y el aviso decía «No pude hablar con Ollama. Comprueba que está abierto», con Ollama abierto.
+
+**Qué pasaba.** El modelo local no estaba cargado. El clasificador del router cortaba su petición a los 2 s, y cortar una petición cancela en Ollama la carga del modelo. La respuesta del turno volvía a cargarlo desde cero y, con el equipo casi sin memoria libre, no acabó en los 60 s que espera el turno. El motivo del fallo era `unavailable`, el mismo que cuando Ollama no está.
+
+**Qué cambia.**
+
+- La lista cerrada de motivos gana `timeout`: el servicio aceptó la petición y no contestó a tiempo. Lo son una petición que corta el temporizador de quien la hizo (`AbortError`, `TimeoutError`), los tiempos límite de respuesta de `fetch` y el tiempo límite del SDK de Anthropic. No poder conectar, incluido el tiempo límite de conexión, sigue siendo `unavailable`.
+- El aviso del modelo local para `timeout` dice que Ollama tarda, que puede estar cargando el modelo y que se vuelva a intentar. El de `unavailable` no cambia.
+- `ILLMModule` gana `warmUp`, opcional: deja el modelo listo sin generar nada. `OllamaLLM` lo implementa con un chat sin mensajes, con el mismo `keep_alive` y el mismo contexto que un turno, y espera hasta 5 minutos (`warmUpTimeoutMs`). No lanza.
+- El servidor lo llama al arrancar, sin esperarlo (`warmUpLocalModel`, que solo activa el servidor de verdad: un test no carga un modelo en el equipo de quien lo ejecuta).
+- Si un turno agota su tiempo, `OllamaLLM` vuelve a pedir la carga en segundo plano: el siguiente intento encuentra el modelo listo.
+- El clasificador deja de esperar a los `timeout_ms`, pero ya no corta la petición: sigue sola y su resultado se descarta. Solo se corta a los 2 minutos, para que una petición colgada no se quede para siempre.
+
+**Comprobado** contra Ollama con el modelo descargado: una sola carga, el router decide con la heurística a los 2 s y la respuesta llega cuando acaba la carga.
+
+**Queda sin resolver.** Si cargar tarda más que el turno (un equipo sin memoria libre), el primer mensaje sigue sin respuesta: ahora con el aviso que toca y con el modelo cargándose para el siguiente. El estado «listo» del servidor tampoco dice todavía que el modelo se está cargando.

@@ -97,6 +97,13 @@ export interface BootstrapOptions {
    * el aviso de que Whisper no responde no se emite.
    */
   registerModules?: (loader: ModuleLoader) => void;
+  /**
+   * Deja cargando el modelo local al arrancar, sin esperarlo, para que el
+   * primer mensaje no pague el arranque en frío. Lo pide el servidor de
+   * verdad. Por defecto no, para que un test no cargue un modelo en el
+   * equipo de quien lo ejecuta.
+   */
+  warmUpLocalModel?: boolean;
 }
 
 export interface BootstrapResult {
@@ -521,6 +528,10 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // Lo último: empezar a atender. Quien conecte desde ahora encuentra todos
   // los manejadores puestos.
   transport.acceptConnections();
+
+  if (options.warmUpLocalModel === true) {
+    void orchestrator.getModules().llmLocal.warmUp?.();
+  }
 
   child.info(
     `core-host listo en puerto ${transport.port}${options.path ?? '/bus'} (personaje: ${options.character.identity.name})`,

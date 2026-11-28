@@ -20,6 +20,7 @@ const CLOUD_TEXT: Record<TurnFailureReason, string> = {
   auth: 'La nube rechazó mi clave: puede estar mal escrita o caducada. Revísala en Setup.',
   quota: 'La nube dice que llegué al límite de uso o que no queda saldo.',
   unavailable: 'No pude conectar con el modelo de la nube.',
+  timeout: 'El modelo de la nube tardó demasiado en contestar.',
   'model-missing': 'La nube no conoce el modelo que tengo configurado.',
   empty: 'El modelo de la nube contestó sin texto: la respuesta llegó vacía o cortada.',
   unknown: 'El modelo de la nube falló.',
@@ -34,6 +35,8 @@ const LOCAL_FALLBACK = 'Algo falló al preparar mi respuesta y no pude contestar
 
 const LOCAL_TEXT: Partial<Record<TurnFailureReason, string>> = {
   unavailable: 'No pude hablar con Ollama. Comprueba que está abierto.',
+  timeout:
+    'Ollama tardó demasiado en contestar: puede estar cargando el modelo. Espera un momento y vuelve a intentarlo.',
   'model-missing':
     'A Ollama le falta el modelo que tengo configurado. Descárgalo con «ollama pull» y vuelve a intentarlo.',
   empty: 'El modelo local contestó sin texto y me quedé sin nada que decir. Vuelve a intentarlo.',

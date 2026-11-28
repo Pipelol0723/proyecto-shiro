@@ -12,8 +12,13 @@ export const TURN_FAILURE_REASONS = [
   'auth',
   /** Límite de uso (429) o saldo agotado. */
   'quota',
-  /** El servicio no responde o falla: red, tiempo límite o 5xx. */
+  /** No se pudo llegar al servicio, o falla: red o 5xx. */
   'unavailable',
+  /**
+   * El servicio aceptó la petición y no contestó a tiempo. En el modelo local
+   * suele ser que lo está cargando.
+   */
+  'timeout',
   /** El servicio no tiene el modelo pedido (404). */
   'model-missing',
   /**
@@ -43,7 +48,11 @@ const UNAVAILABLE_CODES = new Set([
   'UND_ERR_SOCKET',
 ]);
 
-const UNAVAILABLE_NAMES = new Set(['AbortError', 'TimeoutError']);
+/** El servicio aceptó la conexión y no dio respuesta a tiempo. */
+const TIMEOUT_CODES = new Set(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
+
+/** Una petición que cortó el temporizador de quien la hizo. */
+const TIMEOUT_NAMES = new Set(['AbortError', 'TimeoutError']);
 
 /** Niveles de `cause` que se recorren; los mismos casos que cubre el logger, con margen. */
 const MAX_CAUSE_DEPTH = 5;
@@ -86,7 +95,10 @@ function classifyLevel(level: FailureLevel): TurnFailureReason | undefined {
     if (level.status === 404) return 'model-missing';
     if (level.status >= 500) return 'unavailable';
   }
-  if (typeof level.code === 'string' && UNAVAILABLE_CODES.has(level.code)) return 'unavailable';
-  if (typeof level.name === 'string' && UNAVAILABLE_NAMES.has(level.name)) return 'unavailable';
+  if (typeof level.code === 'string') {
+    if (UNAVAILABLE_CODES.has(level.code)) return 'unavailable';
+    if (TIMEOUT_CODES.has(level.code)) return 'timeout';
+  }
+  if (typeof level.name === 'string' && TIMEOUT_NAMES.has(level.name)) return 'timeout';
   return undefined;
 }
