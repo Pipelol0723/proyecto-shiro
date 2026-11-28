@@ -1,6 +1,6 @@
 # Diario de uso
 
-Lo que pasa al usar Shiro de verdad: qué falla, qué molesta y qué se echa de menos. Sirve para ordenar el trabajo con datos y no con suposiciones (P-21 del [plan de mejora](plan-mejora-2026-11.md)); se revisa al empezar la Fase 4, y de ahí salen las cinco fricciones principales.
+Lo que pasa al usar Shiro de verdad: qué falla, qué molesta y qué se echa de menos. Sirve para ordenar el trabajo con datos y no con suposiciones (P-21 del [plan de mejora](plan-mejora-2026-11.md)); se revisa al empezar la Fase 4, y de ahí salen las fricciones principales.
 
 Una entrada por sesión, corta. **Sin datos personales**: el repositorio es público, así que aquí va lo que hizo el programa, no lo que se habló.
 
@@ -10,7 +10,7 @@ Una entrada por sesión, corta. **Sin datos personales**: el repositorio es púb
 
 **Qué falló o molestó.**
 
-1. **El primer mensaje se quedó sin respuesta.** El aviso decía «No pude hablar con Ollama. Comprueba que está abierto», y Ollama estaba abierto. El modelo local no estaba cargado, el equipo tenía menos de 1 GB de memoria libre y cargar tardó más de los 60 s que espera el turno. Además, el clasificador del router corta a los 2 s y eso cancela la carga en Ollama, que vuelve a empezar. Una vez cargado, responde en menos de un segundo.
+1. **El primer mensaje se quedó sin respuesta.** El aviso decía «No pude hablar con Ollama. Comprueba que está abierto», y Ollama estaba abierto. El modelo local no estaba cargado, el equipo tenía menos de 1 GB de memoria libre y cargar tardó más de los 60 s que espera el turno. Además, el clasificador del router corta a los 2 s y eso cancela la carga en Ollama, que vuelve a empezar. Una vez cargado, respondió en menos de un segundo.
 2. **Un mensaje dicho muy deprisa no se entendió.** Fue de transcripción, no de captura: no se perdió el principio ni el final.
 3. **La orden de copia de seguridad no valía tal cual.** Las instrucciones eran para la app instalada (`-Installed`) y se usa el cliente de desarrollo. Y `<nombre>` se copió sin sustituir, porque no decían qué era.
 
