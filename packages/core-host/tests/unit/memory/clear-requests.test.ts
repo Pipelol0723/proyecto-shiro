@@ -150,6 +150,66 @@ describe('wireMemoryClear', () => {
     expect(t.rejected).toEqual([{ reason: 'unknown-token', userId: USER }]);
   });
 
+  it.each([undefined, null, 7, {}, ''])(
+    'una ficha que no es un texto (%j) no borra nada ni rompe, con recuento o sin él',
+    async (token) => {
+      const hostile = { token: token as string, userId: 'me' };
+      const t = setup();
+
+      // Sin recuento: no hay ficha con la que comparar.
+      await t.bus.emit('memory:clear', hostile);
+      // Con un recuento pendiente tampoco.
+      await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+      await t.bus.emit('memory:clear', hostile);
+
+      expect(t.memory.clearLocal).not.toHaveBeenCalled();
+      expect(t.rejected).toEqual([
+        { reason: 'unknown-token', userId: USER },
+        { reason: 'unknown-token', userId: USER },
+      ]);
+      // El recuento sigue valiendo: un mensaje basura no lo gasta.
+      await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+      expect(t.memory.clearLocal).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([null, undefined, 'texto', 7])(
+    'un mensaje que no es ni un objeto (%j) no borra nada ni rompe',
+    async (payload) => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const junk = payload as unknown as { scope: 'all'; token: string; userId: string };
+      const t = setup();
+      await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+      await t.bus.emit('memory:clear', junk);
+      await t.bus.emit('memory:clear-preview', junk);
+
+      expect(t.memory.clearLocal).not.toHaveBeenCalled();
+      expect(t.rejected).toEqual([{ reason: 'unknown-token', userId: USER }]);
+      // El recuento basura se rechaza con un aviso, sin dar ficha...
+      expect(t.previewed).toHaveLength(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('alcance que no existe'));
+      // ...y el recuento bueno sigue valiendo.
+      await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+      expect(t.memory.clearLocal).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    },
+  );
+
+  it('dos confirmaciones a la vez con la misma ficha borran una sola vez', async () => {
+    const t = setup();
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+    await Promise.all([
+      t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' }),
+      t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' }),
+    ]);
+
+    expect(t.memory.clearLocal).toHaveBeenCalledTimes(1);
+    expect(t.cleared).toHaveLength(1);
+    expect(t.rejected).toEqual([{ reason: 'unknown-token', userId: USER }]);
+  });
+
   it('una ficha que no es la del último recuento no borra nada', async () => {
     const t = setup();
     await t.bus.emit('memory:clear-preview', { scope: 'today', userId: 'me' });
