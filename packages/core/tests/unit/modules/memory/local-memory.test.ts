@@ -231,6 +231,40 @@ describe('LocalMemory', () => {
     });
   });
 
+  describe('borrar por periodo (P-11b)', () => {
+    const at = (time: string): string => '2026-11-28T' + time + '.000Z';
+
+    beforeEach(() => {
+      memory.save(makeEntry({ id: 'ayer', timestamp: '2026-11-27T23:59:59.999Z' }));
+      memory.save(makeEntry({ id: 'hoy-1', timestamp: at('00:00:00'), userId: 'me' }));
+      memory.save(makeEntry({ id: 'hoy-2', timestamp: at('10:30:00'), userId: 'default' }));
+    });
+
+    it('clearSince borra desde ese instante, incluido, sin mirar de quién es el turno', () => {
+      expect(memory.clearSince(at('00:00:00'))).toBe(2);
+      expect(memory.getPending().map((entry) => entry.id)).toEqual(['ayer']);
+    });
+
+    it('countSince cuenta lo que se borraría, sin borrar', () => {
+      expect(memory.countSince(at('00:00:00'))).toBe(2);
+      expect(memory.countSince(at('10:30:01'))).toBe(0);
+      expect(memory.countSince()).toBe(3);
+      expect(memory.stats().turns).toBe(3);
+    });
+
+    it('clearAll dice cuántos turnos borró', () => {
+      expect(memory.clearAll()).toBe(3);
+      expect(memory.clearAll()).toBe(0);
+    });
+
+    it('deleteMeta olvida una clave, y no falla si no existe', () => {
+      memory.setMeta('clave', 'valor');
+      memory.deleteMeta('clave');
+      expect(memory.getMeta('clave')).toBeUndefined();
+      memory.deleteMeta('clave');
+    });
+  });
+
   describe('flujo WAL realista', () => {
     it('captura turnos durante "Letta caído" y los drena cuando vuelve', () => {
       // Simula 3 turnos guardados mientras Letta no responde.

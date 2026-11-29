@@ -312,6 +312,60 @@ describe('LettaMemory', () => {
       await expect(memory.clear(USER)).rejects.toThrow('fallo delete');
     });
 
+    it('con un periodo, borra solo los recuerdos de ese periodo', async () => {
+      const after = { id: 'despues', text: 't', created_at: '2026-11-28T12:00:01.000Z' };
+      const before = { id: 'antes', text: 't', created_at: '2026-11-27T23:59:59.000Z' };
+      const undated = { id: 'sin-fecha', text: 't' };
+      mock.pList
+        .mockResolvedValueOnce([
+          after,
+          { id: 'dentro-2', text: 't', created_at: '2026-11-28T11:00:00.000Z' },
+          // Letta puede dar la fecha con otro formato: se comparan instantes.
+          { id: 'dentro-1', text: 't', created_at: '2026-11-28T00:00:00+00:00' },
+          before,
+          undated,
+        ])
+        .mockResolvedValueOnce([after, before, undated]);
+      mock.pDelete.mockResolvedValue(undefined);
+
+      await memory.clear(USER, {
+        since: '2026-11-28T00:00:00.000Z',
+        until: '2026-11-28T12:00:00.000Z',
+      });
+
+      expect(mock.pDelete.mock.calls.map((call) => call[0] as string)).toEqual([
+        'dentro-2',
+        'dentro-1',
+      ]);
+      // Mira del más nuevo al más viejo y para en la página que no trae nada
+      // del periodo.
+      expect(mock.pList).toHaveBeenCalledTimes(2);
+      expect(mock.pList).toHaveBeenLastCalledWith(AGENT, { limit: 100, ascending: false });
+    });
+
+    it('con un periodo sin recuerdos, no borra nada', async () => {
+      mock.pList.mockResolvedValueOnce([
+        { id: 'antes', text: 't', created_at: '2026-11-27T23:59:59.000Z' },
+      ]);
+
+      await memory.clear(USER, { since: '2026-11-28T00:00:00.000Z' });
+
+      expect(mock.pDelete).not.toHaveBeenCalled();
+      expect(mock.pList).toHaveBeenCalledTimes(1);
+    });
+
+    it('borrar todo con un «hasta» no cambia nada: se borra todo lo que haya', async () => {
+      mock.pList
+        .mockResolvedValueOnce([{ id: 'a', text: 't', created_at: '2026-11-28T11:00:00.000Z' }])
+        .mockResolvedValueOnce([]);
+      mock.pDelete.mockResolvedValue(undefined);
+
+      await memory.clear(USER, { until: '2026-11-28T12:00:00.000Z' });
+
+      expect(mock.pDelete).toHaveBeenCalledTimes(1);
+      expect(mock.pList).toHaveBeenLastCalledWith(AGENT, { limit: 100, ascending: true });
+    });
+
     it('corta (no loop infinito) si los passages no traen id', async () => {
       mock.pList.mockResolvedValue([{ text: 'sin id' }]);
       await expect(memory.clear(USER)).rejects.toMatchObject({ name: 'LettaMemoryError' });
