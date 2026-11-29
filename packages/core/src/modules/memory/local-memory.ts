@@ -136,6 +136,8 @@ export class LocalMemory {
   private readonly stmtCountAll: Statement;
   private readonly stmtCountSince: Statement;
   private readonly stmtDeleteMeta: Statement;
+  private readonly stmtDeleteMetaIfEquals: Statement;
+  private readonly stmtMarkAllUnsynced: Statement;
   private readonly stmtPendingCount: Statement;
   private readonly stmtGetMeta: Statement;
   private readonly stmtSetMeta: Statement;
@@ -225,6 +227,10 @@ export class LocalMemory {
       `SELECT COUNT(*) AS n FROM messages WHERE timestamp >= ?`,
     );
     this.stmtDeleteMeta = this.db.prepare(`DELETE FROM meta WHERE key = ?`);
+    this.stmtDeleteMetaIfEquals = this.db.prepare(`DELETE FROM meta WHERE key = ? AND value = ?`);
+    this.stmtMarkAllUnsynced = this.db.prepare(
+      `UPDATE messages SET synced_at = NULL WHERE synced_at IS NOT NULL`,
+    );
     this.stmtPendingCount = this.db.prepare(
       `SELECT COUNT(*) AS n FROM messages WHERE synced_at IS NULL`,
     );
@@ -359,6 +365,23 @@ export class LocalMemory {
   /** Olvida un valor de la tabla `meta`. No falla si la clave no existe. */
   deleteMeta(key: string): void {
     this.stmtDeleteMeta.run(key);
+  }
+
+  /**
+   * Olvida un valor de `meta` solo si sigue siendo `value`. Devuelve `true`
+   * si lo borró. Sirve para dar algo por hecho sin pisar un cambio que llegó
+   * mientras se hacía.
+   */
+  deleteMetaIfEquals(key: string, value: string): boolean {
+    return this.stmtDeleteMetaIfEquals.run(key, value).changes > 0;
+  }
+
+  /**
+   * Deja todos los turnos como pendientes de enviar, sin tocarlos. Devuelve
+   * cuántos constaban como enviados.
+   */
+  markAllUnsynced(): number {
+    return this.stmtMarkAllUnsynced.run().changes;
   }
 
   /**

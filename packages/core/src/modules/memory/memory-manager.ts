@@ -19,7 +19,9 @@
  *   loguea. El turno sigue con el historial reciente, sin los recuerdos
  *   parecidos.
  *
- * - **clear**: borra en ambos backends.
+ * - **clear**: borra en local al momento, todo o desde un instante, y deja
+ *   anotado que hay que rehacer Letta: se vacía y se vuelve a llenar con lo
+ *   que queda en local (ver `clear`).
  *
  * El drainer corre en un `setInterval` (default cada 5s):
  *
@@ -47,37 +49,28 @@ import { LocalMemory } from './local-memory.js';
 /** Clave del WAL (tabla `meta`) donde se persiste el agente auto-provisionado. */
 const META_AGENT_ID = 'letta_agent_id';
 
-/** Clave de `meta` con el borrado que falta aplicar en Letta. */
+/**
+ * Clave de `meta` que dice que hay un borrado del dueño sin aplicar en Letta.
+ * El valor cambia con cada petición: así, quien lo está aplicando sabe si ha
+ * llegado otra mientras tanto.
+ */
 const META_PENDING_CLEAR = 'pending_clear';
 
-/** Un borrado que pidió el dueño y que aún no se ha aplicado en Letta. */
-interface PendingClear {
-  /** Desde cuándo. Sin él, todo. */
-  since?: string;
-  /** El momento de la última petición: lo que se diga después no entra. */
-  until: string;
-}
-
-function readPendingClear(local: LocalMemory): PendingClear | undefined {
-  const raw = local.getMeta(META_PENDING_CLEAR);
-  if (raw === undefined || raw === '') return undefined;
-  try {
-    const parsed = JSON.parse(raw) as Partial<PendingClear>;
-    if (typeof parsed.until !== 'string') return undefined;
-    return typeof parsed.since === 'string'
-      ? { since: parsed.since, until: parsed.until }
-      : { until: parsed.until };
-  } catch {
-    return undefined;
-  }
-}
+/**
+ * Un instante completo: fecha, hora y zona. Una fecha a secas sería medianoche
+ * en UTC, y una hora sin zona depende de dónde se lea: se borraría de más o de
+ * menos.
+ */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 
 /** La misma fecha en el formato en que se guardan los turnos (ISO, UTC). */
 function normalizeInstant(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
-  const time = Date.parse(value);
+  const time = INSTANT.test(value) ? Date.parse(value) : Number.NaN;
   if (Number.isNaN(time)) {
-    throw new MemoryManagerError(`«${value}» no es una fecha: no se borra nada`);
+    throw new MemoryManagerError(
+      `«${value}» no es un instante con fecha, hora y zona: no se borra nada`,
+    );
   }
   return new Date(time).toISOString();
 }
@@ -218,6 +211,8 @@ export class MemoryManager implements IMemoryModule {
   private readonly inFlight = new Set<Promise<void>>();
   /** Sube con cada borrado: un drenado en curso sabe así que lo que leyó ya no vale. */
   private clearGeneration = 0;
+  /** La aplicación en curso de un borrado en Letta, si hay una: nunca dos a la vez. */
+  private applying: Promise<boolean> | undefined;
 
   constructor(rawConfig: unknown, deps: ModuleDeps, backends: MemoryManagerBackends = {}) {
     const parsed = MemoryManagerConfigSchema.safeParse(rawConfig);
@@ -369,34 +364,32 @@ export class MemoryManager implements IMemoryModule {
    * es de un solo dueño (ver `getRecent`), y borrando solo los turnos de
    * `userId` se quedaría lo que dijo el cliente, que guarda con otro id.
    *
-   * En Letta el borrado se anota primero y se aplica después: ahora mismo si
-   * Letta responde, o en el drainer cuando vuelva. Mientras está anotado no
-   * se envía nada nuevo a Letta.
+   * En Letta no se borra por partes: se vacía y se vuelve a enviar lo que
+   * queda en local, que es de donde sale todo lo que hay allí. Así no depende
+   * de con qué fecha ni en qué orden devuelve Letta sus recuerdos. Se anota
+   * primero y se aplica después: ahora mismo si Letta responde, o en el
+   * drainer cuando vuelva. Mientras está anotado no se envía nada a Letta.
    */
   async clear(_userId: string, options: ClearOptions = {}): Promise<void> {
     const since = normalizeInstant(options.since);
-    const until = new Date().toISOString();
 
     const deleted = since === undefined ? this.local.clearAll() : this.local.clearSince(since);
     this.logger.info(
       `borrados ${String(deleted)} turnos de la memoria local (${since === undefined ? 'todo' : `desde ${since}`})`,
     );
 
-    // Si ya había un borrado sin aplicar, queda el más amplio de los dos. Lo
-    // que se ha dicho entre uno y otro ya se ha borrado en local.
-    const previous = readPendingClear(this.local);
-    let from = since;
-    if (previous !== undefined) {
-      if (previous.since === undefined || since === undefined) from = undefined;
-      else from = previous.since < since ? previous.since : since;
-    }
-    const pending: PendingClear = from === undefined ? { until } : { since: from, until };
-    this.local.setMeta(META_PENDING_CLEAR, JSON.stringify(pending));
+    // La marca lleva un valor nuevo cada vez: si ya se estaba aplicando un
+    // borrado anterior, quien lo aplica ve que ha cambiado y repite.
     this.clearGeneration += 1;
+    this.local.setMeta(
+      META_PENDING_CLEAR,
+      `${new Date().toISOString()}#${String(this.clearGeneration)}`,
+    );
 
-    // Lo que ya iba camino de Letta tiene que llegar antes de borrar allí: si
-    // llegara después, reaparecería.
+    // Lo que ya iba camino de Letta tiene que llegar antes de vaciarla: si
+    // llegara después, se quedaría allí.
     await Promise.allSettled([...this.inFlight]);
+    if (this.stopped) return;
     if (this.lettaUp) await this.applyPendingClear();
   }
 
@@ -405,20 +398,52 @@ export class MemoryManager implements IMemoryModule {
     return this.local.countSince(normalizeInstant(since));
   }
 
-  /** `true` si hay un borrado del dueño que aún no se ha aplicado en Letta. */
+  /**
+   * `true` si hay un borrado del dueño que aún no se ha aplicado en Letta.
+   * Cualquier marca cuenta, también una que no se entienda: aplicarla es
+   * vaciar Letta y reenviar lo que hay en local, que no pierde nada.
+   */
   clearPending(): boolean {
-    return readPendingClear(this.local) !== undefined;
+    const mark = this.local.getMeta(META_PENDING_CLEAR);
+    return mark !== undefined && mark !== '';
   }
 
-  /** Aplica en Letta el borrado anotado. `true` si no queda ninguno por aplicar. */
-  private async applyPendingClear(): Promise<boolean> {
-    const pending = readPendingClear(this.local);
-    if (pending === undefined) return true;
+  /**
+   * Aplica en Letta el borrado anotado. `true` si no queda ninguno por
+   * aplicar. Nunca hay dos aplicaciones a la vez: quien llega mientras hay una
+   * en curso espera a esa, que repite si la marca ha cambiado.
+   */
+  private applyPendingClear(): Promise<boolean> {
+    this.applying ??= this.applyClearLoop().finally(() => {
+      this.applying = undefined;
+    });
+    return this.applying;
+  }
+
+  private async applyClearLoop(): Promise<boolean> {
     try {
-      await this.letta.clear(this.config.user_id, pending);
-      this.local.deleteMeta(META_PENDING_CLEAR);
-      this.logger.info('borrado aplicado en Letta');
-      return true;
+      // Se repite mientras llegue otro borrado durante la aplicación.
+      while (!this.stopped) {
+        const mark = this.local.getMeta(META_PENDING_CLEAR);
+        if (mark === undefined || mark === '') return true;
+
+        await this.letta.clear(this.config.user_id);
+        if (this.stopped) return false;
+
+        // Letta está vacía: todo lo que queda en local hay que enviarlo otra
+        // vez. Va antes de quitar la marca: si el proceso muere aquí, al
+        // arrancar se repite entero.
+        const resend = this.local.markAllUnsynced();
+        // La marca solo se quita si sigue siendo la que se leyó. Si cambió,
+        // en local se ha borrado algo más: otra vuelta.
+        if (this.local.deleteMetaIfEquals(META_PENDING_CLEAR, mark)) {
+          this.logger.info(
+            `Letta vaciada por un borrado del dueño; ${String(resend)} turnos se vuelven a enviar`,
+          );
+          return true;
+        }
+      }
+      return false;
     } catch (err) {
       this.logger.warn(`el borrado sigue sin aplicar en Letta: ${String(err)}`);
       return false;
@@ -493,6 +518,9 @@ export class MemoryManager implements IMemoryModule {
 
     // Un borrado del dueño va antes que cualquier envío.
     if (!(await this.applyPendingClear())) return;
+    // Pudo llegar otro justo al terminar ese: se mira otra vez, ya sin esperas
+    // por medio hasta leer lo pendiente.
+    if (this.stopped || this.clearPending()) return;
 
     const generation = this.clearGeneration;
     const pending = this.local.getPending(this.config.drainer.batch_size);

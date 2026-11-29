@@ -328,7 +328,7 @@ describe('MemoryManager', () => {
     }
 
     /** Un `letta.clear` cuya primera llamada no acaba hasta que el test quiere. */
-    function slowFirstClear(): { spy: ReturnType<typeof vi.spyOn>; finish: () => void } {
+    function slowFirstClear() {
       let finish: () => void = () => undefined;
       const spy = vi
         .spyOn(letta, 'clear')
