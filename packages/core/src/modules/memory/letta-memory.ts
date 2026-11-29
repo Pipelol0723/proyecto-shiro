@@ -309,14 +309,21 @@ export class LettaMemory implements IMemoryModule {
    * re-provisionar por un hiccup de red y acabar con agentes duplicados).
    */
   async agentExists(agentId: string): Promise<boolean> {
+    let agent: Awaited<ReturnType<LettaClientLike['agents']['retrieve']>>;
     try {
-      const agent = await this.client.agents.retrieve(agentId);
-      this.warnIfEmbeddingsDiffer(agentId, agent.embedding_config);
-      return true;
+      agent = await this.client.agents.retrieve(agentId);
     } catch (err) {
       if (statusOf(err) === 404) return false;
       throw new LettaMemoryError(`agentExists(${agentId}) falló`, statusOf(err), err);
     }
+    // El aviso es un extra: si no se puede comparar, el agente existe igual.
+    // Que falle aquí no es que Letta no conteste.
+    try {
+      this.warnIfEmbeddingsDiffer(agentId, agent.embedding_config);
+    } catch (err) {
+      this.logger.debug(`no se pudieron comparar los embeddings del agente: ${String(err)}`);
+    }
+    return true;
   }
 
   /**
@@ -324,6 +331,9 @@ export class LettaMemory implements IMemoryModule {
    * configuración. Los del agente quedan fijados al crearlo: cambiar el YAML
    * después no cambia nada, y la búsqueda semántica sigue con los antiguos sin
    * decirlo. Solo compara lo que Letta devuelve; lo que falte no se mira.
+   *
+   * Con un `agent_id` fijo en la configuración no se llega aquí: ese camino no
+   * consulta el agente al arrancar (y `reindex-memory` tampoco crearía otro).
    */
   private warnIfEmbeddingsDiffer(
     agentId: string,
@@ -350,7 +360,8 @@ export class LettaMemory implements IMemoryModule {
     this.logger.warn(
       `el agente Letta ${agentId} se creó con otros embeddings que los de la configuración: ` +
         `${differences.join('; ')}. Se siguen usando los del agente. Para cambiarlos hace falta ` +
-        'un agente nuevo: con Shiro cerrado, `npm run reindex-memory` (ver RESTORE.md).',
+        'un agente nuevo: con Shiro cerrado, `npm run reindex-memory` dice lo que haría y ' +
+        '`npm run reindex-memory -- --yes` lo hace (ver RESTORE.md).',
     );
   }
 
