@@ -31,8 +31,9 @@ export const MEMORY_CLEAR_TIMEOUT_MS = 15_000;
 
 /**
  * Por qué no salió: lo que dice el servidor, que no contestó al recuento
- * (`no-answer`), que no confirmó el borrado (`unconfirmed`) o que se cayó la
- * conexión antes de confirmarse (`offline`).
+ * (`no-answer`), que no había conexión al pedirlo (`offline`) o que el borrado
+ * se mandó y no llegó su confirmación (`unconfirmed`). Solo en el último caso,
+ * y en `failed`, puede haberse borrado algo.
  */
 export type MemoryClearProblem = MemoryClearRejection | 'no-answer' | 'unconfirmed' | 'offline';
 
@@ -45,7 +46,8 @@ export type MemoryClearState =
   /** Confirmado: el servidor está borrando. */
   | { step: 'clearing'; scope: MemoryClearScope; count: number }
   | { step: 'done'; scope: MemoryClearScope; deleted: number; lettaPending: boolean }
-  | { step: 'error'; problem: MemoryClearProblem };
+  /** `scope` solo viene con `unconfirmed`: es el del borrado que se mandó. */
+  | { step: 'error'; problem: MemoryClearProblem; scope?: MemoryClearScope };
 
 export interface UseMemoryClearResult {
   state: MemoryClearState;
@@ -55,6 +57,10 @@ export interface UseMemoryClearResult {
   confirm: () => void;
   /** Cierra la confirmación, o el aviso de resultado. */
   dismiss: () => void;
+}
+
+function unconfirmed(scope: MemoryClearScope): MemoryClearState {
+  return { step: 'error', problem: 'unconfirmed', scope };
 }
 
 export function useMemoryClear(bus: IEventBus<EventMap>, connected: boolean): UseMemoryClearResult {
@@ -71,13 +77,14 @@ export function useMemoryClear(bus: IEventBus<EventMap>, connected: boolean): Us
       setState({ step: 'confirm', scope: p.scope, count: p.count, token: p.token });
     });
     const offCleared = bus.on('memory:cleared', (p) => {
-      // Un borrado que pidió otro cliente no es de esta pantalla. El que se
-      // dio por no confirmado sí: la confirmación llegó tarde.
+      // Un borrado que pidió otro cliente no es de esta pantalla: solo vale
+      // el del alcance que se mandó. El que se dio por no confirmado también:
+      // la confirmación llegó tarde.
       const current = stateRef.current;
       const waiting =
         current.step === 'clearing' ||
         (current.step === 'error' && current.problem === 'unconfirmed');
-      if (!waiting) return;
+      if (!waiting || current.scope !== p.scope) return;
       setState({
         step: 'done',
         scope: p.scope,
@@ -101,24 +108,28 @@ export function useMemoryClear(bus: IEventBus<EventMap>, connected: boolean): Us
   useEffect(() => {
     const waiting = state.step;
     if (waiting !== 'counting' && waiting !== 'clearing') return undefined;
-    const problem = waiting === 'counting' ? 'no-answer' : 'unconfirmed';
     const timeout = waiting === 'counting' ? MEMORY_COUNT_TIMEOUT_MS : MEMORY_CLEAR_TIMEOUT_MS;
     const timer = setTimeout(() => {
-      setState((current) => (current.step === waiting ? { step: 'error', problem } : current));
+      setState((current) => {
+        if (current.step === 'counting') return { step: 'error', problem: 'no-answer' };
+        if (current.step === 'clearing') return unconfirmed(current.scope);
+        return current;
+      });
     }, timeout);
     return () => {
       clearTimeout(timer);
     };
   }, [state.step]);
 
-  // Sin conexión, la respuesta que se espera no va a llegar.
+  // Sin conexión, la respuesta que se espera no va a llegar. Si era el
+  // recuento, no se ha borrado nada; si era la confirmación, no se sabe.
   useEffect(() => {
     if (connected) return;
-    setState((current) =>
-      current.step === 'counting' || current.step === 'clearing'
-        ? { step: 'error', problem: 'offline' }
-        : current,
-    );
+    setState((current) => {
+      if (current.step === 'counting') return { step: 'error', problem: 'offline' };
+      if (current.step === 'clearing') return unconfirmed(current.scope);
+      return current;
+    });
   }, [connected]);
 
   const ask = useCallback(

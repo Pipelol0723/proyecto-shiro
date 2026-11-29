@@ -80,6 +80,12 @@ export interface CompanionState {
   turnFailuresAnswered: boolean;
   /** Historial completo de conversación. */
   history: CompanionMessage[];
+  /**
+   * Este cliente mandó un borrado de memoria y aún no sabe cómo acabó. Si la
+   * respuesta se pierde (se cae la conexión), la instantánea que llega al
+   * reconectar sustituye al historial en vez de ignorarse.
+   */
+  memoryClearUnconfirmed: boolean;
 }
 
 export const INITIAL_STATE: CompanionState = {
@@ -94,6 +100,7 @@ export const INITIAL_STATE: CompanionState = {
   turnFailures: [],
   turnFailuresAnswered: false,
   history: [],
+  memoryClearUnconfirmed: false,
 };
 
 export type CompanionAction =
@@ -118,6 +125,10 @@ export type CompanionAction =
   | { type: 'VOICE_CUT' }
   | { type: 'SET_EMOTION'; emotion: Emotion }
   | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[] }
+  /** Este cliente mandó la confirmación de un borrado de memoria. */
+  | { type: 'MEMORY_CLEAR_SENT' }
+  /** El servidor rechazó el borrado sin tocar nada. */
+  | { type: 'MEMORY_CLEAR_REJECTED' }
   /** El dueño borró memoria desde `since` (todo, si no viene). */
   | { type: 'MEMORY_CLEARED'; since?: string }
   | { type: 'RESET' };
@@ -281,20 +292,38 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       // se hidrató o porque el usuario habló), ignoramos snapshots
       // posteriores para no duplicar. RESET vuelve a habilitar la
       // hidratación.
-      if (state.history.length > 0) return state;
+      //
+      // La excepción: se mandó un borrado y su respuesta no llegó (se cayó
+      // la conexión). El chat no sabe qué se borró; la instantánea de la
+      // reconexión sí, y manda ella.
+      if (state.history.length > 0 && !state.memoryClearUnconfirmed) return state;
       return {
         ...state,
         history: action.entries.filter((e) => e.role !== 'tool').map(entryToMessage),
+        memoryClearUnconfirmed: false,
       };
+
+    case 'MEMORY_CLEAR_SENT':
+      return { ...state, memoryClearUnconfirmed: true };
+
+    case 'MEMORY_CLEAR_REJECTED':
+      return { ...state, memoryClearUnconfirmed: false };
 
     case 'MEMORY_CLEARED': {
       // El chat pierde lo mismo que la memoria. Solo el historial: lo que
       // Shiro esté diciendo ahora sigue su curso.
-      if (action.since === undefined) return { ...state, history: [] };
+      const settled = { ...state, memoryClearUnconfirmed: false };
+      if (action.since === undefined) return { ...settled, history: [] };
       const from = Date.parse(action.since);
+      // Sin un instante que se pueda leer no se sabe qué quitar: no se quita
+      // nada. Lo mismo con un mensaje sin fecha legible: se queda.
+      if (Number.isNaN(from)) return settled;
       return {
-        ...state,
-        history: state.history.filter((message) => Date.parse(message.timestamp) < from),
+        ...settled,
+        history: state.history.filter((message) => {
+          const at = Date.parse(message.timestamp);
+          return Number.isNaN(at) || at < from;
+        }),
       };
     }
 

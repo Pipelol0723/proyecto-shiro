@@ -4,9 +4,11 @@
  * Tres alcances: lo de hoy, la última semana o todo. Al pulsar uno no se borra
  * nada: se pide el recuento al servidor y se enseña cuántos turnos serían. Solo
  * al confirmar se borra. El foco de la confirmación va a «Cancelar», como en
- * el permiso de las herramientas.
+ * el permiso de las herramientas; Escape la cancela, y al cerrarse el foco
+ * vuelve al botón que la abrió.
  */
 
+import { useEffect, useRef } from 'react';
 import type { EventMap, IEventBus, MemoryClearScope } from '@proyecto-shiro/core';
 import { useMemoryClear, type MemoryClearProblem } from '../../health/useMemoryClear';
 import styles from './SetupScreen.module.css';
@@ -31,9 +33,8 @@ const PROBLEM_TEXT: Record<MemoryClearProblem, string> = {
   failed: 'No se pudo borrar. Puede haberse borrado una parte: mira el registro del core-host.',
   'no-answer': 'El core-host no contestó. No se ha borrado nada.',
   unconfirmed:
-    'El core-host no confirmó el borrado: no se sabe si llegó a hacerse. Pídelo otra vez: el recuento dirá lo que queda.',
-  offline:
-    'Sin conexión con el core-host: no se sabe si llegó a borrarse. Compruébalo al reconectar.',
+    'El core-host no confirmó el borrado: no se sabe si llegó a hacerse. Pide el recuento otra vez: dirá lo que queda.',
+  offline: 'Sin conexión con el core-host. No se ha borrado nada.',
 };
 
 function turns(count: number): string {
@@ -47,6 +48,15 @@ export interface MemorySectionProps {
 
 export function MemorySection({ bus, connected }: MemorySectionProps): JSX.Element {
   const { state, ask, confirm, dismiss } = useMemoryClear(bus, connected);
+  // El botón que abrió la confirmación: al cerrarse, el foco vuelve a él en
+  // vez de perderse.
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const open = state.step === 'counting' || state.step === 'confirm' || state.step === 'clearing';
+  useEffect(() => {
+    if (open) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) opener.current?.focus();
+  }, [open]);
   const empty = state.step === 'confirm' && state.count === 0;
   // Mientras se cuenta, se confirma o se borra, no se puede pedir otro. Con un
   // recuento vacío no hay nada que confirmar: se puede pedir otro alcance.
@@ -68,7 +78,8 @@ export function MemorySection({ bus, connected }: MemorySectionProps): JSX.Eleme
             type="button"
             className={styles.memoryButton}
             disabled={!connected || busy}
-            onClick={() => {
+            onClick={(event) => {
+              opener.current = event.currentTarget;
               ask(scope);
             }}
           >
@@ -89,13 +100,19 @@ export function MemorySection({ bus, connected }: MemorySectionProps): JSX.Eleme
           role="alertdialog"
           aria-labelledby="memory-clear-title"
           aria-describedby="memory-clear-body"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            // Que no llegue al atajo global de Escape.
+            event.stopPropagation();
+            dismiss();
+          }}
         >
           <p id="memory-clear-title" className={styles.memoryConfirmTitle}>
             Se van a borrar {turns(state.count)} {SCOPE_PHRASE[state.scope]}.
           </p>
           <p id="memory-clear-body" className={styles.degraded}>
-            No se puede deshacer desde la app: Shiro dejará de recordarlo. Las copias de seguridad
-            que ya tengas conservan lo borrado.
+            No se puede deshacer desde la app: Shiro dejará de recordarlo. Lo que digáis antes de
+            confirmar también se borra. Las copias de seguridad que ya tengas conservan lo borrado.
           </p>
           <div className={styles.memoryActions}>
             {/* El foco va a lo que no borra. */}
