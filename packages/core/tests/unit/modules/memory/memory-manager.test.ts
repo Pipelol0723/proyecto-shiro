@@ -299,6 +299,7 @@ describe('MemoryManager', () => {
       await manager.runDrainerOnce();
 
       await manager.clear(USER);
+      expect(clearSpy).toHaveBeenCalledTimes(1);
       expect(clearSpy).toHaveBeenCalledWith(USER);
     });
 
@@ -310,6 +311,369 @@ describe('MemoryManager', () => {
 
       expect(local.pendingCount()).toBe(0);
       expect(clearSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('borrar por periodo y con Letta apagado (P-11b)', () => {
+    const at = (time: string): string => '2026-11-28T' + time + '.000Z';
+
+    async function lettaUp(): Promise<void> {
+      vi.spyOn(letta, 'ping').mockResolvedValue(true);
+      await manager.runDrainerOnce();
+    }
+
+    async function lettaDown(): Promise<void> {
+      vi.spyOn(letta, 'ping').mockResolvedValue(false);
+      await manager.runDrainerOnce();
+    }
+
+    /** Un `letta.clear` cuya primera llamada no acaba hasta que el test quiere. */
+    function slowFirstClear() {
+      let finish: () => void = () => undefined;
+      const spy = vi
+        .spyOn(letta, 'clear')
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              finish = resolve;
+            }),
+        )
+        .mockResolvedValue();
+      return { spy, finish: () => finish() };
+    }
+
+    it('con un periodo borra en local desde ese instante; Letta se vacía y recibe otra vez lo que queda', async () => {
+      const clearSpy = vi.spyOn(letta, 'clear').mockResolvedValue();
+      const saveSpy = vi.spyOn(letta, 'save').mockResolvedValue();
+      await lettaUp();
+      await manager.save(makeEntry({ id: 'ayer', timestamp: '2026-11-27T20:00:00.000Z' }));
+      await manager.save(makeEntry({ id: 'hoy', timestamp: at('09:00:00') }));
+      expect(local.pendingCount()).toBe(0);
+      saveSpy.mockClear();
+
+      await manager.clear(USER, { since: at('00:00:00') });
+
+      expect((await manager.getRecent(USER, 10)).map((entry) => entry.id)).toEqual(['ayer']);
+      // En Letta no se borra por partes: se vacía entera…
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+      expect(clearSpy).toHaveBeenCalledWith(USER);
+      expect(manager.clearPending()).toBe(false);
+      // …y lo que queda en local vuelve a estar pendiente y se reenvía.
+      expect(local.pendingCount()).toBe(1);
+      await manager.runDrainerOnce();
+      expect(saveSpy.mock.calls.map((call) => call[0].id)).toEqual(['ayer']);
+      expect(local.pendingCount()).toBe(0);
+    });
+
+    it('countSince dice cuántos turnos se borrarían, sin borrar', async () => {
+      await manager.save(makeEntry({ id: 'ayer', timestamp: '2026-11-27T20:00:00.000Z' }));
+      await manager.save(makeEntry({ id: 'hoy', timestamp: at('09:00:00') }));
+
+      expect(manager.countSince(at('00:00:00'))).toBe(1);
+      expect(manager.countSince()).toBe(2);
+      expect(local.stats().turns).toBe(2);
+    });
+
+    it.each([
+      'ayer',
+      '2026-11-28',
+      '2026-11-28T10:00:00',
+      '',
+      // Fechas que no existen: `Date` las correría al día siguiente.
+      '2026-02-30T10:00:00Z',
+      '2026-13-01T10:00:00Z',
+      '2026-11-28T24:00:00Z',
+      '2026-11-28T10:60:00Z',
+    ])('«%s» no es un instante con fecha, hora y zona: no borra nada', async (since) => {
+      await manager.save(makeEntry({ id: 'a' }));
+
+      await expect(manager.clear(USER, { since })).rejects.toBeInstanceOf(MemoryManagerError);
+      expect(() => manager.countSince(since)).toThrow(MemoryManagerError);
+      expect(local.stats().turns).toBe(1);
+      expect(manager.clearPending()).toBe(false);
+    });
+
+    it('acepta la hora con zona distinta de UTC y la compara como instante', async () => {
+      await manager.save(makeEntry({ id: 'antes', timestamp: at('04:59:59') }));
+      await manager.save(makeEntry({ id: 'despues', timestamp: at('05:00:00') }));
+
+      // Medianoche en UTC-5 son las 05:00 en UTC.
+      await manager.clear(USER, { since: '2026-11-28T00:00:00-05:00' });
+
+      expect((await manager.getRecent(USER, 10)).map((entry) => entry.id)).toEqual(['antes']);
+    });
+
+    it('con Letta apagado el borrado queda anotado y se aplica al volver, antes de enviar lo nuevo', async () => {
+      const order: string[] = [];
+      const clearSpy = vi.spyOn(letta, 'clear').mockImplementation(() => {
+        order.push('clear');
+        return Promise.resolve();
+      });
+      vi.spyOn(letta, 'save').mockImplementation((entry) => {
+        order.push('save:' + entry.id);
+        return Promise.resolve();
+      });
+      await lettaDown();
+      await manager.save(makeEntry({ id: 'viejo' }));
+
+      await manager.clear(USER);
+      expect(clearSpy).not.toHaveBeenCalled();
+      expect(manager.clearPending()).toBe(true);
+
+      // Lo que se dice después del borrado no se pierde.
+      await manager.save(makeEntry({ id: 'nuevo' }));
+      await lettaUp();
+
+      expect(order).toEqual(['clear', 'save:nuevo']);
+      expect(manager.clearPending()).toBe(false);
+      expect(local.pendingCount()).toBe(0);
+    });
+
+    it('mientras hay un borrado sin aplicar, lo nuevo no se adelanta a Letta', async () => {
+      const saveSpy = vi.spyOn(letta, 'save').mockResolvedValue();
+      vi.spyOn(letta, 'clear').mockRejectedValueOnce(new Error('se cortó')).mockResolvedValue();
+      await lettaUp();
+
+      // Letta contesta, pero vaciarla falla a medias: queda pendiente.
+      await manager.clear(USER);
+      expect(manager.clearPending()).toBe(true);
+
+      // Si este turno se enviara ya, el reintento se lo llevaría de Letta y
+      // en local constaría como enviado.
+      await manager.save(makeEntry({ id: 'nuevo' }));
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(local.pendingCount()).toBe(1);
+
+      await manager.runDrainerOnce();
+      expect(manager.clearPending()).toBe(false);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('si vaciar Letta sigue fallando, no se envía nada y se reintenta', async () => {
+      const saveSpy = vi.spyOn(letta, 'save').mockResolvedValue();
+      const clearSpy = vi.spyOn(letta, 'clear').mockRejectedValue(new Error('sigue caído'));
+      await lettaUp();
+      await manager.clear(USER);
+      await manager.save(makeEntry({ id: 'nuevo' }));
+
+      await manager.runDrainerOnce();
+
+      expect(clearSpy).toHaveBeenCalledTimes(2);
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(manager.clearPending()).toBe(true);
+    });
+
+    it('un segundo borrado mientras se aplica el primero no se pierde: Letta se vacía otra vez', async () => {
+      const { spy, finish } = slowFirstClear();
+      vi.spyOn(letta, 'save').mockResolvedValue();
+      await lettaUp();
+      await manager.save(makeEntry({ id: 'ayer', timestamp: '2026-11-27T20:00:00.000Z' }));
+      await manager.save(makeEntry({ id: 'hoy', timestamp: at('09:00:00') }));
+
+      const first = manager.clear(USER, { since: at('00:00:00') });
+      await vi.waitFor(() => {
+        expect(spy).toHaveBeenCalledTimes(1);
+      });
+      // Mientras Letta se vacía por el primero, el dueño pide borrar todo.
+      const second = manager.clear(USER);
+      finish();
+      await Promise.all([first, second]);
+
+      // Letta se vacía otra vez por el segundo, y no queda marca.
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(manager.clearPending()).toBe(false);
+      expect(local.stats().turns).toBe(0);
+    });
+
+    it('un borrado que llega mientras el drainer aplica otro tampoco se pierde', async () => {
+      const { spy, finish } = slowFirstClear();
+      const saveSpy = vi.spyOn(letta, 'save').mockResolvedValue();
+      await lettaDown();
+      await manager.save(makeEntry({ id: 'ayer', timestamp: '2026-11-27T20:00:00.000Z' }));
+      await manager.save(makeEntry({ id: 'hoy', timestamp: at('09:00:00') }));
+      await manager.clear(USER, { since: at('00:00:00') });
+      vi.spyOn(letta, 'ping').mockResolvedValue(true);
+
+      const draining = manager.runDrainerOnce();
+      await vi.waitFor(() => {
+        expect(spy).toHaveBeenCalledTimes(1);
+      });
+      const second = manager.clear(USER);
+      finish();
+      await Promise.all([draining, second]);
+
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(manager.clearPending()).toBe(false);
+      // «ayer» se borró en el segundo: no puede haberse enviado después.
+      expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    it('dos borrados con Letta apagado se aplican de una vez', async () => {
+      const clearSpy = vi.spyOn(letta, 'clear').mockResolvedValue();
+      await lettaDown();
+      await manager.clear(USER, { since: at('10:00:00') });
+      await manager.clear(USER, { since: at('08:00:00') });
+
+      await lettaUp();
+
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+      expect(manager.clearPending()).toBe(false);
+    });
+
+    it('un turno que iba camino de Letta llega antes de que se vacíe: no se queda allí', async () => {
+      const order: string[] = [];
+      let arrive: () => void = () => undefined;
+      vi.spyOn(letta, 'save').mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            arrive = () => {
+              order.push('llega');
+              resolve();
+            };
+          }),
+      );
+      vi.spyOn(letta, 'clear').mockImplementation(() => {
+        order.push('vacía');
+        return Promise.resolve();
+      });
+      await lettaUp();
+
+      const saving = manager.save(makeEntry({ id: 'en-camino' }));
+      const clearing = manager.clear(USER);
+      await Promise.resolve();
+      expect(order).toEqual([]);
+
+      arrive();
+      await Promise.all([saving, clearing]);
+
+      expect(order).toEqual(['llega', 'vacía']);
+      expect(local.stats().turns).toBe(0);
+    });
+
+    it('un borrado pedido a mitad de un drenado lo corta: lo que quedaba por enviar ya no existe', async () => {
+      const sent: string[] = [];
+      let release: () => void = () => undefined;
+      vi.spyOn(letta, 'clear').mockResolvedValue();
+      await lettaDown();
+      await manager.save(makeEntry({ id: 'a', timestamp: at('08:00:00') }));
+      await manager.save(makeEntry({ id: 'b', timestamp: at('09:00:00') }));
+      vi.spyOn(letta, 'save').mockImplementation((entry) => {
+        sent.push(entry.id);
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      vi.spyOn(letta, 'ping').mockResolvedValue(true);
+
+      const draining = manager.runDrainerOnce();
+      await vi.waitFor(() => {
+        expect(sent).toEqual(['a']);
+      });
+      const clearing = manager.clear(USER);
+      release();
+      await Promise.all([draining, clearing]);
+
+      expect(sent).toEqual(['a']);
+      expect(manager.clearPending()).toBe(false);
+    });
+
+    it('el borrado pendiente sobrevive a un reinicio', async () => {
+      await lettaDown();
+      await manager.clear(USER);
+
+      const restarted = new MemoryManager(BASE_CONFIG, makeDeps(), { local, letta });
+
+      expect(restarted.clearPending()).toBe(true);
+    });
+
+    it('una marca que no se entiende cuenta como borrado pendiente: vaciar y reenviar no pierde nada', async () => {
+      const clearSpy = vi.spyOn(letta, 'clear').mockResolvedValue();
+      vi.spyOn(letta, 'save').mockResolvedValue();
+      local.setMeta('pending_clear', '{a medias');
+
+      expect(manager.clearPending()).toBe(true);
+      await lettaUp();
+
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+      expect(manager.clearPending()).toBe(false);
+    });
+
+    it('parar a mitad de un borrado no lanza ni toca la base cerrada', async () => {
+      const { spy, finish } = slowFirstClear();
+      const markSpy = vi.spyOn(local, 'markAllUnsynced');
+      await lettaUp();
+
+      const clearing = manager.clear(USER);
+      await vi.waitFor(() => {
+        expect(spy).toHaveBeenCalledTimes(1);
+      });
+      await manager.stop();
+      finish();
+
+      await expect(clearing).resolves.toBeUndefined();
+      expect(markSpy).not.toHaveBeenCalled();
+    });
+
+    it('el drainer tampoco vacía Letta mientras un turno sigue de camino', async () => {
+      const order: string[] = [];
+      let arrive: () => void = () => undefined;
+      vi.spyOn(letta, 'save').mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            arrive = () => {
+              order.push('llega');
+              resolve();
+            };
+          }),
+      );
+      vi.spyOn(letta, 'clear').mockImplementation(() => {
+        order.push('vacía');
+        return Promise.resolve();
+      });
+      await lettaUp();
+
+      const saving = manager.save(makeEntry({ id: 'en-camino' }));
+      // El borrado espera a ese envío… y mientras tanto salta el drainer.
+      const clearing = manager.clear(USER);
+      const draining = manager.runDrainerOnce();
+      await new Promise((resolve) => setImmediate(resolve));
+      // Si el drainer vaciara Letta ya, el turno llegaría después y se
+      // quedaría allí, borrado en local.
+      expect(order).toEqual([]);
+
+      arrive();
+      await Promise.all([saving, clearing, draining]);
+
+      expect(order).toEqual(['llega', 'vacía']);
+    });
+
+    it('clearLocal borra en local al momento, dice cuántos turnos y deja a Letta poniéndose al día', async () => {
+      const { spy, finish } = slowFirstClear();
+      vi.spyOn(letta, 'save').mockResolvedValue();
+      await lettaUp();
+      await manager.save(makeEntry({ id: 'a' }));
+      await manager.save(makeEntry({ id: 'b' }));
+
+      const { deleted, applied } = manager.clearLocal();
+
+      // Sin esperar a nada: quien lo pide ya puede decir que se borró.
+      expect(deleted).toBe(2);
+      expect(local.stats().turns).toBe(0);
+      expect(manager.clearPending()).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(spy).toHaveBeenCalledTimes(1);
+      });
+      finish();
+      await applied;
+      expect(manager.clearPending()).toBe(false);
+    });
+
+    it('clearLocal con una fecha que no vale lanza al momento y no borra nada', async () => {
+      await manager.save(makeEntry({ id: 'a' }));
+
+      expect(() => manager.clearLocal({ since: 'ayer' })).toThrow(MemoryManagerError);
+      expect(local.stats().turns).toBe(1);
     });
   });
 
@@ -696,5 +1060,21 @@ describe('reindexar Letta desde la memoria local (P-11a)', () => {
       expect(local.getMeta('letta_agent_id')).toBeUndefined();
       await manager.stop();
     });
+  });
+});
+
+describe('reindexar con un borrado sin aplicar (P-11b)', () => {
+  it('se niega: el agente que se olvidaría conserva lo que el dueño borró', () => {
+    const local = new LocalMemory({ dbPath: ':memory:' });
+    local.save(makeEntry({ id: 't1' }));
+    local.markSynced('t1');
+    local.setMeta('letta_agent_id', 'agente-viejo');
+    local.setMeta('pending_clear', '2026-11-28T10:00:00.000Z#1');
+
+    expect(() => reindexFromLocal(local)).toThrow(/borrado sin aplicar/);
+
+    // No ha tocado nada.
+    expect(inspectLettaSync(local)).toEqual({ total: 1, pending: 0, agentId: 'agente-viejo' });
+    local.close();
   });
 });

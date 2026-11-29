@@ -4,17 +4,26 @@
  * Cada test crea su propia DB `:memory:` para aislamiento total.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LocalMemory,
   MAX_TOOL_OUTPUT_CHARS,
   SCHEMA_VERSION,
   normalizeNativeBinding,
 } from '../../../../src/modules/memory/local-memory.js';
+import { Logger } from '../../../../src/core/logger.js';
 import type { MemoryEntry } from '../../../../src/interfaces/IMemoryModule.js';
 
 const USER = 'pipe';
@@ -228,6 +237,60 @@ describe('LocalMemory', () => {
       memory.save(makeEntry({ id: 'one' }));
       memory.clear('nadie');
       expect(memory.pendingCount()).toBe(1);
+    });
+  });
+
+  describe('borrar por periodo (P-11b)', () => {
+    const at = (time: string): string => '2026-11-28T' + time + '.000Z';
+
+    beforeEach(() => {
+      memory.save(makeEntry({ id: 'ayer', timestamp: '2026-11-27T23:59:59.999Z' }));
+      memory.save(makeEntry({ id: 'hoy-1', timestamp: at('00:00:00'), userId: 'me' }));
+      memory.save(makeEntry({ id: 'hoy-2', timestamp: at('10:30:00'), userId: 'default' }));
+    });
+
+    it('clearSince borra desde ese instante, incluido, sin mirar de quién es el turno', () => {
+      expect(memory.clearSince(at('00:00:00'))).toBe(2);
+      expect(memory.getPending().map((entry) => entry.id)).toEqual(['ayer']);
+    });
+
+    it('countSince cuenta lo que se borraría, sin borrar', () => {
+      expect(memory.countSince(at('00:00:00'))).toBe(2);
+      expect(memory.countSince(at('10:30:01'))).toBe(0);
+      expect(memory.countSince()).toBe(3);
+      expect(memory.stats().turns).toBe(3);
+    });
+
+    it('clearAll dice cuántos turnos borró', () => {
+      expect(memory.clearAll()).toBe(3);
+      expect(memory.clearAll()).toBe(0);
+    });
+
+    it('markAllUnsynced deja todo pendiente de enviar y dice cuántos estaban enviados', () => {
+      memory.markSynced('ayer');
+      memory.markSynced('hoy-1');
+
+      expect(memory.markAllUnsynced()).toBe(2);
+      expect(memory.pendingCount()).toBe(3);
+      expect(memory.markAllUnsynced()).toBe(0);
+    });
+
+    it('deleteMetaIfEquals solo olvida la clave si sigue teniendo ese valor', () => {
+      memory.setMeta('clave', 'uno');
+
+      expect(memory.deleteMetaIfEquals('clave', 'otro')).toBe(false);
+      expect(memory.getMeta('clave')).toBe('uno');
+
+      expect(memory.deleteMetaIfEquals('clave', 'uno')).toBe(true);
+      expect(memory.getMeta('clave')).toBeUndefined();
+      expect(memory.deleteMetaIfEquals('clave', 'uno')).toBe(false);
+    });
+
+    it('deleteMeta olvida una clave, y no falla si no existe', () => {
+      memory.setMeta('clave', 'valor');
+      memory.deleteMeta('clave');
+      expect(memory.getMeta('clave')).toBeUndefined();
+      memory.deleteMeta('clave');
     });
   });
 
@@ -762,4 +825,67 @@ describe('LocalMemory — reiniciar el envío (P-11a)', () => {
     expect(memory.resetSync('letta_agent_id')).toEqual({ turns: 0, previous: undefined });
     memory.close();
   });
+});
+
+describe('LocalMemory — vaciar el diario con otro lector (P-11b)', () => {
+  it('si otra conexión está leyendo y el diario no se puede vaciar, lo avisa y borra igual', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shiro-diario-'));
+    const dbPath = join(dir, 'memory.db');
+    // En el prototipo: la memoria usa un logger hijo del que se le pasa.
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const memory = new LocalMemory({ dbPath, logger: new Logger('error', { module: 'test' }) });
+    // Otro proceso con una lectura abierta, como la copia de seguridad.
+    const reader = new Database(dbPath, { readonly: true });
+    try {
+      memory.save(makeEntry({ id: 'x' }));
+      reader.exec('BEGIN');
+      reader.prepare('SELECT COUNT(*) FROM messages').get();
+      memory.save(makeEntry({ id: 'y' }));
+
+      expect(memory.clearAll()).toBe(2);
+
+      expect(memory.stats().turns).toBe(0);
+      expect(warn.mock.calls.map((call) => String(call[0])).join(' ')).toMatch(/diario/);
+    } finally {
+      warn.mockRestore();
+      reader.exec('ROLLBACK');
+      reader.close();
+      memory.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('LocalMemory — lo borrado no se queda en el archivo (P-11b)', () => {
+  const SECRET = 'ZZ-TEXTO-QUE-EL-DUENO-BORRA-ZZ';
+
+  function bytesOnDisk(dbPath: string): string {
+    return [dbPath, dbPath + '-wal']
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path).toString('latin1'))
+      .join('');
+  }
+
+  it.each(['clearAll', 'clearSince'] as const)(
+    'tras %s, el texto ya no está en memory.db ni en su -wal',
+    (how) => {
+      const dir = mkdtempSync(join(tmpdir(), 'shiro-borrado-'));
+      const dbPath = join(dir, 'memory.db');
+      const memory = new LocalMemory({ dbPath });
+      try {
+        memory.save(makeEntry({ id: 'x', text: SECRET, timestamp: '2026-11-28T10:00:00.000Z' }));
+        memory.save(makeEntry({ id: 'queda', timestamp: '2026-11-27T10:00:00.000Z' }));
+        // Antes de borrar sí está: si no, el test no probaría nada.
+        expect(bytesOnDisk(dbPath)).toContain(SECRET);
+
+        if (how === 'clearAll') memory.clearAll();
+        else memory.clearSince('2026-11-28T00:00:00.000Z');
+
+        expect(bytesOnDisk(dbPath)).not.toContain(SECRET);
+      } finally {
+        memory.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

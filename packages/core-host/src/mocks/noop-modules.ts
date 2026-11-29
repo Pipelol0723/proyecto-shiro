@@ -18,6 +18,7 @@ import type {
   LLMRequest,
   LLMResponse,
   MemoryEntry,
+  ClearOptions,
   RecentOptions,
   STTRequest,
   STTResult,
@@ -71,9 +72,18 @@ export class NoopMemory implements IMemoryModule {
     return Promise.resolve(limit > 0 ? filtered.slice(-limit) : []);
   }
 
-  clear(userId: string): Promise<void> {
+  clear(userId: string, options?: ClearOptions): Promise<void> {
+    const from = options?.since === undefined ? undefined : Date.parse(options.since);
+    if (from !== undefined && Number.isNaN(from)) {
+      return Promise.reject(
+        new Error(`«${String(options?.since)}» no es una fecha: no se borra nada`),
+      );
+    }
     for (let i = this.store.length - 1; i >= 0; i -= 1) {
-      if (this.store[i]?.userId === userId) this.store.splice(i, 1);
+      const entry = this.store[i];
+      if (entry?.userId !== userId) continue;
+      if (from !== undefined && Date.parse(entry.timestamp) < from) continue;
+      this.store.splice(i, 1);
     }
     return Promise.resolve();
   }

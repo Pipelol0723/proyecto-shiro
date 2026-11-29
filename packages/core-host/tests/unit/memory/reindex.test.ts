@@ -85,6 +85,43 @@ describe('reindexMemory', () => {
   });
 });
 
+describe('reindexMemory con un borrado sin aplicar (P-11b)', () => {
+  function withPendingClear(name: string): string {
+    const dbPath = seededDb(name);
+    const local = new LocalMemory({ dbPath });
+    local.setMeta('pending_clear', '2026-11-28T10:00:00.000Z#1');
+    local.close();
+    return dbPath;
+  }
+
+  it('al mirar, avisa: con --yes no haría nada', async () => {
+    const dbPath = withPendingClear('borrado-ensayo');
+
+    const report = await reindexMemory({ dbPath, apply: false, isAppRunning: idle });
+
+    expect(report).toEqual({
+      applied: false,
+      total: 3,
+      toResend: 2,
+      agentId: 'agente-viejo',
+      clearPending: true,
+    });
+    const text = describeReindex(report).join('\n');
+    expect(text).toMatch(/borrado sin aplicar/);
+    // No invita a repetir con --yes: fallaría.
+    expect(text).not.toMatch(/repite con --yes/);
+  });
+
+  it('al aplicar, se niega y no toca nada', async () => {
+    const dbPath = withPendingClear('borrado-aplicar');
+
+    await expect(reindexMemory({ dbPath, apply: true, isAppRunning: idle })).rejects.toThrow(
+      /borrado sin aplicar/,
+    );
+    expect(state(dbPath)).toEqual({ pending: 1, agentId: 'agente-viejo' });
+  });
+});
+
 describe('describeReindex', () => {
   it('sin confirmar, explica cómo aplicarlo', () => {
     const lines = describeReindex({
