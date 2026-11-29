@@ -6,9 +6,19 @@
  * 1. `memory:clear-preview` — no borra. El servidor fija el periodo con su
  *    reloj, cuenta los turnos que entran y contesta `memory:clear-previewed`
  *    con el recuento y una ficha que caduca.
- * 2. `memory:clear` con esa ficha — borra exactamente el periodo del recuento
- *    y contesta `memory:cleared`. Sin la ficha del último recuento, o con ella
- *    caducada o ya usada, contesta `memory:clear-rejected` y no toca nada.
+ * 2. `memory:clear` con esa ficha — borra desde el instante que fijó el
+ *    recuento y contesta `memory:cleared`. Sin la ficha del último recuento, o
+ *    con ella caducada o ya usada, contesta `memory:clear-rejected` y no toca
+ *    nada.
+ *
+ * El periodo tiene principio pero no final: lo que se diga entre el recuento y
+ * la confirmación (dos minutos como mucho) también se borra. Por eso
+ * `memory:cleared` lleva los turnos borrados de verdad, que pueden ser más que
+ * los del recuento.
+ *
+ * Contesta en cuanto se ha borrado en local. Letta se pone al día por detrás
+ * (se vacía y se vuelve a llenar): puede tardar, y `memory:cleared` dice si
+ * sigue pendiente.
  *
  * Solo hay una ficha viva: pedir otro recuento invalida la anterior. El bus
  * no distingue clientes (ADR 0027, sin token todavía), así que cualquiera que
@@ -28,7 +38,8 @@ import {
 /** Lo que este módulo necesita de la memoria (lo cumple `MemoryManager`). */
 export interface ClearableMemory {
   countSince(since?: string): number;
-  clear(userId: string, options?: { since?: string }): Promise<void>;
+  /** Borra en local antes de volver; `applied` acaba cuando Letta está al día. */
+  clearLocal(options?: { since?: string }): { deleted: number; applied: Promise<void> };
   clearPending(): boolean;
 }
 
@@ -68,6 +79,16 @@ interface PendingRequest {
   expiresAt: number;
 }
 
+/**
+ * Un campo de lo que llega por el bus. Viene de fuera (ADR 0027): el tipo no
+ * garantiza nada, y puede no ser ni un objeto.
+ */
+function field(payload: unknown, name: string): unknown {
+  return typeof payload === 'object' && payload !== null
+    ? (payload as Record<string, unknown>)[name]
+    : undefined;
+}
+
 /** Engancha los dos pasos al bus. Devuelve cómo soltarlos. */
 export function wireMemoryClear(options: MemoryClearOptions): () => void {
   const { bus, memory, logger, userId } = options;
@@ -78,8 +99,7 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
   let pending: PendingRequest | undefined;
 
   const offPreview = bus.on('memory:clear-preview', async (p) => {
-    // Llega de fuera: el tipo no garantiza nada.
-    const scope: unknown = p.scope;
+    const scope = field(p, 'scope');
     if (!isMemoryClearScope(scope)) {
       logger.warn(`memory:clear-preview con un alcance que no existe: ${String(scope)}`);
       return;
@@ -100,7 +120,11 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
 
   const offClear = bus.on('memory:clear', async (p) => {
     const request = pending;
-    if (request?.token !== p.token) {
+    // La ficha puede no ser ni un texto. Y sin recuento pendiente no hay nada
+    // con lo que compararla: se dice por separado, que `undefined !== undefined`
+    // es falso.
+    const token = field(p, 'token');
+    if (request === undefined || typeof token !== 'string' || token !== request.token) {
       await bus.emit('memory:clear-rejected', { reason: 'unknown-token', userId });
       return;
     }
@@ -112,8 +136,10 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
     }
     const { scope, since } = request;
     try {
-      const deleted = memory.countSince(since);
-      await memory.clear(userId, since === undefined ? {} : { since });
+      // `applied` no rechaza: lo que falle en Letta queda anotado y lo
+      // reintenta el drainer.
+      const { deleted, applied } = memory.clearLocal(since === undefined ? {} : { since });
+      void applied;
       logger.info(
         `el dueño borró ${String(deleted)} turnos de la memoria (${since === undefined ? 'todo' : `desde ${since}`})`,
       );

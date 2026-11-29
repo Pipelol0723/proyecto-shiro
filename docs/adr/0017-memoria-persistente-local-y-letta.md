@@ -353,19 +353,22 @@ El arranque del core-host ya no espera a que la memoria termine de arrancar (P-1
 
 Enmienda, implementada en el mismo PR. Cumple lo que dejó pendiente la nota del 2026-11-19. El dueño decidió el 2026-11-28 el alcance: se puede borrar todo o un periodo; borrar un turno suelto queda para más adelante. Esta parte es el núcleo. Pedirlo desde la app llega en los PR siguientes.
 
-- **`clear` admite `since`.** Sin él borra toda la conversación; con él, los turnos desde ese instante, incluido. `since` tiene que ser un instante completo, con fecha, hora y zona: una fecha a secas se rechaza, porque sería medianoche en UTC y no la del dueño. No separa por usuario, como el resto de la memoria.
-- **En local se borra al momento.** `countSince` dice antes cuántos turnos serían.
-- **En Letta no se borra por partes: se vacía y se vuelve a llenar.** Todo lo que hay en Letta sale de SQLite, así que tras un borrado se borran todos sus recuerdos y los turnos que quedan en local se marcan como pendientes; el drainer los reenvía por lotes, con su fecha. Se descartó borrar allí solo los recuerdos del periodo: dependía de con qué fecha y en qué orden los devuelve Letta, y ninguna de las dos cosas está comprobada. Vaciar y reenviar usa solo lo que ya se usaba (el borrado completo y el drenado). Cuesta rehacer los embeddings de lo que queda, y mientras tanto la búsqueda por parecido trae menos; el historial reciente no se resiente, porque sale de SQLite.
+- **`clear` admite `since`.** Sin él borra toda la conversación; con él, los turnos desde ese instante, incluido. `since` tiene que ser un instante completo, con fecha, hora y zona, y la fecha tiene que existir: una fecha a secas se rechaza, porque sería medianoche en UTC y no la del dueño. No separa por usuario, como el resto de la memoria.
+- **En local se borra al momento, y no queda en el archivo.** `countSince` dice antes cuántos turnos serían. SQLite pisa con ceros lo que borra (`secure_delete`) y, tras cada borrado, se vacía el diario (`-wal`), donde seguían las páginas anteriores. Si en ese momento otro programa está leyendo la memoria (una copia de seguridad, por ejemplo), el diario no se puede vaciar: se avisa en el registro y queda para el siguiente punto de control.
+- **En Letta no se borra por partes: se vacía y se vuelve a llenar.** Todo lo que hay en Letta sale de SQLite, así que tras un borrado se borran todos sus recuerdos y los turnos que quedan en local se marcan como pendientes; el drainer los reenvía por lotes, con su fecha. Se descartó borrar allí solo los recuerdos del periodo: dependía de con qué fecha y en qué orden los devuelve Letta, y ninguna de las dos cosas está comprobada. Vaciar y reenviar usa solo lo que ya se usaba (el borrado completo y el drenado).
+- **Cuesta lo mismo borrar un minuto que un mes.** El coste depende de todo el historial, no del periodo: Letta borra sus recuerdos uno a uno y después se rehacen los embeddings de lo que queda, un lote por ciclo del drainer. Mientras dura, la búsqueda por parecido trae menos; el historial reciente no se resiente, porque sale de SQLite.
 - **El borrado en Letta se anota y después se aplica.** Queda en `meta` (`pending_clear`) y sobrevive a un reinicio. Si Letta responde, se aplica enseguida; si no, lo aplica el drainer cuando vuelva, antes de enviar nada. Sustituye a la limitación del 2026-11-19: con Letta apagado, allí no se borraba.
 - **Mientras hay un borrado sin aplicar no se envía nada a Letta.** Lo nuevo espera en SQLite, igual que cuando Letta está apagado.
-- **Nunca se aplican dos a la vez, y ninguno se pierde.** La marca cambia con cada petición y solo se quita si sigue siendo la que se leyó al empezar; si llegó otro borrado mientras tanto, se repite. Un envío en curso termina antes de vaciar Letta, y un drenado se corta en cuanto se pide un borrado.
+- **Nunca se aplican dos a la vez, y ninguno se pierde.** La marca cambia con cada petición y solo se quita si sigue siendo la que se leyó al empezar; si llegó otro borrado mientras tanto, se repite. Lo aplique quien lo aplique, antes de vaciar Letta se espera a los turnos que ya iban de camino, y un drenado se corta en cuanto se pide un borrado.
+- **`clearLocal` no espera a Letta.** Borra en local, dice cuántos turnos fueron y devuelve aparte cuándo queda Letta al día. Es lo que usa quien tiene que contestar al dueño enseguida. `clear` es lo mismo esperando.
+- **`reindex-memory` se niega si hay un borrado sin aplicar**, y al mirar sin `--yes` lo avisa. Olvidaría el agente de Letta que aún guarda lo borrado, y ya nadie lo vaciaría.
 
 **Hay que saberlo.**
 
-- Las copias de seguridad anteriores conservan lo borrado.
+- Las copias de seguridad anteriores conservan lo borrado. También la copia `memory.db.v0.bak` que deja la migración, si existe. Y no se pisa lo que se borró antes de este cambio, ni lo que Letta deja en su Postgres hasta que hace limpieza.
+- Que `clear` termine sin error no dice que Letta esté ya vaciada: si no respondía, queda pendiente (`clearPending`). Hoy solo se ve en el registro; el estado del servidor todavía no lo dice.
 - Un envío a Letta que el cliente dio por perdido (tiempo agotado) y que Letta termina después de vaciarse deja allí ese turno. Si el turno sigue en local, queda repetido; si se había borrado, se queda en Letta hasta el siguiente borrado. Es raro: hace falta un envío atascado justo en ese momento.
 - La respuesta de un turno que estaba en curso al borrar se guarda después y sobrevive.
-- Que haya un borrado sin aplicar solo se ve en el registro; el estado del servidor todavía no lo dice.
 - No se ha probado contra un Letta de verdad: los tests usan un cliente simulado.
 
 ## Nota 2026-11-28 (2) — pedir el borrado por el bus (P-11b, segunda parte)
@@ -373,7 +376,9 @@ Enmienda, implementada en el mismo PR. Cumple lo que dejó pendiente la nota del
 Enmienda, implementada en el mismo PR. Es la manera de pedir el borrado desde un cliente. Son dos pasos, para que un solo mensaje por el bus no pueda borrar nada.
 
 1. **`memory:clear-preview`** con un alcance: `today`, `week` o `all`. No borra. El servidor fija el periodo con su reloj («hoy» empieza a medianoche, hora local; «la semana» son los siete días anteriores), cuenta los turnos que entran y contesta **`memory:clear-previewed`** con el recuento y una ficha.
-2. **`memory:clear`** con esa ficha. El servidor borra el periodo que enseñó en el recuento, no el que tocaría al confirmar, y contesta **`memory:cleared`** con los turnos borrados, desde cuándo y si en Letta sigue pendiente.
+2. **`memory:clear`** con esa ficha. El servidor borra desde el instante que fijó en el recuento, no desde el que tocaría al confirmar, y contesta **`memory:cleared`** con los turnos borrados, desde cuándo y si en Letta sigue pendiente.
+
+El periodo tiene principio pero no final: lo que se diga entre el recuento y la confirmación también se borra, así que los turnos borrados pueden ser alguno más que los del recuento. `memory:cleared` lleva la cifra real.
 
 La ficha caduca a los dos minutos, vale una sola vez y deja de valer si se pide otro recuento. Sin una ficha válida el servidor contesta **`memory:clear-rejected`** con el motivo (`unknown-token`, `expired` o `failed`) y, salvo en `failed`, no ha tocado nada.
 

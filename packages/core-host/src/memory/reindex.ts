@@ -16,7 +16,12 @@
  */
 
 import { existsSync } from 'node:fs';
-import { inspectLettaSync, LocalMemory, reindexFromLocal } from '@proyecto-shiro/core/node';
+import {
+  hasPendingClear,
+  inspectLettaSync,
+  LocalMemory,
+  reindexFromLocal,
+} from '@proyecto-shiro/core/node';
 
 export interface ReindexOptions {
   /** Archivo de la memoria local (`memory.db`). */
@@ -35,6 +40,11 @@ export interface ReindexReport {
   toResend: number;
   /** Agente de Letta que estaba anotado, si lo había. */
   agentId: string | undefined;
+  /**
+   * Hay un borrado del dueño sin aplicar en Letta: reindexar olvidaría el
+   * agente que aún guarda lo borrado. Solo viene cuando es así.
+   */
+  clearPending?: true;
 }
 
 export async function reindexMemory(options: ReindexOptions): Promise<ReindexReport> {
@@ -50,7 +60,13 @@ export async function reindexMemory(options: ReindexOptions): Promise<ReindexRep
   try {
     if (!apply) {
       const { total, pending, agentId } = inspectLettaSync(local);
-      return { applied: false, total, toResend: total - pending, agentId };
+      return {
+        applied: false,
+        total,
+        toResend: total - pending,
+        agentId,
+        ...(hasPendingClear(local) ? { clearPending: true as const } : {}),
+      };
     }
     const { total, resent, agentId } = reindexFromLocal(local);
     return { applied: true, total, toResend: resent, agentId };
@@ -62,6 +78,14 @@ export async function reindexMemory(options: ReindexOptions): Promise<ReindexRep
 /** El informe, en líneas para la consola. */
 export function describeReindex(report: ReindexReport): string[] {
   const agent = report.agentId ?? 'ninguno';
+  if (!report.applied && report.clearPending === true) {
+    return [
+      `La memoria tiene ${String(report.total)} turnos; ${String(report.toResend)} constan como ya enviados a Letta.`,
+      `Agente de Letta anotado: ${agent}.`,
+      'Hay un borrado sin aplicar en Letta: ese agente aún guarda lo borrado, y reindexar lo olvidaría.',
+      'Arranca Shiro con Letta en marcha para que se aplique y vuelve a mirar después. Mientras tanto, esta orden no hace nada.',
+    ];
+  }
   if (!report.applied) {
     return [
       `La memoria tiene ${String(report.total)} turnos; ${String(report.toResend)} constan como ya enviados a Letta.`,

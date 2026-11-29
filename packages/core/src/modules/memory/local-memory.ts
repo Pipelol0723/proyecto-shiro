@@ -173,6 +173,9 @@ export class LocalMemory {
       if (options.dbPath !== ':memory:') {
         this.db.pragma('journal_mode = WAL');
       }
+      // Lo que se borra se pisa con ceros en vez de quedar en páginas libres:
+      // borrar es una decisión del dueño (ADR 0017, nota 2026-11-28).
+      this.db.pragma('secure_delete = ON');
 
       this.migrate(options.dbPath);
     } catch (err) {
@@ -319,6 +322,7 @@ export class LocalMemory {
   clearAll(): number {
     const result = this.stmtClearAll.run();
     this.logger?.debug(`clearAll: ${String(result.changes)} filas borradas`);
+    this.scrubJournal();
     return result.changes;
   }
 
@@ -330,7 +334,36 @@ export class LocalMemory {
   clearSince(since: string): number {
     const result = this.stmtClearSince.run(since);
     this.logger?.debug(`clearSince(${since}): ${String(result.changes)} filas borradas`);
+    this.scrubJournal();
     return result.changes;
+  }
+
+  /**
+   * Vacía el diario (`-wal`), donde siguen las páginas de antes del borrado.
+   * Si otra conexión está leyendo, SQLite no puede y lo deja para el próximo
+   * punto de control: no es un error.
+   */
+  private scrubJournal(): void {
+    try {
+      // Con otro lector, SQLite esperaría lo que diga `busy_timeout`, que son
+      // segundos con el servidor parado: para esto se espera poco.
+      const patience = this.db.pragma('busy_timeout', { simple: true }) as number;
+      this.db.pragma('busy_timeout = 100');
+      let rows: { busy?: number }[];
+      try {
+        // SQLite no lanza si no puede: lo dice en la fila que devuelve.
+        rows = this.db.pragma('wal_checkpoint(TRUNCATE)') as { busy?: number }[];
+      } finally {
+        this.db.pragma(`busy_timeout = ${String(patience)}`);
+      }
+      if (rows[0]?.busy === 1) {
+        this.logger?.warn(
+          'el diario de la memoria no se pudo vaciar tras borrar (otro programa la está leyendo): lo borrado sigue en el archivo -wal hasta el próximo punto de control',
+        );
+      }
+    } catch (err) {
+      this.logger?.warn(`no se pudo vaciar el diario tras borrar: ${String(err)}`);
+    }
   }
 
   /** Cuántos turnos hay desde ese instante, o en total si no se da. No borra. */
