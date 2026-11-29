@@ -87,6 +87,12 @@ export interface RecentOptions {
   excludeId?: string;
 }
 
+/** Qué borra {@link IMemoryModule.clear}. Sin `since`, toda la conversación. */
+export interface ClearOptions {
+  /** Borra los turnos desde este instante (fecha ISO 8601), incluido. */
+  since?: string;
+}
+
 /**
  * Contrato de un módulo de memoria persistente.
  *
@@ -117,6 +123,9 @@ export interface IMemoryModule {
    */
   searchSemantic?(query: string, userId: string, limit: number): Promise<MemoryEntry[]>;
 
-  /** Limpia toda la memoria del usuario. Útil para tests y opción "olvidar". */
-  clear(userId: string): Promise<void>;
+  /**
+   * Borra la conversación: entera, o desde un instante si se da `since`. Solo
+   * lo pide el dueño; nada se borra solo (ADR 0017, nota 2026-11-19).
+   */
+  clear(userId: string, options?: ClearOptions): Promise<void>;
 }

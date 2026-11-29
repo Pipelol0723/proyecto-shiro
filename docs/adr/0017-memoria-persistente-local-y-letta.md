@@ -348,3 +348,17 @@ El arranque del core-host ya no espera a que la memoria termine de arrancar (P-1
   la memoria sin que nadie lo pidiera.
 - Es la última pieza de P-11a del [plan de mejora](../plan-mejora-2026-11.md);
   el procedimiento completo está en [`RESTORE.md`](../../RESTORE.md).
+
+## Nota 2026-11-28 — borrar por periodo (P-11b, primera parte)
+
+Enmienda, implementada en el mismo PR. Cumple lo que dejó pendiente la nota del 2026-11-19. El dueño decidió el 2026-11-28 el alcance: se puede borrar todo o un periodo; borrar un turno suelto queda para más adelante. Esta parte es el núcleo. Pedirlo desde la app llega en los PR siguientes.
+
+- **`clear` admite `since`.** Sin él borra toda la conversación; con él, los turnos desde ese instante, incluido. No separa por usuario, como el resto de la memoria.
+- **En local se borra al momento.** `countSince` dice antes cuántos turnos serían.
+- **En Letta el borrado se anota y después se aplica.** Queda en `meta` (`pending_clear`) con el periodo y el momento de la petición, y sobrevive a un reinicio. Si Letta responde, se aplica enseguida; si no, lo aplica el drainer cuando vuelva, antes de enviar nada. Sustituye a la limitación del 2026-11-19: con Letta apagado, allí no se borraba.
+- **Mientras hay un borrado sin aplicar no se envía nada a Letta.** Si se enviara, el borrado se llevaría de Letta un turno que en local consta como enviado. Lo nuevo espera en SQLite, igual que cuando Letta está apagado.
+- **Lo que iba de camino llega antes.** Un envío en curso termina antes de borrar en Letta, y un drenado se corta en cuanto se pide un borrado. Sin esto, un turno ya borrado reaparecería allí.
+- **Dos borrados sin aplicar se juntan** en el más amplio.
+- **En Letta se borra por la fecha del recuerdo** (`created_at`, que es la del turno), comparando instantes y no textos. En un borrado por periodo, un recuerdo sin fecha no se borra.
+
+**Hay que saberlo.** Las copias de seguridad anteriores conservan lo borrado. Y el borrado por periodo en Letta no se ha probado contra un Letta de verdad: los tests usan un cliente simulado.

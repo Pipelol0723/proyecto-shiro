@@ -132,6 +132,10 @@ export class LocalMemory {
   private readonly stmtMarkSynced: Statement;
   private readonly stmtClear: Statement;
   private readonly stmtClearAll: Statement;
+  private readonly stmtClearSince: Statement;
+  private readonly stmtCountAll: Statement;
+  private readonly stmtCountSince: Statement;
+  private readonly stmtDeleteMeta: Statement;
   private readonly stmtPendingCount: Statement;
   private readonly stmtGetMeta: Statement;
   private readonly stmtSetMeta: Statement;
@@ -214,6 +218,13 @@ export class LocalMemory {
     this.stmtMarkSynced = this.db.prepare(`UPDATE messages SET synced_at = ? WHERE id = ?`);
     this.stmtClear = this.db.prepare(`DELETE FROM messages WHERE user_id = ?`);
     this.stmtClearAll = this.db.prepare(`DELETE FROM messages`);
+    // Los instantes se guardan como texto ISO en UTC: se comparan como texto.
+    this.stmtClearSince = this.db.prepare(`DELETE FROM messages WHERE timestamp >= ?`);
+    this.stmtCountAll = this.db.prepare(`SELECT COUNT(*) AS n FROM messages`);
+    this.stmtCountSince = this.db.prepare(
+      `SELECT COUNT(*) AS n FROM messages WHERE timestamp >= ?`,
+    );
+    this.stmtDeleteMeta = this.db.prepare(`DELETE FROM meta WHERE key = ?`);
     this.stmtPendingCount = this.db.prepare(
       `SELECT COUNT(*) AS n FROM messages WHERE synced_at IS NULL`,
     );
@@ -299,9 +310,29 @@ export class LocalMemory {
    * Borra toda la conversación, la guardara quien la guardara. La tabla
    * `meta` no se toca (ahí vive el agente de Letta). Síncrono.
    */
-  clearAll(): void {
+  clearAll(): number {
     const result = this.stmtClearAll.run();
     this.logger?.debug(`clearAll: ${String(result.changes)} filas borradas`);
+    return result.changes;
+  }
+
+  /**
+   * Borra los turnos desde ese instante, incluido, los guardara quien los
+   * guardara. `since` es una fecha ISO en UTC, como las que se guardan.
+   * Devuelve cuántos borró. Síncrono.
+   */
+  clearSince(since: string): number {
+    const result = this.stmtClearSince.run(since);
+    this.logger?.debug(`clearSince(${since}): ${String(result.changes)} filas borradas`);
+    return result.changes;
+  }
+
+  /** Cuántos turnos hay desde ese instante, o en total si no se da. No borra. */
+  countSince(since?: string): number {
+    const row = (
+      since === undefined ? this.stmtCountAll.get() : this.stmtCountSince.get(since)
+    ) as { n: number };
+    return row.n;
   }
 
   /** Conteo de pendientes. Útil para diagnostics del drainer. */
@@ -323,6 +354,11 @@ export class LocalMemory {
   /** Inserta o actualiza un valor en la tabla `meta`. Síncrono. */
   setMeta(key: string, value: string): void {
     this.stmtSetMeta.run(key, value);
+  }
+
+  /** Olvida un valor de la tabla `meta`. No falla si la clave no existe. */
+  deleteMeta(key: string): void {
+    this.stmtDeleteMeta.run(key);
   }
 
   /**

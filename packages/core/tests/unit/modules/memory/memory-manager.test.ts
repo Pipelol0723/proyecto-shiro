@@ -449,6 +449,63 @@ describe('MemoryManager', () => {
       expect(clearSpy.mock.calls[0]?.[1]?.since).toBeUndefined();
     });
 
+    it('un turno que iba camino de Letta llega antes de que se borre allí: no reaparece', async () => {
+      const order: string[] = [];
+      let arrive: () => void = () => undefined;
+      vi.spyOn(letta, 'save').mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            arrive = () => {
+              order.push('llega');
+              resolve();
+            };
+          }),
+      );
+      vi.spyOn(letta, 'clear').mockImplementation(() => {
+        order.push('borra');
+        return Promise.resolve();
+      });
+      await lettaUp();
+
+      const saving = manager.save(makeEntry({ id: 'en-camino' }));
+      const clearing = manager.clear(USER);
+      await Promise.resolve();
+      expect(order).toEqual([]);
+
+      arrive();
+      await Promise.all([saving, clearing]);
+
+      expect(order).toEqual(['llega', 'borra']);
+      expect(local.stats().turns).toBe(0);
+    });
+
+    it('un borrado pedido a mitad de un drenado lo corta: lo que quedaba por enviar ya no existe', async () => {
+      const sent: string[] = [];
+      let release: () => void = () => undefined;
+      vi.spyOn(letta, 'clear').mockResolvedValue();
+      await lettaDown();
+      await manager.save(makeEntry({ id: 'a', timestamp: at('08:00:00') }));
+      await manager.save(makeEntry({ id: 'b', timestamp: at('09:00:00') }));
+      vi.spyOn(letta, 'save').mockImplementation((entry) => {
+        sent.push(entry.id);
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      vi.spyOn(letta, 'ping').mockResolvedValue(true);
+
+      const draining = manager.runDrainerOnce();
+      await vi.waitFor(() => {
+        expect(sent).toEqual(['a']);
+      });
+      const clearing = manager.clear(USER);
+      release();
+      await Promise.all([draining, clearing]);
+
+      expect(sent).toEqual(['a']);
+      expect(manager.clearPending()).toBe(false);
+    });
+
     it('el borrado pendiente sobrevive a un reinicio', async () => {
       await lettaDown();
       await manager.clear(USER);
