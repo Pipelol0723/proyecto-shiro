@@ -121,6 +121,20 @@ function Test-Port([string]$HostName, [int]$Port) {
   }
 }
 
+# ¿Hay un Ollama escuchando? Se mira antes de llamar a `ollama list`: con el
+# servidor parado, esa orden arranca la aplicación de Ollama, que se queda con
+# la salida abierta, y la copia no terminaría nunca.
+function Test-OllamaRunning {
+  $address = "$env:OLLAMA_HOST" -replace '^[a-z]+://', ''
+  $name = '127.0.0.1'
+  $port = 11434
+  if ($address -match '^(?<name>[^:/]*)(:(?<port>\d+))?') {
+    if ($Matches['name'] -and $Matches['name'] -ne '0.0.0.0') { $name = $Matches['name'] }
+    if ($Matches['port']) { $port = [int]$Matches['port'] }
+  }
+  return Test-Port $name $port
+}
+
 # Ejecuta un trozo de PowerShell donde está la carpeta de las copias: aquí
 # mismo, o en el otro equipo por SSH. Allí va codificado, para no depender de
 # las comillas ni de qué intérprete arranca OpenSSH.
@@ -295,7 +309,7 @@ function Invoke-Backup {
   elseif ($letta.Image) { $createArgs += @('--letta-image', $letta.Image) }
   if ($letta.RowsFile) { $createArgs += @('--letta-rows', $letta.RowsFile) }
 
-  if (Get-Command ollama -ErrorAction SilentlyContinue) {
+  if ((Get-Command ollama -ErrorAction SilentlyContinue) -and (Test-OllamaRunning)) {
     $models = Invoke-Quiet { ollama list }
     if ($LASTEXITCODE -eq 0 -and $models) {
       $listFile = Join-Path $script:tmp 'ollama.txt'

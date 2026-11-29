@@ -40,6 +40,7 @@ npm run backup -- -CreateDestination
 - `-CreateDestination` solo hace falta la primera vez. Sin él, el script no crea la carpeta de las copias: sale con el código 3. En otro equipo la crea en `C:\shiro-backup` (se cambia con `-RemoteDir`), legible solo para tu usuario.
 - Por defecto copia la memoria de desarrollo (`packages/core-host/data/memory.db`). Con `-Installed` copia la de la app instalada. Con `-MemoryDb <ruta>`, la que le digas.
 - Para una copia completa, Letta tiene que estar en marcha (`docker compose up -d`). Si no lo está, o su volcado falla, la copia se hace igual y queda parcial. Con `-RequireLetta` eso es un error.
+- Los modelos de Ollama se anotan solo si Ollama está en marcha. La copia no lo arranca.
 - Conserva las 7 copias más nuevas (`-Keep`) y, además, la última completa. Solo retira carpetas con nombre de copia y con su manifiesto.
 - Al terminar anota la copia en `last-backup.json`, al lado de `memory.db`. El `core-host` lo lee: avisa al arrancar si no hay copia o si la última tiene 14 días o más.
 
