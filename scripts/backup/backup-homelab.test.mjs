@@ -114,6 +114,11 @@ writeFileSync(
 /** Un servidor local escuchando en un puerto libre, como haría Ollama. */
 async function listen() {
   const server = createServer();
+  // Quien se conecta solo quiere saber si hay alguien: se le cuelga sin más.
+  server.on('connection', (socket) => {
+    socket.on('error', () => undefined);
+    socket.destroy();
+  });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
   const address = server.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
@@ -121,8 +126,8 @@ async function listen() {
   return { port, close };
 }
 
-/** Ejecuta el script sin Letta, con el `ollama` de pega y Ollama «en» ese puerto. */
-function runWithOllama(/** @type {string[]} */ args, /** @type {number} */ port) {
+/** Ejecuta el script sin Letta, con el `ollama` de pega y ese `OLLAMA_HOST`. */
+function runWithOllama(/** @type {string[]} */ args, /** @type {string} */ host) {
   rmSync(ollamaCalled, { force: true });
   const base = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-SkipLetta'];
   const result = spawnSync('powershell', [...base, ...args], {
@@ -130,7 +135,7 @@ function runWithOllama(/** @type {string[]} */ args, /** @type {number} */ port)
     env: {
       ...process.env,
       PATH: `${ollamaDir};${process.env.PATH ?? ''}`,
-      OLLAMA_HOST: `127.0.0.1:${String(port)}`,
+      OLLAMA_HOST: host,
     },
   });
   return { code: result.status, output: `${result.stdout}${result.stderr}` };
@@ -147,7 +152,7 @@ test(
 
     const { code, output } = runWithOllama(
       ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
-      port,
+      `127.0.0.1:${String(port)}`,
     );
 
     assert.equal(code, 0, output);
@@ -164,7 +169,7 @@ test('con Ollama en marcha anota sus modelos en el manifiesto', { skip }, async 
 
     const { code, output } = runWithOllama(
       ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
-      port,
+      `127.0.0.1:${String(port)}`,
     );
 
     assert.equal(code, 0, output);
@@ -174,6 +179,52 @@ test('con Ollama en marcha anota sus modelos en el manifiesto', { skip }, async 
     await close();
   }
 });
+
+test(
+  'entiende OLLAMA_HOST como lo escribe la gente: con esquema, barra y espacios',
+  { skip },
+  async () => {
+    const { port, close } = await listen();
+    try {
+      for (const [folder, host] of [
+        ['ollama-url', `http://127.0.0.1:${String(port)}/`],
+        ['ollama-espacios', `  127.0.0.1:${String(port)}  `],
+      ]) {
+        const db = makeMemory(folder ?? '');
+        const destination = join(work, `${folder ?? ''}-destino`);
+        const { code, output } = runWithOllama(
+          ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
+          host ?? '',
+        );
+        assert.equal(code, 0, output);
+        assert.equal(existsSync(ollamaCalled), true, `se llamó a ollama con «${host ?? ''}»`);
+      }
+    } finally {
+      await close();
+    }
+  },
+);
+
+test(
+  'un OLLAMA_HOST sin sentido no tira la copia: se queda sin la lista de modelos',
+  { skip },
+  () => {
+    for (const [folder, host] of [
+      ['ollama-puerto-enorme', '127.0.0.1:99999999999'],
+      ['ollama-basura', '::::'],
+    ]) {
+      const db = makeMemory(folder ?? '');
+      const destination = join(work, `${folder ?? ''}-destino`);
+      const { code, output } = runWithOllama(
+        ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
+        host ?? '',
+      );
+      assert.equal(code, 0, output);
+      assert.equal(existsSync(ollamaCalled), false, `no se llamó a ollama con «${host ?? ''}»`);
+      assert.match(output, /Ollama no está en marcha/);
+    }
+  },
+);
 
 test('el script lleva la marca BOM: sin ella Windows PowerShell 5.1 estropea las tildes', () => {
   assert.deepEqual([...readFileSync(SCRIPT).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
