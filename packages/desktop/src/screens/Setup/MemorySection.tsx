@@ -30,6 +30,8 @@ const PROBLEM_TEXT: Record<MemoryClearProblem, string> = {
   'unknown-token': 'La confirmación ya no valía. No se ha borrado nada: pídelo otra vez.',
   failed: 'No se pudo borrar. Puede haberse borrado una parte: mira el registro del core-host.',
   'no-answer': 'El core-host no contestó. No se ha borrado nada.',
+  unconfirmed:
+    'El core-host no confirmó el borrado: no se sabe si llegó a hacerse. Pídelo otra vez: el recuento dirá lo que queda.',
   offline:
     'Sin conexión con el core-host: no se sabe si llegó a borrarse. Compruébalo al reconectar.',
 };
@@ -45,9 +47,11 @@ export interface MemorySectionProps {
 
 export function MemorySection({ bus, connected }: MemorySectionProps): JSX.Element {
   const { state, ask, confirm, dismiss } = useMemoryClear(bus, connected);
-  // Mientras se cuenta, se confirma o se borra, no se puede pedir otro.
-  const busy = state.step === 'counting' || state.step === 'confirm' || state.step === 'clearing';
   const empty = state.step === 'confirm' && state.count === 0;
+  // Mientras se cuenta, se confirma o se borra, no se puede pedir otro. Con un
+  // recuento vacío no hay nada que confirmar: se puede pedir otro alcance.
+  const busy =
+    state.step === 'counting' || (state.step === 'confirm' && !empty) || state.step === 'clearing';
 
   return (
     <div className={styles.section}>

@@ -172,9 +172,9 @@ describe('MemorySection', () => {
 
     expect(screen.getByRole('alert').textContent).toMatch(/no confirmó/);
     // No se sabe si se borró: se puede volver a pedir el recuento.
-    expect(
-      (screen.getByRole('button', { name: /Borrar todo/ }) as HTMLButtonElement).disabled,
-    ).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Borrar todo/ }).disabled).toBe(
+      false,
+    );
   });
 
   it('una confirmación que llega tarde se enseña igual', async () => {

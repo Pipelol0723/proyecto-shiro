@@ -24,10 +24,17 @@ const LOCAL_USER_ID = 'me';
 export const MEMORY_COUNT_TIMEOUT_MS = 5_000;
 
 /**
- * Por qué no salió: lo que dice el servidor, que no contestó al recuento
- * (`no-answer`) o que se cayó la conexión antes de confirmarse (`offline`).
+ * Cuánto se espera la confirmación del borrado. El servidor contesta en cuanto
+ * borra en local, sin esperar a Letta: si tarda más que esto, algo ha fallado.
  */
-export type MemoryClearProblem = MemoryClearRejection | 'no-answer' | 'offline';
+export const MEMORY_CLEAR_TIMEOUT_MS = 15_000;
+
+/**
+ * Por qué no salió: lo que dice el servidor, que no contestó al recuento
+ * (`no-answer`), que no confirmó el borrado (`unconfirmed`) o que se cayó la
+ * conexión antes de confirmarse (`offline`).
+ */
+export type MemoryClearProblem = MemoryClearRejection | 'no-answer' | 'unconfirmed' | 'offline';
 
 export type MemoryClearState =
   | { step: 'idle' }
@@ -64,8 +71,13 @@ export function useMemoryClear(bus: IEventBus<EventMap>, connected: boolean): Us
       setState({ step: 'confirm', scope: p.scope, count: p.count, token: p.token });
     });
     const offCleared = bus.on('memory:cleared', (p) => {
-      // Un borrado que pidió otro cliente no es de esta pantalla.
-      if (stateRef.current.step !== 'clearing') return;
+      // Un borrado que pidió otro cliente no es de esta pantalla. El que se
+      // dio por no confirmado sí: la confirmación llegó tarde.
+      const current = stateRef.current;
+      const waiting =
+        current.step === 'clearing' ||
+        (current.step === 'error' && current.problem === 'unconfirmed');
+      if (!waiting) return;
       setState({
         step: 'done',
         scope: p.scope,
@@ -84,14 +96,16 @@ export function useMemoryClear(bus: IEventBus<EventMap>, connected: boolean): Us
     };
   }, [bus]);
 
-  // El recuento es una consulta local: si no llega enseguida, no va a llegar.
+  // Las dos respuestas llegan enseguida: si no, no van a llegar. Sin el
+  // recuento no se ha borrado nada; sin la confirmación, no se sabe.
   useEffect(() => {
-    if (state.step !== 'counting') return undefined;
+    const waiting = state.step;
+    if (waiting !== 'counting' && waiting !== 'clearing') return undefined;
+    const problem = waiting === 'counting' ? 'no-answer' : 'unconfirmed';
+    const timeout = waiting === 'counting' ? MEMORY_COUNT_TIMEOUT_MS : MEMORY_CLEAR_TIMEOUT_MS;
     const timer = setTimeout(() => {
-      setState((current) =>
-        current.step === 'counting' ? { step: 'error', problem: 'no-answer' } : current,
-      );
-    }, MEMORY_COUNT_TIMEOUT_MS);
+      setState((current) => (current.step === waiting ? { step: 'error', problem } : current));
+    }, timeout);
     return () => {
       clearTimeout(timer);
     };
