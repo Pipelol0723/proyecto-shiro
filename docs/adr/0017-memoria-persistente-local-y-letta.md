@@ -376,7 +376,9 @@ Enmienda, implementada en el mismo PR. Cumple lo que dejó pendiente la nota del
 Enmienda, implementada en el mismo PR. Es la manera de pedir el borrado desde un cliente. Son dos pasos, para que un solo mensaje por el bus no pueda borrar nada.
 
 1. **`memory:clear-preview`** con un alcance: `today`, `week` o `all`. No borra. El servidor fija el periodo con su reloj («hoy» empieza a medianoche, hora local; «la semana» son los siete días anteriores), cuenta los turnos que entran y contesta **`memory:clear-previewed`** con el recuento y una ficha.
-2. **`memory:clear`** con esa ficha. El servidor borra el periodo que enseñó en el recuento, no el que tocaría al confirmar, y contesta **`memory:cleared`** con los turnos borrados, desde cuándo y si en Letta sigue pendiente.
+2. **`memory:clear`** con esa ficha. El servidor borra desde el instante que fijó en el recuento, no desde el que tocaría al confirmar, y contesta **`memory:cleared`** con los turnos borrados, desde cuándo y si en Letta sigue pendiente.
+
+El periodo tiene principio pero no final: lo que se diga entre el recuento y la confirmación también se borra, así que los turnos borrados pueden ser alguno más que los del recuento. `memory:cleared` lleva la cifra real.
 
 La ficha caduca a los dos minutos, vale una sola vez y deja de valer si se pide otro recuento. Sin una ficha válida el servidor contesta **`memory:clear-rejected`** con el motivo (`unknown-token`, `expired` o `failed`) y, salvo en `failed`, no ha tocado nada.
 
