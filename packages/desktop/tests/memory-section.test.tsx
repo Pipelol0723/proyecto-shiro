@@ -146,6 +146,59 @@ describe('MemorySection', () => {
     expect(screen.getByRole('status').textContent).toMatch(/No hay nada que borrar/);
   });
 
+  it('si no hay nada que borrar, se puede pedir otro alcance', async () => {
+    const { bus, previews } = setup();
+    click(/Borrar lo de hoy/);
+    await serverSays(bus, 'memory:clear-previewed', previewed({ count: 0 }));
+
+    click(/Borrar todo/);
+
+    expect(previews).toEqual([
+      { scope: 'today', userId: 'me' },
+      { scope: 'all', userId: 'me' },
+    ]);
+  });
+
+  it('si el servidor no confirma el borrado, lo dice en vez de quedarse borrando', async () => {
+    const { bus } = setup();
+    click(/Borrar todo/);
+    await serverSays(bus, 'memory:clear-previewed', previewed({ scope: 'all', count: 300 }));
+    vi.useFakeTimers();
+    click(/Borrar 300 turnos/);
+
+    act(() => {
+      vi.advanceTimersByTime(15_000);
+    });
+
+    expect(screen.getByRole('alert').textContent).toMatch(/no confirmó/);
+    // No se sabe si se borró: se puede volver a pedir el recuento.
+    expect(
+      (screen.getByRole('button', { name: /Borrar todo/ }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it('una confirmación que llega tarde se enseña igual', async () => {
+    const { bus } = setup();
+    click(/Borrar todo/);
+    await serverSays(bus, 'memory:clear-previewed', previewed({ scope: 'all', count: 300 }));
+    vi.useFakeTimers();
+    click(/Borrar 300 turnos/);
+    act(() => {
+      vi.advanceTimersByTime(15_000);
+    });
+    vi.useRealTimers();
+
+    await serverSays(bus, 'memory:cleared', {
+      scope: 'all',
+      deleted: 300,
+      lettaPending: false,
+      userId: 'default',
+    });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toMatch(/Borrados 300 turnos/);
+  });
+
   it('un solo turno se dice en singular', async () => {
     const { bus } = setup();
     click(/Borrar lo de hoy/);
