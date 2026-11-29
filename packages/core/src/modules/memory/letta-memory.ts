@@ -114,6 +114,13 @@ export class LettaMemoryError extends Error {
 
 // ─── Subconjunto del SDK que usamos ───────────────────────────────────
 
+/** Lo que se lee de los embeddings de un agente que ya existe. */
+export interface AgentEmbeddingConfig {
+  embedding_endpoint?: string | null;
+  embedding_model?: string | null;
+  embedding_dim?: number | null;
+}
+
 /**
  * Superficie mínima del SDK de Letta que consume `LettaMemory`. Tipar solo
  * lo que usamos permite inyectar un cliente falso en tests sin reconstruir
@@ -139,7 +146,11 @@ export interface LettaClientLike {
       },
       options?: { timeout?: number },
     ): Promise<{ id: string }>;
-    retrieve(agentId: string): Promise<{ id: string }>;
+    retrieve(agentId: string): Promise<{
+      id: string;
+      /** Con qué embeddings se creó el agente. Letta no deja cambiarlos después. */
+      embedding_config?: AgentEmbeddingConfig | null;
+    }>;
     passages: {
       create(
         agentId: string,
@@ -208,6 +219,8 @@ export class LettaMemory implements IMemoryModule {
   readonly id: string;
   private readonly config: LettaMemoryConfig;
   private readonly logger: Logger;
+  /** Ya se compararon los embeddings del agente con los de la configuración. */
+  private embeddingsChecked = false;
   private readonly client: LettaClientLike;
   /** Vacío hasta que se configure (override) o se auto-provisione. */
   private agentId: string;
@@ -296,13 +309,60 @@ export class LettaMemory implements IMemoryModule {
    * re-provisionar por un hiccup de red y acabar con agentes duplicados).
    */
   async agentExists(agentId: string): Promise<boolean> {
+    let agent: Awaited<ReturnType<LettaClientLike['agents']['retrieve']>>;
     try {
-      await this.client.agents.retrieve(agentId);
-      return true;
+      agent = await this.client.agents.retrieve(agentId);
     } catch (err) {
       if (statusOf(err) === 404) return false;
       throw new LettaMemoryError(`agentExists(${agentId}) falló`, statusOf(err), err);
     }
+    // El aviso es un extra: si no se puede comparar, el agente existe igual.
+    // Que falle aquí no es que Letta no conteste.
+    try {
+      this.warnIfEmbeddingsDiffer(agentId, agent.embedding_config);
+    } catch (err) {
+      this.logger.debug(`no se pudieron comparar los embeddings del agente: ${String(err)}`);
+    }
+    return true;
+  }
+
+  /**
+   * Avisa, una vez, si el agente se creó con otros embeddings que los de la
+   * configuración. Los del agente quedan fijados al crearlo: cambiar el YAML
+   * después no cambia nada, y la búsqueda semántica sigue con los antiguos sin
+   * decirlo. Solo compara lo que Letta devuelve; lo que falte no se mira.
+   *
+   * Con un `agent_id` fijo en la configuración no se llega aquí: ese camino no
+   * consulta el agente al arrancar (y `reindex-memory` tampoco crearía otro).
+   */
+  private warnIfEmbeddingsDiffer(
+    agentId: string,
+    actual: AgentEmbeddingConfig | null | undefined,
+  ): void {
+    if (this.embeddingsChecked || actual === null || actual === undefined) return;
+    this.embeddingsChecked = true;
+    const sameUrl = (a: string, b: string): boolean =>
+      a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+    const differences: string[] = [];
+    const { embedding_endpoint: endpoint, embedding_model: model, embedding_dim: dim } = actual;
+    if (typeof endpoint === 'string' && !sameUrl(endpoint, this.config.embedding_endpoint)) {
+      differences.push(`endpoint ${endpoint} (configurado: ${this.config.embedding_endpoint})`);
+    }
+    if (typeof model === 'string' && model !== this.config.embedding_model) {
+      differences.push(`modelo ${model} (configurado: ${this.config.embedding_model})`);
+    }
+    if (typeof dim === 'number' && dim !== this.config.embedding_dim) {
+      differences.push(
+        `dimensión ${String(dim)} (configurada: ${String(this.config.embedding_dim)})`,
+      );
+    }
+    if (differences.length === 0) return;
+    this.logger.warn(
+      `el agente Letta ${agentId} se creó con otros embeddings que los de la configuración: ` +
+        `${differences.join('; ')}. Se siguen usando los del agente. Para cambiarlos hace falta ` +
+        'un agente nuevo: con Shiro cerrado, `npm run reindex-memory` dice lo que haría y ' +
+        '`npm run reindex-memory -- --yes` lo hace (ver RESTORE.md).',
+    );
   }
 
   // ─── Healthcheck ────────────────────────────────────────────────────

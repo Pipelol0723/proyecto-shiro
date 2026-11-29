@@ -6,7 +6,7 @@
  * constructor; no tocamos red ni el SDK real.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LettaMemory,
   LettaMemoryConfigSchema,
@@ -168,6 +168,98 @@ describe('LettaMemory', () => {
       await expect(memory.agentExists(AGENT)).rejects.toMatchObject({
         name: 'LettaMemoryError',
         status: 500,
+      });
+    });
+
+    describe('embeddings del agente frente a los de la configuración', () => {
+      /** Los de la configuración por defecto. */
+      const SAME = {
+        embedding_endpoint: 'http://host.docker.internal:11434/v1',
+        embedding_model: 'mxbai-embed-large',
+        embedding_dim: 1024,
+      };
+      let warn: ReturnType<typeof vi.spyOn>;
+
+      beforeEach(() => {
+        warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      });
+
+      afterEach(() => {
+        warn.mockRestore();
+      });
+
+      it.each([
+        ['el endpoint', { embedding_endpoint: 'http://otro-equipo:11434/v1' }, 'otro-equipo'],
+        ['el modelo', { embedding_model: 'nomic-embed-text' }, 'nomic-embed-text'],
+        ['la dimensión', { embedding_dim: 768 }, '768'],
+      ])('avisa si %s del agente no coincide con la configuración', async (_name, over, shown) => {
+        mock.retrieve.mockResolvedValueOnce({ id: AGENT, embedding_config: { ...SAME, ...over } });
+
+        await expect(memory.agentExists(AGENT)).resolves.toBe(true);
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0]?.[0]);
+        // Dice lo que tiene el agente y cómo se cambia.
+        expect(message).toContain(shown);
+        // La orden entera: sin `--yes` solo dice lo que haría.
+        expect(message).toContain('npm run reindex-memory -- --yes');
+      });
+
+      it('no avisa si coinciden, tampoco por una barra final', async () => {
+        mock.retrieve.mockResolvedValueOnce({
+          id: AGENT,
+          embedding_config: { ...SAME, embedding_endpoint: `${SAME.embedding_endpoint}/` },
+        });
+
+        await memory.agentExists(AGENT);
+
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it.each([undefined, null, {}])(
+        'no avisa si Letta no dice con qué embeddings se creó (%j)',
+        async (embedding_config) => {
+          mock.retrieve.mockResolvedValueOnce({ id: AGENT, embedding_config });
+
+          await expect(memory.agentExists(AGENT)).resolves.toBe(true);
+
+          expect(warn).not.toHaveBeenCalled();
+        },
+      );
+
+      it('si hay varias diferencias, las dice todas en un solo aviso', async () => {
+        mock.retrieve.mockResolvedValueOnce({
+          id: AGENT,
+          embedding_config: { ...SAME, embedding_model: 'nomic-embed-text', embedding_dim: 768 },
+        });
+
+        await memory.agentExists(AGENT);
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0]?.[0]);
+        expect(message).toContain('nomic-embed-text');
+        expect(message).toContain('768');
+      });
+
+      it('si no se pueden comparar, el agente sigue contando como existente', async () => {
+        // El aviso es un extra: que falle no es que Letta no conteste.
+        mock.retrieve.mockResolvedValueOnce(undefined);
+
+        await expect(memory.agentExists(AGENT)).resolves.toBe(true);
+
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('avisa una sola vez, aunque se compruebe el agente más veces', async () => {
+        mock.retrieve.mockResolvedValue({
+          id: AGENT,
+          embedding_config: { ...SAME, embedding_dim: 768 },
+        });
+
+        await memory.agentExists(AGENT);
+        await memory.agentExists(AGENT);
+
+        expect(warn).toHaveBeenCalledTimes(1);
       });
     });
   });

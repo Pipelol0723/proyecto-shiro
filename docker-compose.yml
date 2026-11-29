@@ -34,6 +34,16 @@
 # deshace, la vuelta atrás es restaurar la copia. Súbela junto al SDK
 # `@letta-ai/letta-client`. Nunca `docker compose down -v`.
 
+# Los logs de cada contenedor rotan: como mucho 3 archivos de 10 MB. Sin esto
+# el driver `json-file` los deja crecer sin tope. Se aplica al recrear el
+# contenedor (`docker compose up -d <servicio>`); los datos están en los
+# volúmenes y no se tocan.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   letta:
     # Fijada por digest (2026-11-13): Letta 0.16.8, la versión probada con
@@ -41,6 +51,7 @@ services:
     # cambiaba la imagen en cada `pull` sin avisar.
     image: letta/letta@sha256:aa66c3eeee13d2dfc40c650d709b550237ee31bfc91942a52fa488a13fa8c102
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - '${LETTA_BIND:-127.0.0.1}:8283:8283'
     environment:
@@ -86,6 +97,7 @@ services:
       dockerfile: services/whisper/Dockerfile
     image: shiro-whisper:local
     restart: unless-stopped
+    logging: *default-logging
     ports:
       # Dentro del contenedor el servicio escucha en 0.0.0.0 (lo fija
       # `WHISPER_HOST` en el Dockerfile); lo que se acota es la publicación en
