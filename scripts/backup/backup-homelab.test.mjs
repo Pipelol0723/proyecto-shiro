@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -96,6 +97,82 @@ if (command === 'exec') {
 const withDocker = (/** @type {Record<string, string>} */ extra = {}) => ({
   PATH: `${stubDir};${process.env.PATH ?? ''}`,
   ...extra,
+});
+
+/**
+ * Un `ollama` de pega, delante en el PATH: deja una marca cuando lo llaman y
+ * lista un modelo, como `ollama list`.
+ */
+const ollamaDir = join(work, 'ollama-de-pega');
+const ollamaCalled = join(ollamaDir, 'llamado.txt');
+mkdirSync(ollamaDir);
+writeFileSync(
+  join(ollamaDir, 'ollama.cmd'),
+  '@echo llamado>"%~dp0llamado.txt"\r\n@echo NAME ID SIZE MODIFIED\r\n@echo qwen2.5:3b abc123 1.9 GB hoy\r\n',
+);
+
+/** Un servidor local escuchando en un puerto libre, como haría Ollama. */
+async function listen() {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  const close = () => new Promise((resolve) => server.close(() => resolve(undefined)));
+  return { port, close };
+}
+
+/** Ejecuta el script sin Letta, con el `ollama` de pega y Ollama «en» ese puerto. */
+function runWithOllama(/** @type {string[]} */ args, /** @type {number} */ port) {
+  rmSync(ollamaCalled, { force: true });
+  const base = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-SkipLetta'];
+  const result = spawnSync('powershell', [...base, ...args], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${ollamaDir};${process.env.PATH ?? ''}`,
+      OLLAMA_HOST: `127.0.0.1:${String(port)}`,
+    },
+  });
+  return { code: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+test(
+  'con Ollama parado no lo llama: «ollama list» lo arrancaría y la copia no acabaría nunca',
+  { skip },
+  async () => {
+    const { port, close } = await listen();
+    await close(); // en ese puerto ya no escucha nadie
+    const db = makeMemory('ollama-parado');
+    const destination = join(work, 'ollama-parado-destino');
+
+    const { code, output } = runWithOllama(
+      ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
+      port,
+    );
+
+    assert.equal(code, 0, output);
+    assert.equal(existsSync(ollamaCalled), false, 'no se llamó a ollama');
+    assert.equal(onlyCopy(destination).manifest.ollama, null);
+  },
+);
+
+test('con Ollama en marcha anota sus modelos en el manifiesto', { skip }, async () => {
+  const { port, close } = await listen();
+  try {
+    const db = makeMemory('ollama-en-marcha');
+    const destination = join(work, 'ollama-en-marcha-destino');
+
+    const { code, output } = runWithOllama(
+      ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
+      port,
+    );
+
+    assert.equal(code, 0, output);
+    assert.equal(existsSync(ollamaCalled), true, 'se llamó a ollama');
+    assert.deepEqual(onlyCopy(destination).manifest.ollama, [{ name: 'qwen2.5:3b', id: 'abc123' }]);
+  } finally {
+    await close();
+  }
 });
 
 test('el script lleva la marca BOM: sin ella Windows PowerShell 5.1 estropea las tildes', () => {
