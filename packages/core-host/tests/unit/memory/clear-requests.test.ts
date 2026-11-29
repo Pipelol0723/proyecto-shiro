@@ -12,12 +12,23 @@ const USER = 'default';
 const START = new Date(2026, 10, 28, 15, 30, 0);
 const MIDNIGHT = new Date(2026, 10, 28).toISOString();
 
-function setup(options: { count?: number; clear?: () => Promise<void> } = {}) {
+function setup(
+  options: {
+    count?: number;
+    clearLocal?: () => { deleted: number; applied: Promise<void> };
+  } = {},
+) {
   const logger = new Logger('error', { module: 'test' });
   const bus = new EventBus<EventMap>({ logger });
   const memory = {
     countSince: vi.fn((_since?: string) => options.count ?? 3),
-    clear: vi.fn(options.clear ?? (() => Promise.resolve())),
+    clearLocal: vi.fn(
+      options.clearLocal ??
+        ((_options?: { since?: string }) => ({
+          deleted: options.count ?? 3,
+          applied: Promise.resolve(),
+        })),
+    ),
     clearPending: vi.fn(() => false),
   };
   let now = START;
@@ -81,7 +92,7 @@ describe('wireMemoryClear', () => {
 
     await t.bus.emit('memory:clear-preview', { scope: 'today', userId: 'me' });
 
-    expect(t.memory.clear).not.toHaveBeenCalled();
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
     expect(t.memory.countSince).toHaveBeenCalledWith(MIDNIGHT);
     expect(t.previewed).toEqual([
       {
@@ -101,8 +112,8 @@ describe('wireMemoryClear', () => {
 
     await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
 
-    expect(t.memory.clear).toHaveBeenCalledTimes(1);
-    expect(t.memory.clear).toHaveBeenCalledWith(USER, { since: MIDNIGHT });
+    expect(t.memory.clearLocal).toHaveBeenCalledTimes(1);
+    expect(t.memory.clearLocal).toHaveBeenCalledWith({ since: MIDNIGHT });
     expect(t.cleared).toEqual([
       { scope: 'today', deleted: 24, since: MIDNIGHT, lettaPending: false, userId: USER },
     ]);
@@ -116,7 +127,7 @@ describe('wireMemoryClear', () => {
 
     await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
 
-    expect(t.memory.clear).toHaveBeenCalledWith(USER, {});
+    expect(t.memory.clearLocal).toHaveBeenCalledWith({});
     expect(t.cleared[0]).toEqual({ scope: 'all', deleted: 100, lettaPending: false, userId: USER });
   });
 
@@ -127,7 +138,7 @@ describe('wireMemoryClear', () => {
 
     await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
 
-    expect(t.memory.clear).toHaveBeenCalledWith(USER, { since: MIDNIGHT });
+    expect(t.memory.clearLocal).toHaveBeenCalledWith({ since: MIDNIGHT });
   });
 
   it('sin recuento previo no se borra nada', async () => {
@@ -135,7 +146,7 @@ describe('wireMemoryClear', () => {
 
     await t.bus.emit('memory:clear', { token: 'inventada', userId: 'me' });
 
-    expect(t.memory.clear).not.toHaveBeenCalled();
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
     expect(t.rejected).toEqual([{ reason: 'unknown-token', userId: USER }]);
   });
 
@@ -147,7 +158,7 @@ describe('wireMemoryClear', () => {
     // La del primer recuento ya no vale: se pidió otro, con otro alcance.
     await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
 
-    expect(t.memory.clear).not.toHaveBeenCalled();
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
     expect(t.rejected).toEqual([{ reason: 'unknown-token', userId: USER }]);
   });
 
@@ -158,7 +169,7 @@ describe('wireMemoryClear', () => {
 
     await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
 
-    expect(t.memory.clear).toHaveBeenCalledTimes(1);
+    expect(t.memory.clearLocal).toHaveBeenCalledTimes(1);
     expect(t.rejected).toEqual([{ reason: 'unknown-token', userId: USER }]);
   });
 
@@ -169,7 +180,7 @@ describe('wireMemoryClear', () => {
 
     await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
 
-    expect(t.memory.clear).not.toHaveBeenCalled();
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
     expect(t.rejected).toEqual([{ reason: 'expired', userId: USER }]);
   });
 
@@ -185,8 +196,39 @@ describe('wireMemoryClear', () => {
     expect(t.memory.countSince).not.toHaveBeenCalled();
   });
 
+  it('contesta en cuanto se borra en local, sin esperar a que Letta se ponga al día', async () => {
+    // Letta no termina nunca en este test.
+    const t = setup({
+      count: 24,
+      clearLocal: () => ({ deleted: 24, applied: new Promise<void>(() => undefined) }),
+    });
+    t.memory.clearPending.mockReturnValue(true);
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(t.cleared).toEqual([{ scope: 'all', deleted: 24, lettaPending: true, userId: USER }]);
+  });
+
+  it('dice los turnos que se borraron de verdad, no los del recuento', async () => {
+    // Entre el recuento y la confirmación se dijeron dos turnos más.
+    const t = setup({
+      count: 24,
+      clearLocal: () => ({ deleted: 26, applied: Promise.resolve() }),
+    });
+    await t.bus.emit('memory:clear-preview', { scope: 'today', userId: 'me' });
+
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(t.cleared[0]?.deleted).toBe(26);
+  });
+
   it('si el borrado falla, lo dice y no anuncia que se borró', async () => {
-    const t = setup({ clear: () => Promise.reject(new Error('disco lleno')) });
+    const t = setup({
+      clearLocal: () => {
+        throw new Error('disco lleno');
+      },
+    });
     await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
 
     await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });

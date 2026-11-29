@@ -10,6 +10,10 @@
  *    y contesta `memory:cleared`. Sin la ficha del último recuento, o con ella
  *    caducada o ya usada, contesta `memory:clear-rejected` y no toca nada.
  *
+ * Contesta en cuanto se ha borrado en local. Letta se pone al día por detrás
+ * (se vacía y se vuelve a llenar): puede tardar, y `memory:cleared` dice si
+ * sigue pendiente.
+ *
  * Solo hay una ficha viva: pedir otro recuento invalida la anterior. El bus
  * no distingue clientes (ADR 0027, sin token todavía), así que cualquiera que
  * esté conectado puede pedirlo: es la misma frontera que el resto del bus.
@@ -28,7 +32,8 @@ import {
 /** Lo que este módulo necesita de la memoria (lo cumple `MemoryManager`). */
 export interface ClearableMemory {
   countSince(since?: string): number;
-  clear(userId: string, options?: { since?: string }): Promise<void>;
+  /** Borra en local antes de volver; `applied` acaba cuando Letta está al día. */
+  clearLocal(options?: { since?: string }): { deleted: number; applied: Promise<void> };
   clearPending(): boolean;
 }
 
@@ -112,8 +117,10 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
     }
     const { scope, since } = request;
     try {
-      const deleted = memory.countSince(since);
-      await memory.clear(userId, since === undefined ? {} : { since });
+      // `applied` no rechaza: lo que falle en Letta queda anotado y lo
+      // reintenta el drainer.
+      const { deleted, applied } = memory.clearLocal(since === undefined ? {} : { since });
+      void applied;
       logger.info(
         `el dueño borró ${String(deleted)} turnos de la memoria (${since === undefined ? 'todo' : `desde ${since}`})`,
       );
