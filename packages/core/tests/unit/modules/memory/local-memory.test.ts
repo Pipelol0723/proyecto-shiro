@@ -16,13 +16,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LocalMemory,
   MAX_TOOL_OUTPUT_CHARS,
   SCHEMA_VERSION,
   normalizeNativeBinding,
 } from '../../../../src/modules/memory/local-memory.js';
+import { Logger } from '../../../../src/core/logger.js';
 import type { MemoryEntry } from '../../../../src/interfaces/IMemoryModule.js';
 
 const USER = 'pipe';
@@ -823,6 +824,34 @@ describe('LocalMemory — reiniciar el envío (P-11a)', () => {
 
     expect(memory.resetSync('letta_agent_id')).toEqual({ turns: 0, previous: undefined });
     memory.close();
+  });
+});
+
+describe('LocalMemory — vaciar el diario con otro lector (P-11b)', () => {
+  it('si otra conexión está leyendo y el diario no se puede vaciar, lo avisa y borra igual', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shiro-diario-'));
+    const dbPath = join(dir, 'memory.db');
+    const logger = new Logger('error', { module: 'test' });
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const memory = new LocalMemory({ dbPath, logger });
+    // Otro proceso con una lectura abierta, como la copia de seguridad.
+    const reader = new Database(dbPath, { readonly: true });
+    try {
+      memory.save(makeEntry({ id: 'x' }));
+      reader.exec('BEGIN');
+      reader.prepare('SELECT COUNT(*) FROM messages').get();
+      memory.save(makeEntry({ id: 'y' }));
+
+      expect(memory.clearAll()).toBe(2);
+
+      expect(memory.stats().turns).toBe(0);
+      expect(warn.mock.calls.map((call) => String(call[0])).join(' ')).toMatch(/diario/);
+    } finally {
+      reader.exec('ROLLBACK');
+      reader.close();
+      memory.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
