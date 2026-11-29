@@ -182,6 +182,70 @@ describe('companionReducer', () => {
       expect(result.speaking).toBe(true);
       expect(result.subtitle).toBe('sigo hablando');
     });
+
+    it('con un «since» que no es una fecha no quita nada', () => {
+      const result = companionReducer(
+        { ...baseState, history },
+        { type: 'MEMORY_CLEARED', since: 'ayer por la tarde' },
+      );
+      expect(result.history).toEqual(history);
+    });
+
+    it('un mensaje cuya fecha no se puede leer se queda: no se sabe si se borró', () => {
+      const odd = { role: 'user' as const, text: 'sin fecha', timestamp: 'no es una fecha' };
+      const result = companionReducer(
+        { ...baseState, history: [...history, odd] },
+        { type: 'MEMORY_CLEARED', since: '2026-11-28T05:00:00.000Z' },
+      );
+      expect(result.history.map((m) => m.text)).toEqual(['ayer', 'sin fecha']);
+    });
+  });
+
+  describe('un borrado pedido y sin confirmar', () => {
+    const history = [
+      { role: 'user' as const, text: 'ayer', timestamp: '2026-11-27T20:00:00.000Z' },
+      { role: 'user' as const, text: 'hoy', timestamp: '2026-11-28T18:00:00.000Z' },
+    ];
+    const snapshot = [
+      {
+        id: 'a',
+        role: 'user' as const,
+        text: 'ayer',
+        timestamp: '2026-11-27T20:00:00.000Z',
+        userId: 'me',
+      },
+    ];
+
+    it('si se pidió borrar y no llegó la respuesta, el chat se queda con lo que diga la memoria al reconectar', () => {
+      // Se cayó la conexión entre el borrado y su confirmación: el chat no
+      // sabe qué se borró. La instantánea de la reconexión sí.
+      const sent = companionReducer({ ...baseState, history }, { type: 'MEMORY_CLEAR_SENT' });
+
+      const result = companionReducer(sent, { type: 'HYDRATE_FROM_MEMORY', entries: snapshot });
+
+      expect(result.history.map((m) => m.text)).toEqual(['ayer']);
+    });
+
+    it('la instantánea solo sustituye al chat una vez', () => {
+      const sent = companionReducer({ ...baseState, history }, { type: 'MEMORY_CLEAR_SENT' });
+      const once = companionReducer(sent, { type: 'HYDRATE_FROM_MEMORY', entries: snapshot });
+
+      const twice = companionReducer(once, { type: 'HYDRATE_FROM_MEMORY', entries: [] });
+
+      expect(twice.history.map((m) => m.text)).toEqual(['ayer']);
+    });
+
+    it.each([
+      ['llegó la confirmación', { type: 'MEMORY_CLEARED', since: '2026-11-29T00:00:00.000Z' }],
+      ['el servidor lo rechazó sin borrar', { type: 'MEMORY_CLEAR_REJECTED' }],
+    ] as const)('si %s, una instantánea posterior no toca el chat', (_name, answer) => {
+      const sent = companionReducer({ ...baseState, history }, { type: 'MEMORY_CLEAR_SENT' });
+      const answered = companionReducer(sent, answer);
+
+      const result = companionReducer(answered, { type: 'HYDRATE_FROM_MEMORY', entries: snapshot });
+
+      expect(result.history.map((m) => m.text)).toEqual(['ayer', 'hoy']);
+    });
   });
 
   describe('HYDRATE_FROM_MEMORY', () => {

@@ -31,8 +31,11 @@ function setup(connected = true) {
   bus.on('memory:clear', (p) => {
     confirms.push(p);
   });
-  render(<MemorySection bus={bus} connected={connected} />);
-  return { bus, previews, confirms };
+  const view = render(<MemorySection bus={bus} connected={connected} />);
+  const disconnect = (): void => {
+    view.rerender(<MemorySection bus={bus} connected={false} />);
+  };
+  return { bus, previews, confirms, disconnect };
 }
 
 /** Lo que contestaría el servidor. */
@@ -98,6 +101,8 @@ describe('MemorySection', () => {
     // Lo que el dueño tiene que saber antes de confirmar.
     expect(dialog.textContent).toMatch(/no se puede deshacer/i);
     expect(dialog.textContent).toMatch(/copias de seguridad/);
+    // El recuento es de ahora: lo que se diga hasta confirmar también cae.
+    expect(dialog.textContent).toMatch(/antes de confirmar/);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /Cancelar/ }));
     expect(confirms).toEqual([]);
   });
@@ -267,6 +272,83 @@ describe('MemorySection', () => {
     });
 
     expect(screen.getByRole('alert').textContent).toMatch(/no contestó/);
+  });
+
+  it('si la conexión se cae mientras se cuenta, dice que no se ha borrado nada', () => {
+    const { disconnect } = setup();
+    click(/Borrar lo de hoy/);
+
+    disconnect();
+
+    expect(screen.getByRole('alert').textContent).toMatch(/No se ha borrado nada/);
+  });
+
+  it('si la conexión se cae después de confirmar, dice que no se sabe si se borró', async () => {
+    const { bus, disconnect } = setup();
+    click(/Borrar todo/);
+    await serverSays(bus, 'memory:clear-previewed', previewed({ scope: 'all', count: 300 }));
+    click(/Borrar 300 turnos/);
+
+    disconnect();
+
+    expect(screen.getByRole('alert').textContent).toMatch(/no se sabe/);
+  });
+
+  it('si la conexión se cae con la confirmación abierta, confirmar no manda nada y lo dice', async () => {
+    const { bus, confirms, disconnect } = setup();
+    click(/Borrar todo/);
+    await serverSays(bus, 'memory:clear-previewed', previewed({ scope: 'all', count: 300 }));
+    disconnect();
+
+    click(/Borrar 300 turnos/);
+
+    expect(confirms).toEqual([]);
+    expect(screen.getByRole('alert').textContent).toMatch(/No se ha borrado nada/);
+  });
+
+  it('la confirmación de un borrado de otro alcance no es la de esta pantalla', async () => {
+    const { bus } = setup();
+    click(/Borrar lo de hoy/);
+    await serverSays(bus, 'memory:clear-previewed', previewed());
+    click(/Borrar 24 turnos/);
+
+    await serverSays(bus, 'memory:cleared', {
+      scope: 'all',
+      deleted: 300,
+      lettaPending: false,
+      userId: 'default',
+    });
+
+    expect(screen.getByRole('status').textContent).toMatch(/Borrando/);
+  });
+
+  it('un rechazo que no es de esta pantalla no enseña ningún error', async () => {
+    const { bus } = setup();
+
+    await serverSays(bus, 'memory:clear-rejected', { reason: 'expired', userId: 'default' });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('Escape cancela la confirmación', async () => {
+    const { bus, confirms } = setup();
+    click(/Borrar todo/);
+    await serverSays(bus, 'memory:clear-previewed', previewed({ scope: 'all', count: 300 }));
+
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(confirms).toEqual([]);
+  });
+
+  it('al cerrar la confirmación el foco vuelve al botón que la abrió', async () => {
+    const { bus } = setup();
+    click(/Borrar todo/);
+    await serverSays(bus, 'memory:clear-previewed', previewed({ scope: 'all', count: 300 }));
+
+    click(/Cancelar/);
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Borrar todo/ }));
   });
 
   it('un borrado que pidió otro cliente no cambia nada aquí', async () => {
