@@ -61,12 +61,30 @@ const META_PENDING_CLEAR = 'pending_clear';
  * en UTC, y una hora sin zona depende de dónde se lea: se borraría de más o de
  * menos.
  */
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+const INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
-/** La misma fecha en el formato en que se guardan los turnos (ISO, UTC). */
+/**
+ * La misma fecha en el formato en que se guardan los turnos (ISO, UTC). Lanza
+ * si no es un instante completo o si la fecha no existe: `Date` correría un
+ * 30 de febrero al 2 de marzo en vez de rechazarlo.
+ */
 function normalizeInstant(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
-  const time = INSTANT.test(value) ? Date.parse(value) : Number.NaN;
+  const match = INSTANT.exec(value);
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = (match ?? [])
+    .slice(1)
+    .map((part) => (part === undefined ? 0 : Number(part)));
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  const exists =
+    match !== null &&
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month - 1 &&
+    calendar.getUTCDate() === day &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59;
+  const time = exists ? Date.parse(value) : Number.NaN;
   if (Number.isNaN(time)) {
     throw new MemoryManagerError(
       `«${value}» no es un instante con fecha, hora y zona: no se borra nada`,
@@ -108,6 +126,14 @@ export function reindexFromLocal(local: LocalMemory): {
   resent: number;
   agentId: string | undefined;
 } {
+  // Con un borrado sin aplicar, el agente que se olvidaría conserva lo que
+  // el dueño borró, y ya nadie lo vaciaría.
+  const pendingClear = local.getMeta(META_PENDING_CLEAR);
+  if (pendingClear !== undefined && pendingClear !== '') {
+    throw new MemoryManagerError(
+      'hay un borrado sin aplicar en Letta: arranca Shiro con Letta en marcha para que se aplique y reindexa después',
+    );
+  }
   const { turns, previous } = local.resetSync(META_AGENT_ID);
   return {
     total: local.stats().turns,
@@ -209,6 +235,12 @@ export class MemoryManager implements IMemoryModule {
   private starting = false;
   /** Envíos a Letta en curso: un turno suelto o un ciclo entero del drainer. */
   private readonly inFlight = new Set<Promise<void>>();
+  /**
+   * Solo los turnos sueltos que `save` está enviando. Quien vacía Letta
+   * espera a estos y no a `inFlight`, que incluye el ciclo del drainer: si
+   * es el drainer quien vacía, se esperaría a sí mismo.
+   */
+  private readonly pushes = new Set<Promise<void>>();
   /** Sube con cada borrado: un drenado en curso sabe así que lo que leyó ya no vale. */
   private clearGeneration = 0;
   /** La aplicación en curso de un borrado en Letta, si hay una: nunca dos a la vez. */
@@ -312,6 +344,7 @@ export class MemoryManager implements IMemoryModule {
     if (!this.lettaUp || this.clearPending()) return;
     const push = this.letta.save(entry);
     this.inFlight.add(push);
+    this.pushes.add(push);
     try {
       await push;
       this.local.markSynced(entry.id);
@@ -322,6 +355,7 @@ export class MemoryManager implements IMemoryModule {
       this.logger.warn(`push inmediato a Letta falló (entry ${entry.id}): ${String(err)}`);
     } finally {
       this.inFlight.delete(push);
+      this.pushes.delete(push);
     }
   }
 
@@ -371,6 +405,16 @@ export class MemoryManager implements IMemoryModule {
    * drainer cuando vuelva. Mientras está anotado no se envía nada a Letta.
    */
   async clear(_userId: string, options: ClearOptions = {}): Promise<void> {
+    await this.clearLocal(options).applied;
+  }
+
+  /**
+   * Lo mismo que `clear`, sin esperar a Letta. Borra en local antes de
+   * volver y dice cuántos turnos fueron; `applied` acaba cuando Letta está
+   * al día, o cuando se ve que no se puede ahora y queda para el drainer.
+   * `applied` no rechaza. Lanza al momento si `since` no vale, sin borrar.
+   */
+  clearLocal(options: ClearOptions = {}): { deleted: number; applied: Promise<void> } {
     const since = normalizeInstant(options.since);
 
     const deleted = since === undefined ? this.local.clearAll() : this.local.clearSince(since);
@@ -386,8 +430,13 @@ export class MemoryManager implements IMemoryModule {
       `${new Date().toISOString()}#${String(this.clearGeneration)}`,
     );
 
-    // Lo que ya iba camino de Letta tiene que llegar antes de vaciarla: si
-    // llegara después, se quedaría allí.
+    return { deleted, applied: this.settleClear() };
+  }
+
+  /** Espera a lo que iba de camino y aplica el borrado en Letta, si responde. */
+  private async settleClear(): Promise<void> {
+    // Un drenado en curso se corta solo (`clearGeneration`); se espera a que
+    // acabe para no vaciar Letta con un envío suyo a medias.
     await Promise.allSettled([...this.inFlight]);
     if (this.stopped) return;
     if (this.lettaUp) await this.applyPendingClear();
@@ -426,6 +475,12 @@ export class MemoryManager implements IMemoryModule {
       while (!this.stopped) {
         const mark = this.local.getMeta(META_PENDING_CLEAR);
         if (mark === undefined || mark === '') return true;
+
+        // Lo que ya iba camino de Letta tiene que llegar antes de vaciarla:
+        // si llegara después, se quedaría allí. Vale también cuando quien
+        // aplica es el drainer, que no pasa por `clearLocal`.
+        await Promise.allSettled([...this.pushes]);
+        if (this.stopped) return false;
 
         await this.letta.clear(this.config.user_id);
         if (this.stopped) return false;

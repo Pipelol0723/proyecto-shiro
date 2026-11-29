@@ -4,7 +4,15 @@
  * Cada test crea su propia DB `:memory:` para aislamiento total.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -816,4 +824,38 @@ describe('LocalMemory — reiniciar el envío (P-11a)', () => {
     expect(memory.resetSync('letta_agent_id')).toEqual({ turns: 0, previous: undefined });
     memory.close();
   });
+});
+
+describe('LocalMemory — lo borrado no se queda en el archivo (P-11b)', () => {
+  const SECRET = 'ZZ-TEXTO-QUE-EL-DUENO-BORRA-ZZ';
+
+  function bytesOnDisk(dbPath: string): string {
+    return [dbPath, dbPath + '-wal']
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path).toString('latin1'))
+      .join('');
+  }
+
+  it.each(['clearAll', 'clearSince'] as const)(
+    'tras %s, el texto ya no está en memory.db ni en su -wal',
+    (how) => {
+      const dir = mkdtempSync(join(tmpdir(), 'shiro-borrado-'));
+      const dbPath = join(dir, 'memory.db');
+      const memory = new LocalMemory({ dbPath });
+      try {
+        memory.save(makeEntry({ id: 'x', text: SECRET, timestamp: '2026-11-28T10:00:00.000Z' }));
+        memory.save(makeEntry({ id: 'queda', timestamp: '2026-11-27T10:00:00.000Z' }));
+        // Antes de borrar sí está: si no, el test no probaría nada.
+        expect(bytesOnDisk(dbPath)).toContain(SECRET);
+
+        if (how === 'clearAll') memory.clearAll();
+        else memory.clearSince('2026-11-28T00:00:00.000Z');
+
+        expect(bytesOnDisk(dbPath)).not.toContain(SECRET);
+      } finally {
+        memory.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
