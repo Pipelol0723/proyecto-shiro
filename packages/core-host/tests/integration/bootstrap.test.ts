@@ -566,3 +566,91 @@ describe('core-host bootstrap — arranque ordenado (P-13)', () => {
     expect(startMemory).not.toHaveBeenCalled();
   });
 });
+
+describe('core-host bootstrap — modelo local caliente', () => {
+  let result: BootstrapResult | null = null;
+
+  afterEach(async () => {
+    if (result) {
+      await result.shutdown();
+      result = null;
+    }
+  });
+
+  function localWithWarmUp(): { local: ILLMModule; warmUp: ReturnType<typeof vi.fn> } {
+    const warmUp = vi.fn(() => Promise.resolve());
+    return { local: Object.assign(makeFakeLLM('llm:local-fake'), { warmUp }), warmUp };
+  }
+
+  it('si se pide, deja cargando el modelo local al arrancar, sin esperarlo', async () => {
+    const { local } = localWithWarmUp();
+    let loaded: () => void = () => undefined;
+    const warmUp = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          loaded = resolve;
+        }),
+    );
+    Object.assign(local, { warmUp });
+
+    // El arranque termina aunque la carga siga en curso.
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      registerModules: withFakes({ local }),
+      warmUpLocalModel: true,
+    });
+
+    expect(warmUp).toHaveBeenCalledTimes(1);
+    loaded();
+  });
+
+  it.each([
+    [
+      'lanza',
+      (): Promise<void> => {
+        throw new Error('boom');
+      },
+    ],
+    ['rechaza', (): Promise<void> => Promise.reject(new Error('boom'))],
+  ])('un warmUp que %s no tumba el arranque', async (_how, warmUp) => {
+    const local = Object.assign(makeFakeLLM('llm:local-fake'), { warmUp });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      result = await bootstrap({
+        port: 0,
+        config: loadFixtureConfig(),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes({ local }),
+        warmUpLocalModel: true,
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('sin pedirlo, el arranque no toca el modelo local', async () => {
+    const { local, warmUp } = localWithWarmUp();
+
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      registerModules: withFakes({ local }),
+    });
+
+    expect(warmUp).not.toHaveBeenCalled();
+  });
+});

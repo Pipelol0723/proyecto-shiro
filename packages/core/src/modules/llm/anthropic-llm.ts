@@ -85,6 +85,8 @@ export class AnthropicLLMError extends Error {
  * `status` de la causa.
  */
 function sdkFailureReason(err: unknown): TurnFailureReason | undefined {
+  // El tiempo límite es una subclase del fallo de conexión: va antes.
+  if (err instanceof Anthropic.APIConnectionTimeoutError) return 'timeout';
   if (err instanceof Anthropic.APIConnectionError) return 'unavailable';
   if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) {
     return 'quota';

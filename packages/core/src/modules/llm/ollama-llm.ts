@@ -50,6 +50,13 @@ export const OllamaLLMConfigSchema = z.object({
   /** Timeout de la request en ms. Default 60s (modelos chicos responden <10s). */
   timeoutMs: z.number().int().positive().default(60_000),
   /**
+   * Cuánto espera `warmUp` a que Ollama cargue el modelo, en ms. Mucho más
+   * que un turno: en un equipo justo de memoria, cargar tarda minutos. No
+   * puede pasar de 5 minutos: es lo que espera `fetch` a que llegue una
+   * respuesta, y Ollama no contesta hasta que acaba de cargar.
+   */
+  warmUpTimeoutMs: z.number().int().positive().max(300_000).default(300_000),
+  /**
    * Cuánto mantiene Ollama el modelo cargado tras la llamada: una duración
    * (`30m`, `1h`) o un número de segundos (`-1`: no descargarlo nunca).
    */
@@ -118,6 +125,8 @@ export class OllamaLLM implements ILLMModule {
   readonly id: string;
   private readonly config: OllamaLLMConfig;
   private readonly logger: Logger;
+  /** La carga en curso, si hay una: dos `warmUp` a la vez comparten petición. */
+  private warming: Promise<void> | undefined;
 
   constructor(rawConfig: unknown, deps: ModuleDeps) {
     const misnamed = misnamedOllamaOption(rawConfig, 'camel');
@@ -175,6 +184,16 @@ export class OllamaLLM implements ILLMModule {
         signal: controller.signal,
       });
     } catch (err) {
+      // Solo el temporizador de arriba corta esta petición.
+      if (controller.signal.aborted) {
+        // Cortarla cancela la carga del modelo en Ollama. Se vuelve a pedir,
+        // ya sin prisa, para que el siguiente turno lo encuentre listo.
+        void this.warmUp();
+        throw new OllamaLLMError(
+          `OllamaLLM: sin respuesta de ${url} en ${String(this.config.timeoutMs)} ms (puede estar cargando el modelo)`,
+          err,
+        );
+      }
       throw new OllamaLLMError(`OllamaLLM: fallo al llamar a ${url}`, err);
     } finally {
       clearTimeout(timeout);
@@ -216,6 +235,57 @@ export class OllamaLLM implements ILLMModule {
       emotion,
       tokensUsed: parsed.data.eval_count,
     };
+  }
+
+  /**
+   * Pide a Ollama que cargue el modelo, sin generar nada, con el mismo
+   * `keep_alive` y el mismo contexto que un turno (con otros, lo recargaría).
+   * Así el primer mensaje no paga la carga, que en un equipo justo de memoria
+   * tarda más de lo que espera un turno.
+   *
+   * No lanza. Si ya hay una carga en curso, espera a esa.
+   */
+  warmUp(): Promise<void> {
+    this.warming ??= this.loadModel().finally(() => {
+      this.warming = undefined;
+    });
+    return this.warming;
+  }
+
+  private async loadModel(): Promise<void> {
+    const { model } = this.config;
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+    }, this.config.warmUpTimeoutMs);
+    try {
+      // Un chat sin mensajes: Ollama carga el modelo y contesta al terminar.
+      const response = await fetch(`${this.config.host}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [],
+          stream: false,
+          keep_alive: this.config.keepAlive,
+          options: { num_ctx: this.config.numCtx },
+        }),
+        signal: controller.signal,
+      });
+      await response.text().catch(() => '');
+      if (response.ok) {
+        this.logger.info(`modelo ${model} cargado en ${String(Date.now() - startedAt)} ms`);
+      } else {
+        this.logger.warn(
+          `no se pudo cargar el modelo ${model}: Ollama contestó ${String(response.status)}`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(`no se pudo cargar el modelo ${model}`, { err });
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   /**

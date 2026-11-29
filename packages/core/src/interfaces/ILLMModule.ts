@@ -111,4 +111,12 @@ export interface ILLMModule {
    * caller usará `generate` con la respuesta completa.
    */
   generateStream?(request: LLMRequest): AsyncIterable<string>;
+
+  /**
+   * Deja el modelo listo para responder, sin generar nada. Opcional: lo
+   * implementan los módulos que pagan un arranque en frío, como un modelo
+   * local que hay que cargar en memoria. No lanza: si falla, lo dirá el
+   * primer turno.
+   */
+  warmUp?(): Promise<void>;
 }

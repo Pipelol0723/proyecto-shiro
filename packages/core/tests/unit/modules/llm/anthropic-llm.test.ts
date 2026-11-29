@@ -129,8 +129,8 @@ describe('AnthropicLLM', () => {
       return classifyTurnFailure(err);
     }
 
-    it('un tiempo límite del SDK es «unavailable»', async () => {
-      expect(await reasonOf(new Anthropic.APIConnectionTimeoutError())).toBe('unavailable');
+    it('un tiempo límite del SDK es «timeout»', async () => {
+      expect(await reasonOf(new Anthropic.APIConnectionTimeoutError())).toBe('timeout');
     });
 
     it('un fallo de conexión del SDK es «unavailable»', async () => {
@@ -157,14 +157,14 @@ describe('AnthropicLLM', () => {
       expect(await reasonOf(apiError(status, 'detalle'))).toBe(reason);
     });
 
-    it('en el loop de herramientas, el tiempo límite también es «unavailable»', async () => {
+    it('en el loop de herramientas, el tiempo límite también es «timeout»', async () => {
       mockCreate.mockRejectedValue(new Anthropic.APIConnectionTimeoutError());
       const llm = new AnthropicLLM({}, makeDeps(), { client: mockClient });
       const options = { tools: [], executeTool: () => Promise.resolve({ ok: true, output: '' }) };
       const err: unknown = await llm
         .generateWithTools({ text: 'hola' }, options)
         .catch((e: unknown) => e);
-      expect(classifyTurnFailure(err)).toBe('unavailable');
+      expect(classifyTurnFailure(err)).toBe('timeout');
     });
   });
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../../../../src/core/event-bus.js';
 import { Logger } from '../../../../src/core/logger.js';
 import {
+  CLASSIFIER_ABANDON_MS,
   HybridRouter,
   HybridRouterConfigSchema,
   HybridRouterError,
@@ -329,5 +330,119 @@ describe('HybridRouter — opciones de Ollama (revisión de P-16)', () => {
 
   it('una opción escrita como en el LLM se rechaza diciendo cómo va aquí', () => {
     expect(() => new HybridRouter({ numCtx: 8192 }, makeDeps())).toThrow(/num_ctx/);
+  });
+});
+
+describe('HybridRouter — clasificador lento', () => {
+  let fetchSpy: ReturnType<typeof vi.fn<typeof fetch>>;
+  let signal: AbortSignal | undefined;
+  let answer: (response: Response) => void;
+  let fail: (reason: unknown) => void;
+
+  /** Un fetch que contesta cuando el test quiere y falla si le cortan, como el de verdad. */
+  const controlledFetch: typeof fetch = (_input, init) =>
+    new Promise<Response>((resolve, reject) => {
+      signal = init?.signal ?? undefined;
+      answer = resolve;
+      fail = reject;
+      signal?.addEventListener('abort', () => {
+        reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
+      });
+    });
+
+  beforeEach(() => {
+    signal = undefined;
+    answer = () => undefined;
+    fail = () => undefined;
+    fetchSpy = vi.fn<typeof fetch>(controlledFetch);
+    vi.stubGlobal('fetch', fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('si tarda, decide la heurística sin cortar la petición', async () => {
+    const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());
+
+    expect(await router.route({ text: 'x'.repeat(250) })).toBe('cloud');
+
+    // Cortarla cancelaría la carga del modelo en Ollama, y la respuesta del
+    // turno la empezaría de cero.
+    expect(signal?.aborted).toBe(false);
+
+    // La respuesta que llega tarde se descarta sin más.
+    answer(classifierResponse('local'));
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+
+  it('una petición abandonada que acaba fallando no deja un rechazo sin atender', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());
+      expect(await router.route({ text: 'hola' })).toBe('local');
+      expect(signal?.aborted).toBe(false);
+
+      fail(new Error('Ollama se cayó después'));
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('mientras la petición abandonada no acaba, no lanza otra: decide la heurística', async () => {
+    const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());
+    expect(await router.route({ text: 'hola' })).toBe('local');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Otro mensaje con la primera petición aún viva: haría cola detrás de
+    // ella en Ollama. No se lanza.
+    expect(await router.route({ text: 'x'.repeat(250) })).toBe('cloud');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Cuando la primera acaba, el clasificador vuelve a usarse.
+    answer(classifierResponse('local'));
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchSpy.mockResolvedValueOnce(classifierResponse('cloud'));
+    expect(await router.route({ text: 'hola' })).toBe('cloud');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('una petición abandonada que falla también deja el paso libre', async () => {
+    const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());
+    expect(await router.route({ text: 'hola' })).toBe('local');
+
+    fail(new Error('Ollama se cayó después'));
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchSpy.mockResolvedValueOnce(classifierResponse('cloud'));
+    expect(await router.route({ text: 'hola' })).toBe('cloud');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('una petición que no acaba nunca se corta al cabo de un rato', async () => {
+    vi.useFakeTimers();
+    const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());
+
+    const routed = router.route({ text: 'hola' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await routed).toBe('local');
+    expect(signal?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(CLASSIFIER_ABANDON_MS);
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('si contesta a tiempo, no queda ningún temporizador pendiente', async () => {
+    vi.useFakeTimers();
+    fetchSpy.mockResolvedValueOnce(classifierResponse('cloud'));
+    const router = new HybridRouter({}, makeDeps());
+
+    expect(await router.route({ text: 'hola' })).toBe('cloud');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

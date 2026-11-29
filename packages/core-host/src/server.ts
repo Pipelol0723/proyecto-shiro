@@ -67,7 +67,14 @@ async function main(): Promise<void> {
       `SHIRO_BIND_HOST=${bind.host} no es loopback: el bus queda sin auth en la red hasta P-40 (ADR 0027 2b)`,
     );
   }
-  const result = await bootstrap({ port, host: bind.host, config, character, logger });
+  const result = await bootstrap({
+    port,
+    host: bind.host,
+    config,
+    character,
+    logger,
+    warmUpLocalModel: true,
+  });
   ready = true;
 
   const shutdown = (signal: string): void => {
