@@ -93,6 +93,12 @@ function normalizeInstant(value: string | undefined): string | undefined {
   return new Date(time).toISOString();
 }
 
+/** `true` si en esa memoria hay un borrado del dueño sin aplicar en Letta. */
+export function hasPendingClear(local: LocalMemory): boolean {
+  const mark = local.getMeta(META_PENDING_CLEAR);
+  return mark !== undefined && mark !== '';
+}
+
 /**
  * Cómo está el envío a Letta: cuántos turnos hay, cuántos faltan por enviar y
  * qué agente está anotado. No cambia nada.
@@ -128,8 +134,7 @@ export function reindexFromLocal(local: LocalMemory): {
 } {
   // Con un borrado sin aplicar, el agente que se olvidaría conserva lo que
   // el dueño borró, y ya nadie lo vaciaría.
-  const pendingClear = local.getMeta(META_PENDING_CLEAR);
-  if (pendingClear !== undefined && pendingClear !== '') {
+  if (hasPendingClear(local)) {
     throw new MemoryManagerError(
       'hay un borrado sin aplicar en Letta: arranca Shiro con Letta en marcha para que se aplique y reindexa después',
     );
@@ -453,8 +458,7 @@ export class MemoryManager implements IMemoryModule {
    * vaciar Letta y reenviar lo que hay en local, que no pierde nada.
    */
   clearPending(): boolean {
-    const mark = this.local.getMeta(META_PENDING_CLEAR);
-    return mark !== undefined && mark !== '';
+    return hasPendingClear(this.local);
   }
 
   /**

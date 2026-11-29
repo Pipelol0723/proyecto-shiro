@@ -32,6 +32,7 @@ export {
   MemoryManager,
   MemoryManagerConfigSchema,
   MemoryManagerError,
+  hasPendingClear,
   inspectLettaSync,
   reindexFromLocal,
 } from './modules/memory/memory-manager.js';

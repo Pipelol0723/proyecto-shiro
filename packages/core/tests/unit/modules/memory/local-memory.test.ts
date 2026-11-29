@@ -831,9 +831,9 @@ describe('LocalMemory — vaciar el diario con otro lector (P-11b)', () => {
   it('si otra conexión está leyendo y el diario no se puede vaciar, lo avisa y borra igual', () => {
     const dir = mkdtempSync(join(tmpdir(), 'shiro-diario-'));
     const dbPath = join(dir, 'memory.db');
-    const logger = new Logger('error', { module: 'test' });
-    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    const memory = new LocalMemory({ dbPath, logger });
+    // En el prototipo: la memoria usa un logger hijo del que se le pasa.
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const memory = new LocalMemory({ dbPath, logger: new Logger('error', { module: 'test' }) });
     // Otro proceso con una lectura abierta, como la copia de seguridad.
     const reader = new Database(dbPath, { readonly: true });
     try {
@@ -847,6 +847,7 @@ describe('LocalMemory — vaciar el diario con otro lector (P-11b)', () => {
       expect(memory.stats().turns).toBe(0);
       expect(warn.mock.calls.map((call) => String(call[0])).join(' ')).toMatch(/diario/);
     } finally {
+      warn.mockRestore();
       reader.exec('ROLLBACK');
       reader.close();
       memory.close();
