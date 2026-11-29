@@ -1,0 +1,137 @@
+/**
+ * clear-requests — atiende la petición del dueño de borrar memoria (P-11b).
+ *
+ * Son dos pasos, para que un solo mensaje por el bus no pueda borrar nada:
+ *
+ * 1. `memory:clear-preview` — no borra. El servidor fija el periodo con su
+ *    reloj, cuenta los turnos que entran y contesta `memory:clear-previewed`
+ *    con el recuento y una ficha que caduca.
+ * 2. `memory:clear` con esa ficha — borra exactamente el periodo del recuento
+ *    y contesta `memory:cleared`. Sin la ficha del último recuento, o con ella
+ *    caducada o ya usada, contesta `memory:clear-rejected` y no toca nada.
+ *
+ * Solo hay una ficha viva: pedir otro recuento invalida la anterior. El bus
+ * no distingue clientes (ADR 0027, sin token todavía), así que cualquiera que
+ * esté conectado puede pedirlo: es la misma frontera que el resto del bus.
+ * Ver la nota 2026-11-28 del ADR 0017.
+ */
+
+import { randomUUID } from 'node:crypto';
+import {
+  isMemoryClearScope,
+  type EventMap,
+  type IEventBus,
+  type Logger,
+  type MemoryClearScope,
+} from '@proyecto-shiro/core';
+
+/** Lo que este módulo necesita de la memoria (lo cumple `MemoryManager`). */
+export interface ClearableMemory {
+  countSince(since?: string): number;
+  clear(userId: string, options?: { since?: string }): Promise<void>;
+  clearPending(): boolean;
+}
+
+export interface MemoryClearOptions {
+  bus: IEventBus<EventMap>;
+  memory: ClearableMemory;
+  logger: Logger;
+  /** Usuario con el que el servidor firma sus eventos de memoria. */
+  userId: string;
+  /** Reloj. Solo se cambia en tests. */
+  now?: () => Date;
+  /** Generador de fichas. Solo se cambia en tests. */
+  newToken?: () => string;
+  /** Cuánto vale una ficha, en ms. */
+  ttlMs?: number;
+}
+
+/** Lo que tarda en caducar una ficha: tiempo de sobra para leer el aviso y confirmar. */
+export const MEMORY_CLEAR_TOKEN_TTL_MS = 2 * 60 * 1000;
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Desde qué instante borra cada alcance, como fecha ISO; `undefined` es todo.
+ * «Hoy» empieza a medianoche en la hora local de `now`.
+ */
+export function memoryClearSince(scope: MemoryClearScope, now: Date): string | undefined {
+  if (scope === 'all') return undefined;
+  if (scope === 'week') return new Date(now.getTime() - WEEK_MS).toISOString();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+}
+
+interface PendingRequest {
+  token: string;
+  scope: MemoryClearScope;
+  since: string | undefined;
+  expiresAt: number;
+}
+
+/** Engancha los dos pasos al bus. Devuelve cómo soltarlos. */
+export function wireMemoryClear(options: MemoryClearOptions): () => void {
+  const { bus, memory, logger, userId } = options;
+  const now = options.now ?? ((): Date => new Date());
+  const newToken = options.newToken ?? randomUUID;
+  const ttlMs = options.ttlMs ?? MEMORY_CLEAR_TOKEN_TTL_MS;
+
+  let pending: PendingRequest | undefined;
+
+  const offPreview = bus.on('memory:clear-preview', async (p) => {
+    // Llega de fuera: el tipo no garantiza nada.
+    const scope: unknown = p.scope;
+    if (!isMemoryClearScope(scope)) {
+      logger.warn(`memory:clear-preview con un alcance que no existe: ${String(scope)}`);
+      return;
+    }
+    const at = now();
+    const since = memoryClearSince(scope, at);
+    const expiresAt = at.getTime() + ttlMs;
+    pending = { token: newToken(), scope, since, expiresAt };
+    await bus.emit('memory:clear-previewed', {
+      scope,
+      count: memory.countSince(since),
+      ...(since === undefined ? {} : { since }),
+      token: pending.token,
+      expiresAt: new Date(expiresAt).toISOString(),
+      userId,
+    });
+  });
+
+  const offClear = bus.on('memory:clear', async (p) => {
+    const request = pending;
+    if (request?.token !== p.token) {
+      await bus.emit('memory:clear-rejected', { reason: 'unknown-token', userId });
+      return;
+    }
+    // La ficha vale una vez, se borre o no.
+    pending = undefined;
+    if (now().getTime() > request.expiresAt) {
+      await bus.emit('memory:clear-rejected', { reason: 'expired', userId });
+      return;
+    }
+    const { scope, since } = request;
+    try {
+      const deleted = memory.countSince(since);
+      await memory.clear(userId, since === undefined ? {} : { since });
+      logger.info(
+        `el dueño borró ${String(deleted)} turnos de la memoria (${since === undefined ? 'todo' : `desde ${since}`})`,
+      );
+      await bus.emit('memory:cleared', {
+        scope,
+        deleted,
+        ...(since === undefined ? {} : { since }),
+        lettaPending: memory.clearPending(),
+        userId,
+      });
+    } catch (err) {
+      logger.error('no se pudo borrar la memoria', { err });
+      await bus.emit('memory:clear-rejected', { reason: 'failed', userId });
+    }
+  });
+
+  return () => {
+    offPreview();
+    offClear();
+  };
+}
