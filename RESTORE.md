@@ -58,7 +58,7 @@ Códigos de salida:
 
 Una copia que no se ha restaurado nunca no es una copia. El ensayo comprueba que la copia se restaura, sin tocar la memoria ni el Letta en uso.
 
-Si la copia está en otro equipo, tráela primero a una carpeta temporal **que no exista** (si existe, `scp` mete la copia dentro y el ensayo no la encuentra):
+Si la copia está en otro equipo, tráela primero a una carpeta temporal **que no exista** (si existe, `scp` mete la copia dentro y el ensayo no la encuentra). `<nombre>` es la carpeta con fecha que dice la copia al terminar (`copia 20261120T083005Z hecha`):
 
 ```powershell
 scp -i <clave> -r <usuario>@<equipo>:C:/shiro-backup/<nombre> $env:TEMP\shiro-ensayo
@@ -186,6 +186,6 @@ Si no está, la alternativa es copiar el volumen `letta_pgdata` con el contenedo
 
 ## Lo que no se ha probado
 
-- La primera copia a otro equipo: crear allí la carpeta con sus permisos, enviar con `scp`, comprobar los hashes y rotar. En local y contra un Docker de pruebas sí está probado; contra el otro equipo, solo la llegada por SSH y la forma de la ruta.
+- Retirar copias viejas en otro equipo. La primera copia a otro equipo se hizo el 2026-11-28: creó allí la carpeta con sus permisos, envió con `scp`, comprobó los hashes y se restauró en el ensayo. Con una sola copia no había nada que retirar. En local sí está probado.
 - La restauración sobre el Letta en uso y sobre una memoria con historial de verdad. Está ensayada entera (restaurar, volver atrás y la memoria con su `-wal`) en un Letta temporal y en carpetas temporales, con datos de prueba.
 - Una carpeta de copias remota con espacios en la ruta. La de por defecto no los tiene.
