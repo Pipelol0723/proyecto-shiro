@@ -347,3 +347,44 @@ describe('useCompanionState — tiempos del turno (P-16)', () => {
     expect(state.history.map((message) => message.voiceReadyMs)).toEqual([1_400, undefined]);
   });
 });
+
+describe('useCompanionState — memory:cleared', () => {
+  it('cuando el servidor borra memoria, el chat pierde lo borrado', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    await act(async () => {
+      await bus.emit('memory:snapshot', {
+        userId: 'default',
+        entries: [
+          {
+            id: 'a',
+            role: 'user',
+            text: 'ayer',
+            timestamp: '2026-11-27T20:00:00.000Z',
+            userId: 'me',
+          },
+          {
+            id: 'b',
+            role: 'user',
+            text: 'hoy',
+            timestamp: '2026-11-28T18:00:00.000Z',
+            userId: 'me',
+          },
+        ],
+      });
+    });
+    expect(result.current[0].history).toHaveLength(2);
+
+    await act(async () => {
+      await bus.emit('memory:cleared', {
+        scope: 'today',
+        deleted: 1,
+        since: '2026-11-28T05:00:00.000Z',
+        lettaPending: false,
+        userId: 'default',
+      });
+    });
+
+    expect(result.current[0].history.map((m) => m.text)).toEqual(['ayer']);
+  });
+});

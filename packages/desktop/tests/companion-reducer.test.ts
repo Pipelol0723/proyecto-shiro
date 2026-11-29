@@ -146,6 +146,44 @@ describe('companionReducer', () => {
     });
   });
 
+  describe('MEMORY_CLEARED', () => {
+    const history = [
+      { role: 'user' as const, text: 'ayer', timestamp: '2026-11-27T20:00:00.000Z' },
+      { role: 'shiro' as const, text: 'hoy temprano', timestamp: '2026-11-28T05:00:00.000Z' },
+      { role: 'user' as const, text: 'hoy tarde', timestamp: '2026-11-28T18:00:00.000Z' },
+    ];
+
+    it('con «since» quita del chat los mensajes desde ese instante, incluido', () => {
+      const result = companionReducer(
+        { ...baseState, history },
+        { type: 'MEMORY_CLEARED', since: '2026-11-28T05:00:00.000Z' },
+      );
+      expect(result.history.map((m) => m.text)).toEqual(['ayer']);
+    });
+
+    it('sin «since» vacía el chat', () => {
+      const result = companionReducer({ ...baseState, history }, { type: 'MEMORY_CLEARED' });
+      expect(result.history).toEqual([]);
+    });
+
+    it('compara instantes, no textos: vale otra zona horaria', () => {
+      const result = companionReducer(
+        { ...baseState, history },
+        { type: 'MEMORY_CLEARED', since: '2026-11-28T00:00:00-05:00' },
+      );
+      expect(result.history.map((m) => m.text)).toEqual(['ayer']);
+    });
+
+    it('no toca lo demás: Shiro puede estar hablando', () => {
+      const result = companionReducer(
+        { ...baseState, history, speaking: true, subtitle: 'sigo hablando' },
+        { type: 'MEMORY_CLEARED' },
+      );
+      expect(result.speaking).toBe(true);
+      expect(result.subtitle).toBe('sigo hablando');
+    });
+  });
+
   describe('HYDRATE_FROM_MEMORY', () => {
     const entries = [
       {
