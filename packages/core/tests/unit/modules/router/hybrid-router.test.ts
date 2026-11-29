@@ -395,6 +395,35 @@ describe('HybridRouter — clasificador lento', () => {
     }
   });
 
+  it('mientras la petición abandonada no acaba, no lanza otra: decide la heurística', async () => {
+    const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());
+    expect(await router.route({ text: 'hola' })).toBe('local');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Otro mensaje con la primera petición aún viva: haría cola detrás de
+    // ella en Ollama. No se lanza.
+    expect(await router.route({ text: 'x'.repeat(250) })).toBe('cloud');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Cuando la primera acaba, el clasificador vuelve a usarse.
+    answer(classifierResponse('local'));
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchSpy.mockResolvedValueOnce(classifierResponse('cloud'));
+    expect(await router.route({ text: 'hola' })).toBe('cloud');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('una petición abandonada que falla también deja el paso libre', async () => {
+    const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());
+    expect(await router.route({ text: 'hola' })).toBe('local');
+
+    fail(new Error('Ollama se cayó después'));
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchSpy.mockResolvedValueOnce(classifierResponse('cloud'));
+    expect(await router.route({ text: 'hola' })).toBe('cloud');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
   it('una petición que no acaba nunca se corta al cabo de un rato', async () => {
     vi.useFakeTimers();
     const router = new HybridRouter({ timeout_ms: 20 }, makeDeps());

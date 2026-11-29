@@ -51,9 +51,11 @@ export const OllamaLLMConfigSchema = z.object({
   timeoutMs: z.number().int().positive().default(60_000),
   /**
    * Cuánto espera `warmUp` a que Ollama cargue el modelo, en ms. Mucho más
-   * que un turno: en un equipo justo de memoria, cargar tarda minutos.
+   * que un turno: en un equipo justo de memoria, cargar tarda minutos. No
+   * puede pasar de 5 minutos: es lo que espera `fetch` a que llegue una
+   * respuesta, y Ollama no contesta hasta que acaba de cargar.
    */
-  warmUpTimeoutMs: z.number().int().positive().default(300_000),
+  warmUpTimeoutMs: z.number().int().positive().max(300_000).default(300_000),
   /**
    * Cuánto mantiene Ollama el modelo cargado tras la llamada: una duración
    * (`30m`, `1h`) o un número de segundos (`-1`: no descargarlo nunca).

@@ -530,7 +530,14 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   transport.acceptConnections();
 
   if (options.warmUpLocalModel === true) {
-    void orchestrator.getModules().llmLocal.warmUp?.();
+    const { llmLocal } = orchestrator.getModules();
+    // `warmUp` promete no lanzar, pero el módulo es intercambiable: un fallo
+    // suyo no puede tumbar un servidor que ya está atendiendo.
+    void Promise.resolve()
+      .then(() => llmLocal.warmUp?.())
+      .catch((err: unknown) => {
+        child.warn('no se pudo dejar cargando el modelo local', { err });
+      });
   }
 
   child.info(

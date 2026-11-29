@@ -608,6 +608,37 @@ describe('core-host bootstrap — modelo local caliente', () => {
     loaded();
   });
 
+  it.each([
+    [
+      'lanza',
+      (): Promise<void> => {
+        throw new Error('boom');
+      },
+    ],
+    ['rechaza', (): Promise<void> => Promise.reject(new Error('boom'))],
+  ])('un warmUp que %s no tumba el arranque', async (_how, warmUp) => {
+    const local = Object.assign(makeFakeLLM('llm:local-fake'), { warmUp });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      result = await bootstrap({
+        port: 0,
+        config: loadFixtureConfig(),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes({ local }),
+        warmUpLocalModel: true,
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('sin pedirlo, el arranque no toca el modelo local', async () => {
     const { local, warmUp } = localWithWarmUp();
 

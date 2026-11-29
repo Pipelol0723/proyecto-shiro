@@ -201,6 +201,8 @@ export class HybridRouter implements IRouterModule {
   readonly id = 'router:hybrid';
   private readonly config: HybridRouterConfig;
   private readonly logger: Logger;
+  /** Una clasificación a la que ya no se espera y que todavía no ha acabado. */
+  private straggler: Promise<void> | undefined;
 
   constructor(rawConfig: unknown, deps: ModuleDeps) {
     const misnamed = misnamedOllamaOption(rawConfig, 'snake');
@@ -242,8 +244,15 @@ export class HybridRouter implements IRouterModule {
    * Pregunta al clasificador y espera `timeout_ms`. Si no llega a tiempo,
    * lanza y `route` decide con la heurística; la petición sigue sola hasta
    * que acaba o hasta `CLASSIFIER_ABANDON_MS`, y su resultado se descarta.
+   *
+   * Mientras una petición abandonada no acaba (Ollama cargando el modelo, o
+   * colgado) no se lanza otra: solo haría cola detrás de ella.
    */
   private async askClassifier(text: string): Promise<Classification> {
+    if (this.straggler !== undefined) {
+      throw new HybridRouterError('el clasificador sigue con una petición anterior');
+    }
+
     const controller = new AbortController();
     const abandon = setTimeout(() => {
       controller.abort();
@@ -265,13 +274,29 @@ export class HybridRouter implements IRouterModule {
       }, this.config.timeout_ms);
     });
 
+    // Se entera de que la petición acabó, bien o mal, antes que la carrera.
+    const state = { settled: false };
+    const done = request.then(
+      () => {
+        state.settled = true;
+      },
+      () => {
+        state.settled = true;
+      },
+    );
+
     try {
       return await Promise.race([request, tooSlow]);
     } finally {
       clearTimeout(giveUp);
-      // Si ganó el reloj, la petición acaba sin que nadie la espere: que su
-      // fallo no quede como un rechazo sin atender.
-      request.catch(() => undefined);
+      if (!state.settled) {
+        // Ganó el reloj: la petición acaba sola. Se anota para no lanzar otra
+        // detrás, y se olvida cuando termina.
+        this.straggler = done;
+        void done.then(() => {
+          this.straggler = undefined;
+        });
+      }
     }
   }
 

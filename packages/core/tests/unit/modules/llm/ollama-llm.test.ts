@@ -524,6 +524,47 @@ describe('OllamaLLM — arranque en frío', () => {
     expect(bodyOf(1)).toMatchObject({ messages: [] });
   });
 
+  it('warmUp no puede esperar más que fetch: 5 minutos', () => {
+    expect(() => OllamaLLMConfigSchema.parse({ model: 'x', warmUpTimeoutMs: 300_001 })).toThrow();
+    expect(OllamaLLMConfigSchema.parse({ model: 'x', warmUpTimeoutMs: 300_000 })).toMatchObject({
+      warmUpTimeoutMs: 300_000,
+    });
+  });
+
+  it('warmUp deja de esperar a su tiempo, y no lanza', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchSpy.mockImplementationOnce(hangUntilAborted);
+      const llm = new OllamaLLM({ model: 'x', warmUpTimeoutMs: 1_000 }, makeDeps());
+
+      const warming = llm.warmUp();
+      await vi.advanceTimersByTimeAsync(999);
+      let done = false;
+      void warming.then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(warming).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('un corte que no es el del temporizador no deja el modelo cargando', async () => {
+    // Si la petición se corta por otra cosa, no hay ninguna carga que retomar.
+    const aborted = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+    fetchSpy.mockRejectedValueOnce(aborted);
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+
+    await expect(llm.generate({ text: 'hola' })).rejects.toBeInstanceOf(OllamaLLMError);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('si Ollama no está, el motivo es «unavailable» y no se insiste', async () => {
     const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
     fetchSpy.mockRejectedValue(new TypeError('fetch failed', { cause: refused }));
