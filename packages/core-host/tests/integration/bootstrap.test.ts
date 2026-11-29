@@ -654,3 +654,74 @@ describe('core-host bootstrap — modelo local caliente', () => {
     expect(warmUp).not.toHaveBeenCalled();
   });
 });
+
+describe('core-host bootstrap — borrar la memoria por el bus (P-11b)', () => {
+  let result: BootstrapResult | null = null;
+
+  afterEach(async () => {
+    if (result) {
+      await result.shutdown();
+      result = null;
+    }
+  });
+
+  it(
+    'un cliente pide el recuento, confirma con la ficha y la memoria queda vacía',
+    { timeout: 20_000 },
+    async () => {
+      result = await bootstrap({
+        port: 0,
+        config: loadFixtureConfig(),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes(),
+      });
+      const clientTransport = new WebSocketTransport({
+        url: `ws://localhost:${result.transport.port}/bus`,
+        logger: makeLogger(),
+        webSocketCtor: WebSocket as unknown as WebSocketCtor,
+      });
+      const clientBus = new EventBus<EventMap>({
+        logger: makeLogger(),
+        transports: [clientTransport],
+      });
+      await waitFor(() => clientTransport.getState() === 'open');
+
+      // Un turno, para que haya algo que borrar: el mensaje y la respuesta.
+      const responded: EventMap['llm:responded'][] = [];
+      clientBus.on('llm:responded', (p) => {
+        responded.push(p);
+      });
+      await clientBus.emit('user:message', { text: 'recuerda esto', userId: 'me' });
+      await waitFor(() => responded.length === 1, { timeoutMs: 15_000 });
+      const memory = result.orchestrator.getModules().memory;
+      await vi.waitFor(async () => {
+        expect(await memory.getRecent('default', 10)).toHaveLength(2);
+      });
+
+      const previewed: EventMap['memory:clear-previewed'][] = [];
+      const cleared: EventMap['memory:cleared'][] = [];
+      clientBus.on('memory:clear-previewed', (p) => {
+        previewed.push(p);
+      });
+      clientBus.on('memory:cleared', (p) => {
+        cleared.push(p);
+      });
+
+      await clientBus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+      await waitFor(() => previewed.length === 1);
+      expect(previewed[0]).toMatchObject({ scope: 'all', count: 2 });
+      // Con el recuento no se ha borrado nada.
+      expect(await memory.getRecent('default', 10)).toHaveLength(2);
+
+      await clientBus.emit('memory:clear', { token: previewed[0]?.token ?? '', userId: 'me' });
+      await waitFor(() => cleared.length === 1);
+
+      expect(cleared[0]).toMatchObject({ scope: 'all', deleted: 2 });
+      expect(await memory.getRecent('default', 10)).toEqual([]);
+
+      await clientTransport.close();
+    },
+  );
+});

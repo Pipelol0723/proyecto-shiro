@@ -19,6 +19,7 @@
 
 import type { Emotion } from './emotions.js';
 import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
+import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
 import type { TurnFailureReason } from './turn-failure.js';
 
 /*
@@ -369,6 +370,54 @@ export interface EventMap {
    * (idempotencia). Ver `companion-reducer.ts`.
    */
   'memory:snapshot': { entries: MemoryEntry[]; userId: string };
+
+  // ─── Memoria (borrar a petición del dueño, P-11b) ───────────────────
+  /**
+   * Primer paso para borrar memoria: el cliente pide el recuento de un
+   * alcance. **No borra nada.** El servidor contesta con
+   * `memory:clear-previewed`. Ver la nota 2026-11-28 del ADR 0017.
+   */
+  'memory:clear-preview': { scope: MemoryClearScope; userId: string };
+  /**
+   * Respuesta a `memory:clear-preview`: cuántos turnos se borrarían y la
+   * ficha con la que confirmarlo. La ficha caduca en `expiresAt`, vale una
+   * sola vez y deja de valer si se pide otro recuento.
+   */
+  'memory:clear-previewed': {
+    scope: MemoryClearScope;
+    /** Turnos que entran en el periodo ahora mismo. */
+    count: number;
+    /** Desde qué instante se borraría (fecha ISO). Ausente en `all`. */
+    since?: string;
+    token: string;
+    /** Cuándo deja de valer la ficha (fecha ISO). */
+    expiresAt: string;
+    userId: string;
+  };
+  /**
+   * Segundo paso: el dueño confirma con la ficha del recuento. El servidor
+   * borra el periodo que enseñó en el recuento y contesta `memory:cleared`,
+   * o `memory:clear-rejected` si la ficha no vale.
+   */
+  'memory:clear': { token: string; userId: string };
+  /**
+   * El borrado se hizo. Los clientes quitan de su chat los turnos desde
+   * `since` (todos, si no viene).
+   */
+  'memory:cleared': {
+    scope: MemoryClearScope;
+    /** Turnos borrados de la memoria local. */
+    deleted: number;
+    since?: string;
+    /**
+     * `true` si en Letta aún no se ha aplicado (está apagado, o falló): el
+     * servidor lo aplica solo en cuanto pueda.
+     */
+    lettaPending: boolean;
+    userId: string;
+  };
+  /** Un `memory:clear` que no se hizo. Con `unknown-token` y `expired` no se tocó nada. */
+  'memory:clear-rejected': { reason: MemoryClearRejection; userId: string };
 }
 
 /**

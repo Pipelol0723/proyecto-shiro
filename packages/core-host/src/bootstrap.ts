@@ -67,6 +67,7 @@ import { checkGeminiVoice, resolveGeminiVoiceTarget } from './health/gemini-voic
 import { logBackupNotice, readLastBackup } from './health/last-backup.js';
 import { checkSystemHealth, resolveHealthTargets } from './health/system-health.js';
 import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
+import { wireMemoryClear } from './memory/clear-requests.js';
 import { saveSecretsEnv, SECRET_FIELD_TO_ENV, type ManagedKey } from './secrets/secrets-file.js';
 
 export interface BootstrapOptions {
@@ -285,6 +286,15 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
         child.warn('memory:snapshot al conectar falló', { err });
       }
     })();
+  });
+
+  // 4c bis. Borrar memoria a petición del dueño (P-11b): recuento y, con su
+  //     ficha, borrado. Ver `memory/clear-requests.ts`.
+  const disposeMemoryClear = wireMemoryClear({
+    bus,
+    memory: memoryManager,
+    logger: child,
+    userId: snapshotUserId,
   });
 
   // 4d. Healthcheck del sistema para el setup wizard (ADR 0024 §6). El
@@ -517,6 +527,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     disposeSelfDev();
     unsubscribeHealth();
     cloudKey.dispose();
+    disposeMemoryClear();
     unsubscribeSecrets();
     audioCache?.stop();
     await memoryManager.stop();

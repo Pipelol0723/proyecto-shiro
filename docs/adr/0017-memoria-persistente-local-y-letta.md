@@ -370,3 +370,18 @@ Enmienda, implementada en el mismo PR. Cumple lo que dejó pendiente la nota del
 - Un envío a Letta que el cliente dio por perdido (tiempo agotado) y que Letta termina después de vaciarse deja allí ese turno. Si el turno sigue en local, queda repetido; si se había borrado, se queda en Letta hasta el siguiente borrado. Es raro: hace falta un envío atascado justo en ese momento.
 - La respuesta de un turno que estaba en curso al borrar se guarda después y sobrevive.
 - No se ha probado contra un Letta de verdad: los tests usan un cliente simulado.
+
+## Nota 2026-11-28 (2) — pedir el borrado por el bus (P-11b, segunda parte)
+
+Enmienda, implementada en el mismo PR. Es la manera de pedir el borrado desde un cliente. Son dos pasos, para que un solo mensaje por el bus no pueda borrar nada.
+
+1. **`memory:clear-preview`** con un alcance: `today`, `week` o `all`. No borra. El servidor fija el periodo con su reloj («hoy» empieza a medianoche, hora local; «la semana» son los siete días anteriores), cuenta los turnos que entran y contesta **`memory:clear-previewed`** con el recuento y una ficha.
+2. **`memory:clear`** con esa ficha. El servidor borra desde el instante que fijó en el recuento, no desde el que tocaría al confirmar, y contesta **`memory:cleared`** con los turnos borrados, desde cuándo y si en Letta sigue pendiente.
+
+El periodo tiene principio pero no final: lo que se diga entre el recuento y la confirmación también se borra, así que los turnos borrados pueden ser alguno más que los del recuento. `memory:cleared` lleva la cifra real.
+
+La ficha caduca a los dos minutos, vale una sola vez y deja de valer si se pide otro recuento. Sin una ficha válida el servidor contesta **`memory:clear-rejected`** con el motivo (`unknown-token`, `expired` o `failed`) y, salvo en `failed`, no ha tocado nada.
+
+El alcance es una lista cerrada (`MEMORY_CLEAR_SCOPES`): el cliente no manda fechas. Así el periodo lo decide siempre el servidor, y borrar un turno suelto, cuando llegue, será otro alcance.
+
+**Quién puede pedirlo.** Cualquier cliente conectado al bus. El bus no distingue clientes hasta que tenga token ([ADR 0027](0027-autenticacion-token-bus-stt-multicliente.md)); es la misma frontera que el resto de eventos, anotada en la fila SEC-01 de la revisión de seguridad. Los dos pasos no son un control de acceso: protegen de un mensaje suelto o repetido, no de un cliente que quiera borrar.
