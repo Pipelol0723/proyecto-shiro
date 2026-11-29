@@ -257,6 +257,26 @@ describe('LocalMemory', () => {
       expect(memory.clearAll()).toBe(0);
     });
 
+    it('markAllUnsynced deja todo pendiente de enviar y dice cuántos estaban enviados', () => {
+      memory.markSynced('ayer');
+      memory.markSynced('hoy-1');
+
+      expect(memory.markAllUnsynced()).toBe(2);
+      expect(memory.pendingCount()).toBe(3);
+      expect(memory.markAllUnsynced()).toBe(0);
+    });
+
+    it('deleteMetaIfEquals solo olvida la clave si sigue teniendo ese valor', () => {
+      memory.setMeta('clave', 'uno');
+
+      expect(memory.deleteMetaIfEquals('clave', 'otro')).toBe(false);
+      expect(memory.getMeta('clave')).toBe('uno');
+
+      expect(memory.deleteMetaIfEquals('clave', 'uno')).toBe(true);
+      expect(memory.getMeta('clave')).toBeUndefined();
+      expect(memory.deleteMetaIfEquals('clave', 'uno')).toBe(false);
+    });
+
     it('deleteMeta olvida una clave, y no falla si no existe', () => {
       memory.setMeta('clave', 'valor');
       memory.deleteMeta('clave');
