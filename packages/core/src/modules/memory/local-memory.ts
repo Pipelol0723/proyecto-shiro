@@ -345,9 +345,24 @@ export class LocalMemory {
    */
   private scrubJournal(): void {
     try {
-      this.db.pragma('wal_checkpoint(TRUNCATE)');
+      // Con otro lector, SQLite esperaría lo que diga `busy_timeout`, que son
+      // segundos con el servidor parado: para esto se espera poco.
+      const patience = this.db.pragma('busy_timeout', { simple: true }) as number;
+      this.db.pragma('busy_timeout = 100');
+      let rows: { busy?: number }[];
+      try {
+        // SQLite no lanza si no puede: lo dice en la fila que devuelve.
+        rows = this.db.pragma('wal_checkpoint(TRUNCATE)') as { busy?: number }[];
+      } finally {
+        this.db.pragma(`busy_timeout = ${String(patience)}`);
+      }
+      if (rows[0]?.busy === 1) {
+        this.logger?.warn(
+          'el diario de la memoria no se pudo vaciar tras borrar (otro programa la está leyendo): lo borrado sigue en el archivo -wal hasta el próximo punto de control',
+        );
+      }
     } catch (err) {
-      this.logger?.debug(`no se pudo vaciar el diario tras borrar: ${String(err)}`);
+      this.logger?.warn(`no se pudo vaciar el diario tras borrar: ${String(err)}`);
     }
   }
 
