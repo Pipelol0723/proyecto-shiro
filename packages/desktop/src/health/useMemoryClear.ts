@@ -50,10 +50,7 @@ export interface UseMemoryClearResult {
   dismiss: () => void;
 }
 
-export function useMemoryClear(
-  bus: IEventBus<EventMap>,
-  connected: boolean,
-): UseMemoryClearResult {
+export function useMemoryClear(bus: IEventBus<EventMap>, connected: boolean): UseMemoryClearResult {
   const [state, setState] = useState<MemoryClearState>({ step: 'idle' });
   // Los manejadores del bus se suscriben una vez: leen el estado de aquí.
   const stateRef = useRef(state);

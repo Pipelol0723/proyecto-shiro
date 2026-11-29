@@ -118,6 +118,8 @@ export type CompanionAction =
   | { type: 'VOICE_CUT' }
   | { type: 'SET_EMOTION'; emotion: Emotion }
   | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[] }
+  /** El dueño borró memoria desde `since` (todo, si no viene). */
+  | { type: 'MEMORY_CLEARED'; since?: string }
   | { type: 'RESET' };
 
 /**
@@ -284,6 +286,17 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         ...state,
         history: action.entries.filter((e) => e.role !== 'tool').map(entryToMessage),
       };
+
+    case 'MEMORY_CLEARED': {
+      // El chat pierde lo mismo que la memoria. Solo el historial: lo que
+      // Shiro esté diciendo ahora sigue su curso.
+      if (action.since === undefined) return { ...state, history: [] };
+      const from = Date.parse(action.since);
+      return {
+        ...state,
+        history: state.history.filter((message) => Date.parse(message.timestamp) < from),
+      };
+    }
 
     case 'RESET':
       return INITIAL_STATE;

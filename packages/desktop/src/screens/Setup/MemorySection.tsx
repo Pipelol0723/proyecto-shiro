@@ -25,11 +25,13 @@ const SCOPE_PHRASE: Record<MemoryClearScope, string> = {
 };
 
 const PROBLEM_TEXT: Record<MemoryClearProblem, string> = {
-  expired: 'Pasaron más de dos minutos y la confirmación caducó. No se ha borrado nada: pídelo otra vez.',
+  expired:
+    'Pasaron más de dos minutos y la confirmación caducó. No se ha borrado nada: pídelo otra vez.',
   'unknown-token': 'La confirmación ya no valía. No se ha borrado nada: pídelo otra vez.',
   failed: 'No se pudo borrar. Puede haberse borrado una parte: mira el registro del core-host.',
   'no-answer': 'El core-host no contestó. No se ha borrado nada.',
-  offline: 'Sin conexión con el core-host: no se sabe si llegó a borrarse. Compruébalo al reconectar.',
+  offline:
+    'Sin conexión con el core-host: no se sabe si llegó a borrarse. Compruébalo al reconectar.',
 };
 
 function turns(count: number): string {
@@ -92,7 +94,7 @@ export function MemorySection({ bus, connected }: MemorySectionProps): JSX.Eleme
             que ya tengas conservan lo borrado.
           </p>
           <div className={styles.memoryActions}>
-            {/* eslint-disable-next-line jsx-a11y/no-autofocus -- el foco va a lo que no borra */}
+            {/* El foco va a lo que no borra. */}
             <button type="button" className={styles.memoryButton} onClick={dismiss} autoFocus>
               Cancelar
             </button>
@@ -111,7 +113,7 @@ export function MemorySection({ bus, connected }: MemorySectionProps): JSX.Eleme
 
       {state.step === 'clearing' && (
         <p className={styles.degraded} role="status">
-          Borrando {turns(state.count)}… Si hay mucha memoria, puede tardar.
+          Borrando {turns(state.count)}…
         </p>
       )}
 
@@ -119,7 +121,7 @@ export function MemorySection({ bus, connected }: MemorySectionProps): JSX.Eleme
         <p className={styles.secretNote} role="status">
           Borrados {turns(state.deleted)}.
           {state.lettaPending &&
-            ' En Letta se aplicará en cuanto esté en marcha; no hace falta hacer nada.'}
+            ' Letta se pone al día por detrás, o en cuanto esté en marcha: no hace falta hacer nada.'}
         </p>
       )}
 
