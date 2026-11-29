@@ -174,14 +174,6 @@ interface LettaSearchResult {
   tags?: string[];
 }
 
-/** Periodo que borra `LettaMemory.clear`. Los dos extremos entran. */
-export interface LettaClearRange {
-  /** Desde este instante. Sin él, se borra todo. */
-  since?: string;
-  /** Hasta este instante: lo que se guarde después no es de este borrado. */
-  until?: string;
-}
-
 // ─── Tags estructurados ───────────────────────────────────────────────
 
 const TAG_PREFIX_ID = 'shiro:id:';
@@ -367,17 +359,12 @@ export class LettaMemory implements IMemoryModule {
   }
 
   /**
-   * Borra los passages del agente: todos, o los de un periodo si se da
-   * `since`. Letta no expone bulk delete: list paginado → DELETE por passage,
-   * en serie para no saturar al server.
+   * Borra todos los passages del agente. Letta no expone bulk delete: list
+   * paginado → DELETE por passage, en serie para no saturar al server.
    */
-  async clear(userId: string, range: LettaClearRange = {}): Promise<void> {
+  async clear(userId: string): Promise<void> {
     void userId;
     const agentId = this.requireAgentId();
-    if (range.since !== undefined) {
-      await this.clearRange(agentId, range.since, range.until);
-      return;
-    }
     const PAGE = 100;
     while (true) {
       const passages = await this.client.agents.passages.list(agentId, {
@@ -397,48 +384,6 @@ export class LettaMemory implements IMemoryModule {
         throw new LettaMemoryError('clear: passages sin id, no se pueden borrar');
       }
     }
-  }
-
-  /**
-   * Borra los passages cuya fecha cae en el periodo, con los dos extremos
-   * dentro. Mira del más nuevo al más viejo y para en la primera página que
-   * no trae ninguno: lo que se borra deja sitio a los siguientes. Quien llama
-   * garantiza que mientras tanto no entran passages nuevos (el
-   * `MemoryManager` retiene los envíos). Un passage sin fecha no se borra:
-   * no se sabe de cuándo es.
-   */
-  private async clearRange(
-    agentId: string,
-    since: string,
-    until: string | undefined,
-  ): Promise<void> {
-    const from = Date.parse(since);
-    const to = until === undefined ? Number.POSITIVE_INFINITY : Date.parse(until);
-    if (Number.isNaN(from) || Number.isNaN(to)) {
-      throw new LettaMemoryError('clear: el periodo no es una fecha válida');
-    }
-    const PAGE = 100;
-    // Tope de páginas: si un borrado no surtiera efecto, la misma página
-    // volvería una y otra vez.
-    const MAX_PAGES = 1_000;
-    for (let page = 0; page < MAX_PAGES; page += 1) {
-      const passages = await this.client.agents.passages.list(agentId, {
-        limit: PAGE,
-        ascending: false,
-      });
-      const ids: string[] = [];
-      for (const passage of passages) {
-        if (passage.id === undefined) continue;
-        if (passage.created_at === undefined || passage.created_at === null) continue;
-        const at = Date.parse(passage.created_at);
-        if (at >= from && at <= to) ids.push(passage.id);
-      }
-      if (ids.length === 0) return;
-      for (const id of ids) {
-        await this.client.agents.passages.delete(id, { agent_id: agentId });
-      }
-    }
-    throw new LettaMemoryError('clear: el borrado por periodo no termina');
   }
 
   // ─── Internas ───────────────────────────────────────────────────────
