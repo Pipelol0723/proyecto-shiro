@@ -201,7 +201,8 @@ describe('LettaMemory', () => {
         const message = String(warn.mock.calls[0]?.[0]);
         // Dice lo que tiene el agente y cómo se cambia.
         expect(message).toContain(shown);
-        expect(message).toContain('reindex-memory');
+        // La orden entera: sin `--yes` solo dice lo que haría.
+        expect(message).toContain('npm run reindex-memory -- --yes');
       });
 
       it('no avisa si coinciden, tampoco por una barra final', async () => {
@@ -225,6 +226,29 @@ describe('LettaMemory', () => {
           expect(warn).not.toHaveBeenCalled();
         },
       );
+
+      it('si hay varias diferencias, las dice todas en un solo aviso', async () => {
+        mock.retrieve.mockResolvedValueOnce({
+          id: AGENT,
+          embedding_config: { ...SAME, embedding_model: 'nomic-embed-text', embedding_dim: 768 },
+        });
+
+        await memory.agentExists(AGENT);
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0]?.[0]);
+        expect(message).toContain('nomic-embed-text');
+        expect(message).toContain('768');
+      });
+
+      it('si no se pueden comparar, el agente sigue contando como existente', async () => {
+        // El aviso es un extra: que falle no es que Letta no conteste.
+        mock.retrieve.mockResolvedValueOnce(undefined);
+
+        await expect(memory.agentExists(AGENT)).resolves.toBe(true);
+
+        expect(warn).not.toHaveBeenCalled();
+      });
 
       it('avisa una sola vez, aunque se compruebe el agente más veces', async () => {
         mock.retrieve.mockResolvedValue({
