@@ -173,6 +173,9 @@ export class LocalMemory {
       if (options.dbPath !== ':memory:') {
         this.db.pragma('journal_mode = WAL');
       }
+      // Lo que se borra se pisa con ceros en vez de quedar en páginas libres:
+      // borrar es una decisión del dueño (ADR 0017, nota 2026-11-28).
+      this.db.pragma('secure_delete = ON');
 
       this.migrate(options.dbPath);
     } catch (err) {
@@ -319,6 +322,7 @@ export class LocalMemory {
   clearAll(): number {
     const result = this.stmtClearAll.run();
     this.logger?.debug(`clearAll: ${String(result.changes)} filas borradas`);
+    this.scrubJournal();
     return result.changes;
   }
 
@@ -330,7 +334,21 @@ export class LocalMemory {
   clearSince(since: string): number {
     const result = this.stmtClearSince.run(since);
     this.logger?.debug(`clearSince(${since}): ${String(result.changes)} filas borradas`);
+    this.scrubJournal();
     return result.changes;
+  }
+
+  /**
+   * Vacía el diario (`-wal`), donde siguen las páginas de antes del borrado.
+   * Si otra conexión está leyendo, SQLite no puede y lo deja para el próximo
+   * punto de control: no es un error.
+   */
+  private scrubJournal(): void {
+    try {
+      this.db.pragma('wal_checkpoint(TRUNCATE)');
+    } catch (err) {
+      this.logger?.debug(`no se pudo vaciar el diario tras borrar: ${String(err)}`);
+    }
   }
 
   /** Cuántos turnos hay desde ese instante, o en total si no se da. No borra. */

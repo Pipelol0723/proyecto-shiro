@@ -73,11 +73,16 @@ export class NoopMemory implements IMemoryModule {
   }
 
   clear(userId: string, options?: ClearOptions): Promise<void> {
-    const since = options?.since;
+    const from = options?.since === undefined ? undefined : Date.parse(options.since);
+    if (from !== undefined && Number.isNaN(from)) {
+      return Promise.reject(
+        new Error(`«${String(options?.since)}» no es una fecha: no se borra nada`),
+      );
+    }
     for (let i = this.store.length - 1; i >= 0; i -= 1) {
       const entry = this.store[i];
       if (entry?.userId !== userId) continue;
-      if (since !== undefined && Date.parse(entry.timestamp) < Date.parse(since)) continue;
+      if (from !== undefined && Date.parse(entry.timestamp) < from) continue;
       this.store.splice(i, 1);
     }
     return Promise.resolve();
