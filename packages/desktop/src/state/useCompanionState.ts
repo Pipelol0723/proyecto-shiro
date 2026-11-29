@@ -18,6 +18,10 @@
  *   llm:responded    → SHIRO_REPLY
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar)
+ *   memory:cleared   → MEMORY_CLEARED (el dueño borró memoria: el chat pierde lo mismo)
+ *   memory:clear     → MEMORY_CLEAR_SENT (lo emite este cliente al confirmar; si la
+ *                      respuesta se pierde, la instantánea de la reconexión manda)
+ *   memory:clear-rejected → MEMORY_CLEAR_REJECTED (salvo `failed`, que pudo borrar algo)
  *
  * Por qué `user:message` añade al historial y no `stt:transcribed`:
  *
@@ -111,6 +115,20 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
 
   useBusEvent('memory:snapshot', (p) => {
     dispatch({ type: 'HYDRATE_FROM_MEMORY', entries: p.entries });
+  });
+
+  useBusEvent('memory:cleared', (p) => {
+    dispatch({ type: 'MEMORY_CLEARED', ...(p.since === undefined ? {} : { since: p.since }) });
+  });
+
+  // La confirmación del borrado la emite la sección Memoria de este cliente.
+  useBusEvent('memory:clear', () => {
+    dispatch({ type: 'MEMORY_CLEAR_SENT' });
+  });
+
+  useBusEvent('memory:clear-rejected', (p) => {
+    // `failed` pudo borrar una parte: se sigue sin saber qué queda.
+    if (p.reason !== 'failed') dispatch({ type: 'MEMORY_CLEAR_REJECTED' });
   });
 
   return [state, dispatch];

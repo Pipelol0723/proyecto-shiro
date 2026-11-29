@@ -35,6 +35,15 @@ vi.mock('../src/health/useSecretsSave', () => ({
   }),
 }));
 
+vi.mock('../src/health/useMemoryClear', () => ({
+  useMemoryClear: () => ({
+    state: { step: 'idle' },
+    ask: () => undefined,
+    confirm: () => undefined,
+    dismiss: () => undefined,
+  }),
+}));
+
 import { SetupScreen } from '../src/screens/Setup/SetupScreen';
 
 function makeReport(secrets: SystemHealthReport['secrets']): SystemHealthReport {

@@ -20,6 +20,7 @@ import { useConnectionState } from '../../connection/use-connection';
 import { useDisconnectedFor } from '../../connection/use-disconnected-for';
 import { useSystemHealth } from '../../health/useSystemHealth';
 import { useSecretsSave } from '../../health/useSecretsSave';
+import { MemorySection } from './MemorySection';
 import styles from './SetupScreen.module.css';
 
 /** Un campo del payload `secrets:save`. */
@@ -365,6 +366,8 @@ export function SetupScreen(): JSX.Element {
           <code>.env</code> de la raíz tiene prioridad.
         </p>
       </div>
+
+      <MemorySection bus={bus} connected={connected} />
 
       <div className={styles.section}>
         <h2 className={styles.sectionTitle}>Atajos de teclado</h2>

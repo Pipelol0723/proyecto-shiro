@@ -347,3 +347,98 @@ describe('useCompanionState — tiempos del turno (P-16)', () => {
     expect(state.history.map((message) => message.voiceReadyMs)).toEqual([1_400, undefined]);
   });
 });
+
+describe('useCompanionState — memory:cleared', () => {
+  it('cuando el servidor borra memoria, el chat pierde lo borrado', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    await act(async () => {
+      await bus.emit('memory:snapshot', {
+        userId: 'default',
+        entries: [
+          {
+            id: 'a',
+            role: 'user',
+            text: 'ayer',
+            timestamp: '2026-11-27T20:00:00.000Z',
+            userId: 'me',
+          },
+          {
+            id: 'b',
+            role: 'user',
+            text: 'hoy',
+            timestamp: '2026-11-28T18:00:00.000Z',
+            userId: 'me',
+          },
+        ],
+      });
+    });
+    expect(result.current[0].history).toHaveLength(2);
+
+    await act(async () => {
+      await bus.emit('memory:cleared', {
+        scope: 'today',
+        deleted: 1,
+        since: '2026-11-28T05:00:00.000Z',
+        lettaPending: false,
+        userId: 'default',
+      });
+    });
+
+    expect(result.current[0].history.map((m) => m.text)).toEqual(['ayer']);
+  });
+
+  it('si se pidió borrar y la respuesta se perdió, la instantánea de la reconexión manda en el chat', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    const entry = (id: string, text: string, timestamp: string) => ({
+      id,
+      role: 'user' as const,
+      text,
+      timestamp,
+      userId: 'me',
+    });
+    const yesterday = entry('a', 'ayer', '2026-11-27T20:00:00.000Z');
+    await act(async () => {
+      await bus.emit('memory:snapshot', {
+        userId: 'default',
+        entries: [yesterday, entry('b', 'hoy', '2026-11-28T18:00:00.000Z')],
+      });
+    });
+
+    // La sección Memoria confirma el borrado; `memory:cleared` no llega nunca.
+    await act(async () => {
+      await bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+    });
+    // Al reconectar, el servidor manda lo que queda en la memoria.
+    await act(async () => {
+      await bus.emit('memory:snapshot', { userId: 'default', entries: [yesterday] });
+    });
+
+    expect(result.current[0].history.map((m) => m.text)).toEqual(['ayer']);
+  });
+
+  it('si el servidor rechaza el borrado sin tocar nada, una instantánea posterior no cambia el chat', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    await act(async () => {
+      await bus.emit('memory:snapshot', {
+        userId: 'default',
+        entries: [
+          {
+            id: 'a',
+            role: 'user',
+            text: 'ayer',
+            timestamp: '2026-11-27T20:00:00.000Z',
+            userId: 'me',
+          },
+        ],
+      });
+      await bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+      await bus.emit('memory:clear-rejected', { reason: 'expired', userId: 'default' });
+      await bus.emit('memory:snapshot', { userId: 'default', entries: [] });
+    });
+
+    expect(result.current[0].history.map((m) => m.text)).toEqual(['ayer']);
+  });
+});

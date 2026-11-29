@@ -295,3 +295,65 @@
   border-radius: 4px;
   color: var(--accent);
 }
+
+/* Sección Memoria: borrar a petición del dueño (P-11b). */
+.memoryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.memoryButton {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.memoryButton:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.memoryButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.memoryButton:focus-visible,
+.memoryDanger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.memoryConfirm {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid #d65a30;
+}
+
+.memoryConfirmTitle {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ink);
+  margin: 0;
+}
+
+/* Lo que borra: rojo oscuro con texto blanco (contraste 5,9:1). */
+.memoryDanger {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #b3401c;
+  color: #fff;
+  border: none;
+  cursor: pointer;
+}
