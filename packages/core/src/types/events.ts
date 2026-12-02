@@ -20,6 +20,7 @@
 import type { Emotion } from './emotions.js';
 import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
 import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
+import type { TurnOrigin, TurnOutcome } from './turn.js';
 import type { TurnFailureReason } from './turn-failure.js';
 
 /*
@@ -237,6 +238,20 @@ export interface EventMap {
    * nota del 2026-11-14 en ADR 0016.
    */
   'llm:failed': { reason: TurnFailureReason; tier: 'local' | 'cloud'; userId: string };
+
+  // ─── Turnos (ADR 0036) ──────────────────────────────────────────────
+  /**
+   * El core-host aceptó un turno y lo puso en la cola. `turnId` va en todo lo
+   * que el core emita después sobre él. `messageId` es el que puso el cliente
+   * en su mensaje, si puso alguno: dice qué turno es el de cada mensaje.
+   */
+  'turn:accepted': { turnId: string; origin: TurnOrigin; messageId?: string; userId: string };
+
+  /**
+   * Un turno acabó su parte del servidor, y cómo. La voz de la respuesta puede
+   * seguir sonando en el cliente: la cola no la espera.
+   */
+  'turn:ended': { turnId: string; origin: TurnOrigin; outcome: TurnOutcome; userId: string };
 
   // ─── Tiempos del turno ──────────────────────────────────────────────
   /**
