@@ -22,7 +22,7 @@ const tts: ITTSModule = {
   synthesize: () => Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
 };
 
-function setup(audioCache?: AudioCache) {
+function setup(audioCache?: AudioCache, onSave?: () => void) {
   const bus = new EventBus<EventMap>({ logger: makeLogger() });
   const log: string[] = [];
   const accepted: EventMap['turn:accepted'][] = [];
@@ -54,6 +54,7 @@ function setup(audioCache?: AudioCache) {
     simulationSpeed: 0,
     logger: makeLogger(),
     onDelivered: (text) => {
+      onSave?.();
       log.push(`saved ${text}`);
     },
   });
@@ -127,6 +128,29 @@ describe('aviso del sistema', () => {
     expect(accepted).toHaveLength(1);
     expect(audios.map((audio) => audio.turnId)).toEqual([accepted[0]?.turnId]);
     cache.stop();
+  });
+
+  it('si guardarlo falla, el aviso se dice igual, con su voz', async () => {
+    const cache = new AudioCache();
+    const { notice, ended, responded, audios } = setup(cache, () => {
+      throw new Error('memoria caída');
+    });
+
+    await notice('Terminé.', 'neutral');
+
+    expect(responded).toHaveLength(1);
+    expect(audios).toHaveLength(1);
+    expect(ended).toMatchObject([{ origin: 'system', outcome: 'replied' }]);
+    cache.stop();
+  });
+
+  it('con la cola ya cerrada no se dice ni se guarda, y quien lo pidió no se queda esperando', async () => {
+    const { turns, notice, log } = setup();
+    turns.dispose();
+
+    await notice('Terminé.', 'neutral');
+
+    expect(log).toEqual([]);
   });
 
   it('cancelado mientras espera su sitio, ni se dice ni se guarda', async () => {
