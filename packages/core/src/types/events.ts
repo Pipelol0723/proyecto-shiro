@@ -172,10 +172,13 @@ export interface EventMap {
   // ─── Usuario (origen: cliente desktop, mobile, etc.) ────────────────
   /**
    * El usuario envió un mensaje de texto (escribió + Enter, o el STT
-   * entregó una transcripción final). Lo emiten los clientes; lo
-   * consumen el HybridRouter y la Memory.
+   * entregó una transcripción final). Lo emiten los clientes; el core-host
+   * abre con él un turno y lo pone en la cola (ADR 0036).
+   *
+   * `messageId`, opcional, es un id corto que pone el cliente y que vuelve en
+   * `turn:accepted`: dice qué turno es el de cada mensaje.
    */
-  'user:message': { text: string; userId: string };
+  'user:message': { text: string; userId: string; messageId?: string };
 
   // ─── STT (entrada de voz) ───────────────────────────────────────────
   /**
