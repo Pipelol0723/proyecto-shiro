@@ -426,31 +426,29 @@ describe('wireConversationFlow — rama de herramientas', () => {
 
   it('un turno que empieza con otro mensaje del dueño esperando no llega a pedir permiso', async () => {
     const execute = vi.fn(() => Promise.resolve({ ok: true, output: 'escrito' }));
-    const gate = deferred();
     const llmCloud = makeFakeLLM('llm:cloud-fake', {
       toolScript: [{ name: 'fs_write', args: { path: 'a.txt', content: 'x' } }],
-      hold: (request) => (request.text === 'uno' ? gate.promise : Promise.resolve()),
     });
-    const { bus, responded, approvalRequests } = setup({
+    const { bus, memory, responded, approvalRequests } = setup({
       router: makeFakeRouter('cloud'),
       llmCloud,
       tools: registryWith([writeTool(execute)]),
     });
     answerApprovals(bus, true);
 
-    const turns = Promise.all(
+    await Promise.all(
       ['uno', 'dos', 'tres'].map((text) => bus.emit('user:message', { text, userId: 'u1' })),
     );
-    await vi.waitFor(() => {
-      expect(llmCloud.toolRequests).toHaveLength(1);
-    });
-    gate.resolve();
-    await turns;
 
     // Solo el último, que no tiene a nadie detrás, llega a preguntar.
     expect(approvalRequests).toHaveLength(1);
     expect(execute).toHaveBeenCalledOnce();
     expect(responded).toHaveLength(3);
+    // A los dos primeros no se les preguntó: lo que queda en la memoria no
+    // puede decir que se pidió permiso.
+    const notes = memory.saved.filter((entry) => entry.role === 'tool').map((entry) => entry.text);
+    expect(notes.filter((text) => text.includes('otro mensaje'))).toHaveLength(2);
+    expect(notes.join('\n')).not.toContain('Pedí permiso');
   });
 });
 
@@ -520,7 +518,7 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
     expect(ended).toEqual([{ turnId, origin: 'user', outcome: 'replied', userId: 'u1' }]);
   });
 
-  it.each([7, null, 'x'.repeat(200)])(
+  it.each([7, null, '', 'x'.repeat(200)])(
     'un id de mensaje que no es un texto corto no se devuelve (%#)',
     async (messageId) => {
       const { bus, accepted } = setup({});
@@ -535,6 +533,27 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
       expect(accepted[0]).not.toHaveProperty('messageId');
     },
   );
+
+  it('al cerrar, el mensaje que esperaba en la cola no se queda colgado ni llega al modelo', async () => {
+    const gate = deferred();
+    const llmLocal = makeFakeLLM('llm:local-fake', { hold: () => gate.promise });
+    const { bus, memory } = setup({ llmLocal });
+
+    const first = bus.emit('user:message', { text: 'uno', userId: 'u1' });
+    await vi.waitFor(() => {
+      expect(llmLocal.requests).toHaveLength(1);
+    });
+    const second = bus.emit('user:message', { text: 'dos', userId: 'u1' });
+    for (const dispose of disposers.splice(0)) dispose();
+
+    // Su manejador termina aunque el turno anterior siga en marcha.
+    await second;
+    expect(llmLocal.requests).toHaveLength(1);
+    expect(memory.saved.map((entry) => entry.text)).toEqual(['uno']);
+
+    gate.resolve();
+    await first;
+  });
 
   it('un turno que acaba con la frase de error se anuncia como fallido', async () => {
     const llmLocal = makeFakeLLM('llm:local-fake', {
