@@ -19,6 +19,8 @@ export interface ApprovalRequest {
   toolName: string;
   argsPreview: string;
   userId: string;
+  /** El turno que la pide, si es de un turno: viaja en el evento. */
+  turnId?: string;
   /**
    * Si se dispara, la petición se retira: resuelve `false` sin esperar al
    * cliente. Si ya estaba disparada, ni se pregunta. No viaja en el evento.
@@ -100,6 +102,7 @@ export function createApprovalGate(
           toolId: req.toolId,
           toolName: req.toolName,
           argsPreview: req.argsPreview,
+          ...(req.turnId !== undefined ? { turnId: req.turnId } : {}),
           userId: req.userId,
         });
       });

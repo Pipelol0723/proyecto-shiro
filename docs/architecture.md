@@ -320,11 +320,12 @@ los del dueño primero, y cada uno se anuncia con `turn:accepted` al entrar y
 con `turn:ended` al acabar. El mensaje del dueño se guarda al empezar su
 turno, así que el segundo de dos mensajes seguidos ve la respuesta del
 primero. Si llega otro mensaje mientras un turno espera un permiso, el permiso
-se da por rechazado.
+se da por rechazado. Los eventos que produce un turno (`router:routed`,
+`llm:responded`, `llm:failed`, `tts:audio`, `turn:measured`) llevan su
+`turnId`, y la respuesta y la medición dicen además quién lo empezó.
 
 Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md).
-Falta: cancelar un turno en vuelo, el `turnId` y el origen en los demás
-eventos del turno, y el módulo de iniciativa, que abrirá turnos desde el
+Falta: cancelar un turno en vuelo y el módulo de iniciativa, que abrirá turnos desde el
 servidor (saludar, avisar de un recordatorio) dentro de un regulador y de un
 tope de gasto. Lo cumplen los pasos IN-1 a IN-6 del
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).

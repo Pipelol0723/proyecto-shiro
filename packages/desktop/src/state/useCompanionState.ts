@@ -92,9 +92,10 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
       type: 'SHIRO_REPLY',
       text: p.text,
       emotion: p.emotion,
-      tier: p.tier,
+      // Un aviso del sistema o la frase de un fallo no traen `tier`.
+      ...(p.tier !== undefined && { tier: p.tier }),
       latencyMs: p.latencyMs,
-      ...(p.turnId !== undefined && { turnId: p.turnId }),
+      turnId: p.turnId,
     });
   });
 

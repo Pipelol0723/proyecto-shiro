@@ -23,6 +23,7 @@
  * Ver ADR 0012 (split cliente/server) y ADR 0001 (modular event-driven).
  */
 
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   AnthropicLLM,
@@ -471,12 +472,16 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       text: string,
       emotion: EventMap['llm:responded']['emotion'],
     ): Promise<void> => {
+      // El texto lo arma el código, no un modelo: va sin `tier` y con origen
+      // `system` (ADR 0036 §11). Todavía no pasa por la cola de turnos.
+      const turnId = randomUUID();
       await bus.emit('llm:responded', {
         text,
         emotion,
         userId: snapshotUserId,
-        tier: 'cloud',
         latencyMs: 0,
+        turnId,
+        origin: 'system',
       });
       await dispatchTTS(
         bus,
@@ -485,6 +490,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
         text,
         emotion,
         snapshotUserId,
+        turnId,
         options.simulationSpeed ?? 1,
         child,
       );

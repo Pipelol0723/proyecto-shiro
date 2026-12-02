@@ -120,6 +120,7 @@ function setup(): {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
     return FakeAudio.instances.at(-1);

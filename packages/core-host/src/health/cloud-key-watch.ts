@@ -25,8 +25,8 @@ export interface CloudKeyWatch {
  * - Un fallo `auth` o `quota` del nivel nube lo anota.
  * - Una respuesta de la nube lo borra: la clave funciona. Solo cuenta la de un
  *   turno que el router mandó a la nube (`router:routed`) y que no falló por
- *   el camino. El reporte hablado de self-dev también emite `llm:responded`
- *   con el nivel nube, pero no llama a la nube: no prueba nada de la clave.
+ *   el camino. Un aviso del sistema (el reporte hablado de self-dev) también
+ *   emite `llm:responded`, pero sin nivel: no prueba nada de la clave.
  * - Una respuesta sin texto de la nube (`empty`) también lo borra: es un fallo
  *   del turno, pero la nube contestó.
  * - Los demás fallos de la nube (red, modelo, desconocido) no dicen nada de la

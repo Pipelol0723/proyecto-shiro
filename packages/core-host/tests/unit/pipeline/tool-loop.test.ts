@@ -53,7 +53,7 @@ describe('makeToolExecutor', () => {
       new Logger('error'),
       gate,
       (entry) => recorded.push(entry),
-      withdraw.signal,
+      { id: 't1', ownerMovedOn: withdraw.signal },
     );
 
     const res = await run('fs_write', { path: 'a.txt' });

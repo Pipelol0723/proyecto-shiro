@@ -203,9 +203,10 @@ export interface EventMap {
   // ─── Router (decisión local vs cloud) ───────────────────────────────
   /**
    * El HybridRouter decidió qué tier de LLM atiende el mensaje. La UI
-   * lo usa para mostrar "Pensando con Qwen/Claude".
+   * lo usa para mostrar "Pensando con Qwen/Claude". `turnId` dice de qué
+   * turno.
    */
-  'router:routed': { tier: 'local' | 'cloud'; userId: string };
+  'router:routed': { tier: 'local' | 'cloud'; userId: string; turnId: string };
 
   // ─── LLM (respuesta) ────────────────────────────────────────────────
   /**
@@ -215,32 +216,44 @@ export interface EventMap {
   'llm:chunk': { text: string; userId: string };
 
   /**
-   * Respuesta completa del LLM. La UI actualiza subtítulos y el avatar
-   * cambia expresión. Si emoción no se infiere, queda 'neutral'.
+   * El texto de un turno, entregado. La UI actualiza subtítulos y el avatar
+   * cambia expresión. Si emoción no se infiere, queda 'neutral'. No siempre
+   * lo escribe un modelo: ver `tier` y `fallback` (ADR 0036 §11).
    */
   'llm:responded': {
     text: string;
     emotion: Emotion;
     userId: string;
-    /** Útil para diagnóstico — qué tier respondió. */
-    tier: 'local' | 'cloud';
+    /**
+     * Qué modelo escribió el texto. Falta cuando no lo escribió ninguno: un
+     * aviso del sistema o la frase fija de un fallo.
+     */
+    tier?: 'local' | 'cloud';
     /** ms desde user:message hasta esta emisión. */
     latencyMs: number;
     /**
-     * Id del turno: el del mensaje del usuario que lo abrió. Es el mismo que
-     * lleva `turn:measured`, para saber de qué respuesta son sus tiempos. No
-     * lo llevan las respuestas que no vienen de un turno (un anuncio).
+     * Id del turno, el de su `turn:accepted`. En un turno del dueño es
+     * también el id de su mensaje en la memoria.
      */
-    turnId?: string;
+    turnId: string;
+    /** Quién abrió el turno. */
+    origin: TurnOrigin;
+    /** Presente cuando el texto es la frase fija de un fallo, no una respuesta. */
+    fallback?: true;
   };
 
   /**
    * Un LLM no pudo responder. `reason` es una lista cerrada: el texto del
    * error no sale del servidor. El turno puede seguir con el otro modelo; si
    * después llega un `llm:responded` normal, solo falló ese `tier`. Ver la
-   * nota del 2026-11-14 en ADR 0016.
+   * nota del 2026-11-14 en ADR 0016. `turnId` dice en qué turno.
    */
-  'llm:failed': { reason: TurnFailureReason; tier: 'local' | 'cloud'; userId: string };
+  'llm:failed': {
+    reason: TurnFailureReason;
+    tier: 'local' | 'cloud';
+    userId: string;
+    turnId: string;
+  };
 
   // ─── Turnos (ADR 0036) ──────────────────────────────────────────────
   /**
@@ -265,12 +278,14 @@ export interface EventMap {
    * `stages` lleva solo las etapas que ocurrieron (si el turno falla antes
    * de guardar la respuesta, no hay `persist`). `totalMs` va desde que
    * llegó `user:message` hasta que el audio quedó listo para pedirse.
-   * `turnId` es el id del mensaje del usuario que abrió el turno.
+   * `tier` es el modelo que contestó: falta si el turno acabó con la frase
+   * fija de un fallo.
    */
   'turn:measured': {
     userId: string;
     turnId: string;
-    tier: 'local' | 'cloud';
+    origin: TurnOrigin;
+    tier?: 'local' | 'cloud';
     stages: { route?: number; context?: number; llm?: number; persist?: number; tts?: number };
     totalMs: number;
   };
@@ -294,6 +309,8 @@ export interface EventMap {
     audioId: string;
     mimeType: string;
     userId: string;
+    /** El turno del que es la voz. */
+    turnId: string;
   };
   /**
    * Cancelación de la reproducción en curso. El cliente lo emite cuando
@@ -331,6 +348,11 @@ export interface EventMap {
     toolName: string;
     /** Resumen legible de lo que se va a ejecutar (args truncados). */
     argsPreview: string;
+    /**
+     * El turno que pide el permiso. No lo llevan las peticiones de self-dev,
+     * que no es un turno (ADR 0036 §1).
+     */
+    turnId?: string;
     userId: string;
   };
   /**

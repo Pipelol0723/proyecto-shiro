@@ -308,7 +308,7 @@ describe('wireConversationFlow — rama de herramientas', () => {
     await bus.emit('user:message', { text: 'lee a.txt', userId: 'u1' });
 
     expect(failed).toEqual([
-      { reason: 'unknown', tier: 'cloud', userId: 'u1', turnId: expect.any(String) },
+      { reason: 'unknown', tier: 'cloud', userId: 'u1', turnId: expect.any(String) as string },
     ]);
     expect(execute).not.toHaveBeenCalled();
     expect(llmLocal.toolRequests).toHaveLength(0);
@@ -341,7 +341,7 @@ describe('wireConversationFlow — rama de herramientas', () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(memory.saved.map((entry) => entry.role)).toEqual(['user', 'tool', 'assistant']);
     expect(failed).toEqual([
-      { reason: 'unknown', tier: 'cloud', userId: 'u1', turnId: expect.any(String) },
+      { reason: 'unknown', tier: 'cloud', userId: 'u1', turnId: expect.any(String) as string },
     ]);
     expect(responded.map((p) => p.text)).toEqual(['respondo yo']);
     expect(responded[0]).toMatchObject({ tier: 'local' });
@@ -365,7 +365,7 @@ describe('wireConversationFlow — rama de herramientas', () => {
     await bus.emit('user:message', { text: 'lee a.txt', userId: 'u1' });
 
     expect(failed).toEqual([
-      { reason: 'empty', tier: 'cloud', userId: 'u1', turnId: expect.any(String) },
+      { reason: 'empty', tier: 'cloud', userId: 'u1', turnId: expect.any(String) as string },
     ]);
     expect(responded.map((p) => p.text)).toEqual(['respondo yo']);
     // Lo vacío no se guarda: solo el mensaje del dueño y la respuesta del local.

@@ -35,6 +35,14 @@ import type { ApprovalGate } from './approval-gate.js';
  */
 export type ToolTurnRecorder = (entry: MemoryEntry) => void;
 
+/** El turno que usa las herramientas (ADR 0036 §1). */
+export interface ToolTurn {
+  /** Va en cada petición de permiso (`tool:requires-approval`). */
+  id: string;
+  /** Si se dispara, llegó otro mensaje del dueño: los permisos se retiran. */
+  ownerMovedOn?: AbortSignal;
+}
+
 const RESULT_NO_APROBADO = 'El usuario no aprobó esta acción. No se ejecutó.';
 const RESULT_RETIRADO =
   'Llegó otro mensaje del usuario antes de que hubiera permiso para esta acción. No se ejecutó.';
@@ -105,9 +113,10 @@ export function buildToolDefs(registry: IToolsRegistry): LLMToolDefinition[] {
  * acción (ejecutada o cancelada) se reporta vía `recordTurn` para
  * persistirla en memoria (ADR 0022 §6).
  *
- * `withdrawApprovals` retira los permisos: si se dispara con uno pendiente, o
- * ya lo estaba al pedirlo, la acción no se ejecuta (ADR 0036 §1: llegó otro
- * mensaje del dueño).
+ * `turn` es el turno que usa las herramientas. Su `ownerMovedOn` retira los
+ * permisos: si se dispara con uno pendiente, o ya lo estaba al pedirlo, la
+ * acción no se ejecuta (ADR 0036 §1: llegó otro mensaje del dueño). Self-dev
+ * no es un turno y no lo pasa.
  */
 export function makeToolExecutor(
   registry: IToolsRegistry,
@@ -115,8 +124,9 @@ export function makeToolExecutor(
   logger: Logger,
   gate: ApprovalGate,
   recordTurn?: ToolTurnRecorder,
-  withdrawApprovals?: AbortSignal,
+  turn?: ToolTurn,
 ): LLMToolExecutor {
+  const withdrawApprovals = turn?.ownerMovedOn;
   const byName = new Map<string, IToolModule>(registry.list().map((t) => [t.name, t]));
   return async (name, args) => {
     const tool = byName.get(name);
@@ -130,6 +140,7 @@ export function makeToolExecutor(
         toolName: tool.name,
         argsPreview: previewArgs(args),
         userId: ctx.userId,
+        ...(turn !== undefined ? { turnId: turn.id } : {}),
         ...(withdrawApprovals !== undefined ? { withdrawOn: withdrawApprovals } : {}),
       });
       if (!approved) {

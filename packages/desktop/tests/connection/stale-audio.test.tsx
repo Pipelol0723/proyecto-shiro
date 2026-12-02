@@ -107,6 +107,7 @@ describe('audio TTS que sobrevive a una pérdida de conexión', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
     const audio = FakeAudio.instances[0];

@@ -89,7 +89,13 @@ function Harness({ bus }: { bus: IEventBus<EventMap> }): JSX.Element {
   );
 }
 
-const AUDIO = { url: '/audio/a.mp3', audioId: 'a', mimeType: 'audio/mpeg', userId: 'me' };
+const AUDIO = {
+  url: '/audio/a.mp3',
+  audioId: 'a',
+  mimeType: 'audio/mpeg',
+  userId: 'me',
+  turnId: 't1',
+};
 
 describe('AudioProvider', () => {
   beforeEach(() => {

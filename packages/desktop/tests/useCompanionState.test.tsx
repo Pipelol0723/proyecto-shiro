@@ -168,7 +168,7 @@ describe('useCompanionState — flujo conversacional completo voz → respuesta'
     // 4. Router decide tier (lo simula el server-side; aquí emitimos
     //    como si nos hubiera llegado por el bus).
     await act(async () => {
-      await bus.emit('router:routed', { tier: 'local', userId: 'me' });
+      await bus.emit('router:routed', { tier: 'local', userId: 'me', turnId: 't1' });
     });
     expect(result.current[0].thinking).toBe(true);
     expect(result.current[0].routedTo).toBe('local');
@@ -181,6 +181,8 @@ describe('useCompanionState — flujo conversacional completo voz → respuesta'
         tier: 'local',
         userId: 'me',
         latencyMs: 320,
+        turnId: 't1',
+        origin: 'user',
       });
     });
     expect(result.current[0].thinking).toBe(false);
@@ -275,7 +277,12 @@ describe('useCompanionState — llm:failed', () => {
     const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
 
     await act(async () => {
-      await bus.emit('llm:failed', { reason: 'quota', tier: 'cloud', userId: 'me' });
+      await bus.emit('llm:failed', {
+        reason: 'quota',
+        tier: 'cloud',
+        userId: 'me',
+        turnId: 't1',
+      });
     });
 
     expect(result.current[0].turnFailures).toEqual([{ reason: 'quota', tier: 'cloud' }]);
@@ -348,6 +355,7 @@ describe('useCompanionState — tiempos del turno (P-16)', () => {
         tier: 'local',
         latencyMs: 900,
         turnId: 'a',
+        origin: 'user',
       });
       await bus.emit('llm:responded', {
         text: 'respuesta B',
@@ -356,10 +364,12 @@ describe('useCompanionState — tiempos del turno (P-16)', () => {
         tier: 'local',
         latencyMs: 300,
         turnId: 'b',
+        origin: 'user',
       });
       await bus.emit('turn:measured', {
         userId: 'me',
         turnId: 'a',
+        origin: 'user',
         tier: 'local',
         stages: { llm: 900, tts: 500 },
         totalMs: 1_400,

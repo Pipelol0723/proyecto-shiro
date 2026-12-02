@@ -111,6 +111,8 @@ describe('WebSocket round-trip (cliente ↔ server)', () => {
         userId: 'u1',
         tier: 'local',
         latencyMs: 50,
+        turnId: 't1',
+        origin: 'user',
       });
     });
 
