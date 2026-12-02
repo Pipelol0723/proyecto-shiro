@@ -11,6 +11,12 @@
  *
  * La cola no sabe qué hace un turno: le da dos señales y espera a que diga
  * cómo acabó.
+ *
+ * Los dos anuncios se esperan: un turno no empieza hasta que su
+ * `turn:accepted` ha salido, ni el siguiente hasta que ha salido el
+ * `turn:ended` del anterior. Por eso ni un `run` ni un manejador de esos dos
+ * eventos pueden esperar a un `enqueue` suyo: se quedarían esperándose a sí
+ * mismos. Encolar sin esperar sí se puede.
  */
 
 import type { EventMap, IEventBus, Logger, TurnOrigin, TurnOutcome } from '@proyecto-shiro/core';
@@ -42,13 +48,17 @@ export interface TurnQueue {
    * `false` si el turno no existe, ya acabó o ya estaba cancelado.
    */
   cancel(turnId: string): boolean;
-  /** Deja de atender: para el turno en marcha y descarta, sin anunciarlo, lo que esperaba. */
+  /**
+   * Deja de atender, para el cierre del servidor: pide parar al turno en
+   * marcha, sin esperarlo, y descarta lo que esperaba. Es el único caso en que
+   * un turno aceptado se queda sin su `turn:ended`.
+   */
   dispose(): void;
 }
 
 interface Entry {
   request: TurnRequest;
-  /** El `turn:accepted` de este turno: sale antes de que empiece. */
+  /** Se resuelve cuando ha salido el `turn:accepted` de este turno. */
   announced: Promise<void>;
   cancel: AbortController;
   movedOn: AbortController;
@@ -92,7 +102,11 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
   const runTurn = async (entry: Entry): Promise<TurnOutcome> => {
     await entry.announced;
     // Si ya espera otro mensaje del dueño, este turno nace con él por delante.
-    if (waiting.some((other) => other.request.origin === 'user')) entry.movedOn.abort();
+    // Uno cancelado no cuenta: nadie lo va a atender.
+    const ownerWaiting = waiting.some(
+      (other) => other.request.origin === 'user' && !other.cancel.signal.aborted,
+    );
+    if (ownerWaiting) entry.movedOn.abort();
     try {
       return await entry.request.run({
         cancelled: entry.cancel.signal,
@@ -127,14 +141,13 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
       if (disposed) return Promise.resolve('cancelled');
       return new Promise<TurnOutcome>((settle) => {
         const { turnId, origin, userId, messageId } = request;
-        // Se emite ya, sin esperar: así los anuncios salen en orden de llegada.
-        const announced = announce('turn:accepted', {
-          turnId,
-          origin,
-          userId,
-          ...(messageId !== undefined ? { messageId } : {}),
-        });
         if (origin === 'user') running?.movedOn.abort();
+        // El turno entra en la cola antes de anunciarse: quien escucha su
+        // `turn:accepted` ya puede cancelarlo, y si encola otro, va detrás.
+        let markAnnounced: () => void = () => undefined;
+        const announced = new Promise<void>((resolve) => {
+          markAnnounced = resolve;
+        });
         waiting.push({
           request,
           announced,
@@ -142,6 +155,13 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
           movedOn: new AbortController(),
           settle,
         });
+        // Se emite ya, sin esperar: así los anuncios salen en orden de llegada.
+        void announce('turn:accepted', {
+          turnId,
+          origin,
+          userId,
+          ...(messageId !== undefined ? { messageId } : {}),
+        }).then(markAnnounced);
         void drain();
       });
     },
