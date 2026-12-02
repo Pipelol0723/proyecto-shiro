@@ -225,3 +225,15 @@ Enmienda, implementada en el mismo PR. Sale de la primera sesión de uso real: e
 **Comprobado** contra Ollama con el modelo descargado: una sola carga, el router decide con la heurística a los 2 s y la respuesta llega cuando acaba la carga.
 
 **Queda sin resolver.** Si cargar tarda más que el turno (un equipo sin memoria libre), el primer mensaje sigue sin respuesta: ahora con el aviso que toca y con el modelo cargándose para el siguiente. El estado «listo» del servidor tampoco dice todavía que el modelo se está cargando. Si cargar tarda más de 5 minutos, la carga en segundo plano también se corta y la siguiente empieza de cero. Y el modelo se carga al arrancar aunque esa sesión solo use la nube: ocupa memoria de la tarjeta gráfica mientras Ollama lo mantenga. Si Ollama no está abierto al arrancar, no se reintenta: la carga la paga el primer turno.
+
+## Nota 2026-12-02 — el turno pasa por una cola
+
+Enmienda, implementada en el mismo PR. Es la primera parte de lo que el [ADR 0036](0036-turnos-propios-e-iniciativa.md) §12 anuncia para este ADR, y del paso IN-1 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **El turno sale de su manejador a una función propia.** El manejador de `user:message` ya solo acepta el turno y lo pone en la cola (`turn-queue.ts`); la cola llama a la función del turno cuando le toca.
+- **Un turno a la vez.** Dos mensajes seguidos ya no corren a la vez (R-061): el segundo espera y ve la respuesta del primero, y el primero no lo ve a él.
+- **El mensaje del dueño se guarda al empezar su turno**, no al llegar, y con la hora de ese momento: en la memoria queda después de la respuesta anterior. Mientras espera en la cola no está guardado: si el proceso se cae en esos segundos, se pierde.
+- **`latencyMs` y `turn:measured` siguen contando desde que llegó el mensaje.** Lo que esperó en la cola es parte de lo que tarda la respuesta, y sale en el «resto» del reparto por etapas.
+- Cada turno se anuncia con `turn:accepted` al entrar en la cola y con `turn:ended` al acabar: `replied` si hubo respuesta y `failed` si salió la frase de error. `user:message` gana `messageId`, opcional, que vuelve en `turn:accepted`.
+
+**Queda para los PR siguientes de IN-1:** cancelar un turno (`turn:cancel`), el `turnId` y el origen en los demás eventos, y que el cliente muestre «pensando» desde `turn:accepted`.

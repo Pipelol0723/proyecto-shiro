@@ -1,6 +1,6 @@
 # ADR 0036: Turnos propios e iniciativa — cola, `turnId` y hablar primero
 
-- **Status**: Accepted (sin implementar)
+- **Status**: Accepted (en curso)
 - **Fecha**: 2026-11-24
 - **Decidido por**: Pipelol0723
 
@@ -578,3 +578,12 @@ la vía de iniciativa del plan.
 - [Biblia del personaje](../design/shiro-character-bible.md): serena,
   reservada y de pocas palabras. «No insiste» es lectura de la propuesta de
   vida propia.
+
+## Nota 2026-12-02 — empieza IN-1
+
+- **Hecho:** la cola de turnos del §1, con `turn:accepted` y `turn:ended`. Los turnos del dueño pasan por ella, su mensaje se guarda al empezar el turno y un permiso pendiente se retira si llega otro mensaje suyo.
+- **Precisiones al implementarlo**, dentro de lo que el §1 y el §2 dejaban abierto:
+  - Un turno cancelado mientras espera conserva su sitio en la cola: su `turn:ended` sale cuando le toca.
+  - Un turno que empieza con otro mensaje del dueño ya esperando se trata como si ese mensaje hubiera llegado con él en marcha.
+  - Al cerrar el servidor, los turnos que esperaban se descartan sin `turn:ended`.
+- **Falta de IN-1:** `turn:cancel`, el `turnId` y el origen en los demás eventos, los avisos de self-dev como turnos del sistema, la voz de un turno que el dueño dejó atrás y «pensando» desde `turn:accepted` en el cliente.
