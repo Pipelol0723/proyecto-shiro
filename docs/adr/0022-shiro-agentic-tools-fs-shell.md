@@ -207,3 +207,14 @@ Sin fechas. Status `Proposed`. La implementación entera depende de que el hito 
 - «Status `Proposed`» en las Notas de implementación es un resto del borrador: vale la cabecera (Accepted, implementado en el hito Agentic tools).
 - Errata conocida (revisión 2026-11): el allowlist de shell valida los args unidos por espacio y sin anclar al final, y con el patrón por defecto ya permite `git diff --no-index` y `--output` (SEC-05); el modal muestra los args truncados a 200 caracteres (BUG-02); el `ApprovalGate` acepta la aprobación de cualquier cliente (SEC-16). Enmiendas planificadas, sin implementar: P-26a y P-27 del plan de mejora.
 - La RTX 5080 del Contexto no existe: un modelo local con tool-use fiable queda para cuando haya una GPU con más VRAM.
+
+## Nota 2026-12-02 — un permiso pendiente se retira si llega otro mensaje
+
+Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §1 y su §12; es parte del paso IN-1 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- Desde que los turnos pasan por una cola, un permiso sin contestar pararía hasta cinco minutos todo lo que viene detrás. Por eso, **si llega otro mensaje del dueño mientras su turno anterior espera una aprobación, esa aprobación se da por rechazada**: la acción no se ejecuta y después se atiende el mensaje nuevo. El turno no se corta ahí: el modelo recibe que la acción no se hizo y todavía contesta, y esa respuesta sale antes de que empiece el mensaje nuevo.
+- Vale también para un turno que **empieza** con otro mensaje del dueño ya esperando: sus acciones `confirm` no llegan a preguntarse. Es la misma regla vista desde la cola: nunca se queda parada con un mensaje del dueño detrás.
+- El modelo y la memoria lo distinguen de un rechazo. Al modelo se le dice que llegó otro mensaje antes de la respuesta, y el turno `tool` guardado dice lo mismo, con `approved: false`.
+- Las acciones `auto` no cambian.
+- **Sin resolver:** el cliente no se entera de que la petición se retiró, y su ventana de permiso sigue abierta hasta que se pulsa (la pulsación ya no hace nada). Se cerrará sola cuando `tool:requires-approval` lleve `turnId` y el cliente escuche `turn:ended`, en los PR siguientes de IN-1.
+- **Frontera de confianza (SEC-16):** cualquier cliente del bus puede retirar un permiso pendiente mandando un `user:message`. Solo sirve para que una acción **no** se ejecute; aprobar sigue exigiendo un `tool:approval` con `approved === true`.

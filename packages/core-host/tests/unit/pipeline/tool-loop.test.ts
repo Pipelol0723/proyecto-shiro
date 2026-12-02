@@ -33,6 +33,41 @@ describe('buildToolDefs', () => {
 });
 
 describe('makeToolExecutor', () => {
+  it('si el permiso se retira porque llegó otro mensaje, no ejecuta y lo dice tal cual', async () => {
+    const exec = vi.fn(() => Promise.resolve({ ok: true, output: 'x' }));
+    const reg = registryWith([
+      fakeTool({ id: 'fs:write', name: 'fs_write', permissionTier: 'confirm', execute: exec }),
+    ]);
+    const withdraw = new AbortController();
+    const gate: ApprovalGate = {
+      requestApproval: vi.fn(() => {
+        withdraw.abort();
+        return Promise.resolve(false);
+      }),
+      dispose: vi.fn(),
+    };
+    const recorded: MemoryEntry[] = [];
+    const run = makeToolExecutor(
+      reg,
+      ctx(),
+      new Logger('error'),
+      gate,
+      (entry) => recorded.push(entry),
+      withdraw.signal,
+    );
+
+    const res = await run('fs_write', { path: 'a.txt' });
+
+    expect(gate.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ toolId: 'fs:write', withdrawOn: withdraw.signal }),
+    );
+    expect(exec).not.toHaveBeenCalled();
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain('otro mensaje');
+    expect(recorded[0]?.text).toContain('otro mensaje');
+    expect(recorded[0]?.metadata).toMatchObject({ approved: false });
+  });
+
   it('ejecuta una tool auto sin pedir aprobación', async () => {
     const exec = vi.fn(() => Promise.resolve({ ok: true, output: 'hola' }));
     const reg = registryWith([fakeTool({ execute: exec })]);

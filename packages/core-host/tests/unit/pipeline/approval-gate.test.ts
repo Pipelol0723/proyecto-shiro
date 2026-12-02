@@ -28,6 +28,56 @@ afterEach(() => {
 });
 
 describe('createApprovalGate', () => {
+  it('una petición retirada mientras esperaba resuelve false y ya no admite respuesta', async () => {
+    const bus = makeBus();
+    const gate = createApprovalGate(bus, new Logger('error'));
+    const captured = captureRequestId(bus);
+    const withdraw = new AbortController();
+
+    const decision = gate.requestApproval({ ...req, withdrawOn: withdraw.signal });
+    const requestId = await captured;
+    withdraw.abort();
+
+    await expect(decision).resolves.toBe(false);
+    // Una respuesta tardía no encuentra a nadie esperando.
+    await bus.emit('tool:approval', { requestId, approved: true, userId: 'me' });
+    gate.dispose();
+  });
+
+  it('una petición que nace retirada no llega a preguntarse', async () => {
+    const bus = makeBus();
+    const gate = createApprovalGate(bus, new Logger('error'));
+    const asked = vi.fn();
+    bus.on('tool:requires-approval', asked);
+    const withdraw = new AbortController();
+    withdraw.abort();
+
+    await expect(gate.requestApproval({ ...req, withdrawOn: withdraw.signal })).resolves.toBe(
+      false,
+    );
+    expect(asked).not.toHaveBeenCalled();
+    gate.dispose();
+  });
+
+  it('la señal de retirada no viaja en el evento, y una petición contestada deja de escucharla', async () => {
+    const bus = makeBus();
+    const gate = createApprovalGate(bus, new Logger('error'));
+    const received = new Promise<EventMap['tool:requires-approval']>((resolve) => {
+      bus.on('tool:requires-approval', resolve);
+    });
+    const withdraw = new AbortController();
+    const stopListening = vi.spyOn(withdraw.signal, 'removeEventListener');
+
+    const decision = gate.requestApproval({ ...req, withdrawOn: withdraw.signal });
+    const event = await received;
+    expect(event).not.toHaveProperty('withdrawOn');
+    await bus.emit('tool:approval', { requestId: event.requestId, approved: true, userId: 'me' });
+
+    await expect(decision).resolves.toBe(true);
+    expect(stopListening).toHaveBeenCalledWith('abort', expect.any(Function));
+    gate.dispose();
+  });
+
   it('emite tool:requires-approval con los datos de la tool', async () => {
     const bus = makeBus();
     const gate = createApprovalGate(bus, new Logger('error'));

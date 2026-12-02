@@ -312,15 +312,21 @@ sequenceDiagram
 - La memoria se inserta en dos puntos: lee contexto para el LLM, escribe
   cada turno de la conversación.
 
-### Turnos con identidad e iniciativa (planificado)
+### Turnos con identidad e iniciativa (en curso)
 
-Hoy todo turno nace de un `user:message`, no hay cola (dos mensajes seguidos
-corren a la vez) y un turno en vuelo no se puede parar. El
-[ADR 0036](adr/0036-turnos-propios-e-iniciativa.md), aceptado y sin
-implementar, lo cambia: cada turno tendrá `turnId` y origen, pasará por una
-cola única y podrá cancelarse; y un módulo de iniciativa podrá abrir turnos
-desde el servidor (saludar, avisar de un recordatorio), dentro de un regulador
-y de un tope de gasto. Lo cumplen los pasos IN-1 a IN-6 del
+Cada `user:message` abre un turno que pasa por una cola única
+(`packages/core-host/src/pipeline/turn-queue.ts`): se atiende uno a la vez,
+los del dueño primero, y cada uno se anuncia con `turn:accepted` al entrar y
+con `turn:ended` al acabar. El mensaje del dueño se guarda al empezar su
+turno, así que el segundo de dos mensajes seguidos ve la respuesta del
+primero. Si llega otro mensaje mientras un turno espera un permiso, el permiso
+se da por rechazado.
+
+Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md).
+Falta: cancelar un turno en vuelo, el `turnId` y el origen en los demás
+eventos del turno, y el módulo de iniciativa, que abrirá turnos desde el
+servidor (saludar, avisar de un recordatorio) dentro de un regulador y de un
+tope de gasto. Lo cumplen los pasos IN-1 a IN-6 del
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero

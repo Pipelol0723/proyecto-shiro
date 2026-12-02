@@ -3,14 +3,19 @@
  * del PR 3 cuando todos los módulos (LLM local, LLM cloud, router, memoria)
  * son implementaciones reales.
  *
+ * Cada `user:message` abre un turno que pasa por la cola (`turn-queue.ts`,
+ * ADR 0036 §1): se atiende uno a la vez, así que el segundo mensaje ve la
+ * respuesta del primero.
+ *
  * Flujo por turno:
- *   user:message
+ *   user:message → turn:accepted → (espera su sitio en la cola)
  *     → memory.save (user)  [fire-and-forget, en paralelo con todo lo siguiente]
  *     → router.route() → router:routed
  *     → memory.getRecent + searchSemantic (con timeout) → context string
  *     → llm.generate(context) → llm:responded
  *     → memory.save (assistant)
  *     → (transitional) tts:audio-ended simulado por duración del texto
+ *     → turn:ended
  *
  * El save del user msg no bloquea el resto: el WAL local (SQLite síncrono)
  * captura la entrada en sub-ms y el push a Letta vive en background. Para
@@ -41,11 +46,13 @@ import type {
   LoadedModules,
   Logger,
   MemoryEntry,
+  TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
 import { buildToolDefs, makeToolExecutor } from './tool-loop.js';
 import { TurnTiming, formatTurnTiming } from './turn-timing.js';
 import { createApprovalGate } from './approval-gate.js';
+import { createTurnQueue, type TurnSignals } from './turn-queue.js';
 
 export interface MemoryReadsConfig {
   /** Cantidad de turnos cronológicos recientes a inyectar como contexto. */
@@ -92,6 +99,9 @@ export interface WireConversationFlowOptions {
 /** Cuántos audios se recuerdan a la espera de que un cliente diga que suenan. */
 const MAX_PENDING_FIRST_AUDIO = 20;
 
+/** Un `messageId` vacío o más largo que esto no se devuelve: lo pone un cliente. */
+const MAX_MESSAGE_ID_LENGTH = 128;
+
 const FALLBACK_RESPONSE = 'Algo salió mal procesando tu mensaje. ¿Lo intentas de nuevo?';
 const MIN_SIMULATED_TTS_MS = 2_200;
 const MS_PER_CHARACTER = 45;
@@ -128,6 +138,12 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
   const approvalGate = createApprovalGate(bus, child);
   unsubscribers.push(() => {
     approvalGate.dispose();
+  });
+
+  // Cola única de turnos (ADR 0036 §1): uno a la vez.
+  const turns = createTurnQueue({ bus, logger: child });
+  unsubscribers.push(() => {
+    turns.dispose();
   });
 
   if (audioCache !== undefined) {
@@ -170,10 +186,18 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     }),
   );
 
-  const unsubscribe = bus.on('user:message', async (payload) => {
-    const startTime = Date.now();
-    // Cuánto tarda cada etapa (P-16). `startTime` sigue para `latencyMs`.
-    const timing = new TurnTiming();
+  /**
+   * Un turno del dueño, de principio a fin. Lo llama la cola cuando le toca.
+   * `startTime` es cuándo llegó el mensaje y `timing` corre desde entonces:
+   * lo que el turno esperó en la cola cuenta en su latencia.
+   */
+  const runUserTurn = async (
+    payload: EventMap['user:message'],
+    userEntryId: string,
+    startTime: number,
+    timing: TurnTiming,
+    signals: TurnSignals,
+  ): Promise<TurnOutcome> => {
     // El audio se apunta antes de emitirse: así cuenta también el aviso de
     // un cliente que empiece a sonar al instante.
     const onAudio = (audioId: string): void => {
@@ -190,12 +214,16 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     //    El mensaje actual no entra en su propio contexto: el contexto
     //    es lo previo y el mensaje va aparte, como `request.text`. Como
     //    al leer ya está guardado, se excluye por su id.
-    const userEntryId = randomUUID();
+    //
+    //    Se guarda ahora, al empezar el turno, y no al llegar el mensaje
+    //    (ADR 0036 §1): así un mensaje que espera en la cola no entra en el
+    //    contexto del turno anterior, y en la memoria queda después de su
+    //    respuesta.
     void persistEntry(modules.memory, child, {
       id: userEntryId,
       role: 'user',
       text: payload.text,
-      timestamp: new Date(startTime).toISOString(),
+      timestamp: new Date().toISOString(),
       userId: payload.userId,
     });
 
@@ -253,6 +281,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
                 (entry) => {
                   void persistEntry(modules.memory, child, entry);
                 },
+                // Si llega otro mensaje del dueño, un permiso pendiente se
+                // da por rechazado: no para la cola cinco minutos.
+                signals.ownerMovedOn,
               ),
             }),
           );
@@ -318,6 +349,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         ),
       );
       await reportTurnTiming(bus, child, timing, userEntryId, payload.userId, effectiveTier);
+      return 'replied';
     } catch (err) {
       const reason = classifyTurnFailure(err);
       // Una respuesta sin texto es un caso esperable: aviso, sin traza.
@@ -353,7 +385,32 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         ),
       );
       await reportTurnTiming(bus, child, timing, userEntryId, payload.userId, 'local');
+      return 'failed';
     }
+  };
+
+  const unsubscribe = bus.on('user:message', async (payload) => {
+    // El turno se acepta al llegar el mensaje y empieza cuando le toca. Su id
+    // es el que tendrá el mensaje del dueño en la memoria.
+    const turnId = randomUUID();
+    const startTime = Date.now();
+    // Cuánto tarda cada etapa (P-16). `startTime` sigue para `latencyMs`.
+    const timing = new TurnTiming();
+    // El id del mensaje lo pone un cliente: solo se devuelve un texto corto.
+    const messageId: unknown = payload.messageId;
+    const echoed =
+      typeof messageId === 'string' &&
+      messageId.length > 0 &&
+      messageId.length <= MAX_MESSAGE_ID_LENGTH
+        ? { messageId }
+        : {};
+    await turns.enqueue({
+      turnId,
+      origin: 'user',
+      userId: payload.userId,
+      ...echoed,
+      run: (signals) => runUserTurn(payload, turnId, startTime, timing, signals),
+    });
   });
 
   return () => {
