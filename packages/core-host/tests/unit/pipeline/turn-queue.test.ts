@@ -51,7 +51,7 @@ function setup() {
     vi.waitFor(() => {
       expect(log).toContain(`run ${turnId}`);
     });
-  return { queue, log, accepted, ended, signals, add, started };
+  return { bus, queue, log, accepted, ended, signals, add, started };
 }
 
 describe('cola de turnos', () => {
@@ -210,6 +210,67 @@ describe('cola de turnos', () => {
     expect(queue.cancel('b')).toBe(false);
     gate.resolve();
     await second;
+  });
+
+  it('un turno no empieza hasta que su turn:accepted ha salido del todo', async () => {
+    const { bus, log, add, started } = setup();
+    const delivered = deferred();
+    bus.on('turn:accepted', () => delivered.promise);
+
+    const turn = add('a');
+    await tick();
+    expect(log).toEqual(['accepted a']);
+
+    delivered.resolve();
+    await started('a');
+    await turn;
+  });
+
+  it('un turno ya se puede cancelar desde su propio turn:accepted', async () => {
+    const { bus, queue, add } = setup();
+    const cancelled: boolean[] = [];
+    bus.on('turn:accepted', (p) => {
+      cancelled.push(queue.cancel(p.turnId));
+    });
+
+    expect(await add('a')).toBe('cancelled');
+    expect(cancelled).toEqual([true]);
+  });
+
+  it('encolar otro turno desde un turn:accepted no le quita el sitio al primero', async () => {
+    const { bus, log, add } = setup();
+    let nested: Promise<unknown> | undefined;
+    bus.on('turn:accepted', (p) => {
+      if (p.turnId === 'a') nested = add('b');
+    });
+
+    await add('a');
+    await nested;
+    expect(log.filter((line) => line.startsWith('run'))).toEqual(['run a', 'run b']);
+  });
+
+  it('un mensaje del dueño que llega con un aviso del sistema en marcha también le avisa', async () => {
+    const { signals, add, started } = setup();
+    const gate = deferred();
+    const notice = add('aviso', 'system', gate);
+    await started('aviso');
+
+    const message = add('a');
+    expect(signals.get('aviso')?.ownerMovedOn.aborted).toBe(true);
+    gate.resolve();
+    await Promise.all([notice, message]);
+  });
+
+  it('un mensaje del dueño ya cancelado no cuenta como alguien esperando', async () => {
+    const { queue, signals, add, started } = setup();
+    const gate = deferred();
+    const all = [add('a', 'user', gate), add('b'), add('c')];
+    await started('a');
+
+    queue.cancel('c');
+    gate.resolve();
+    await Promise.all(all);
+    expect(signals.get('b')?.ownerMovedOn.aborted).toBe(false);
   });
 
   it('al cerrar, lo que esperaba se descarta sin anunciarse y no se acepta nada más', async () => {
