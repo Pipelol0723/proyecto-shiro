@@ -465,6 +465,50 @@ describe('AnthropicLLM — tope de tiempo de cada llamada', () => {
     expect(classifyTurnFailure(await call.failure)).toBe('timeout');
   });
 
+  it('el tope se cumple aunque la llamada cortada tarde en soltarse', async () => {
+    vi.useFakeTimers();
+    // El SDK, si está esperando para reintentar, no mira la señal hasta que
+    // acaba la espera: aquí la llamada no acaba nunca.
+    const create: ReturnType<typeof vi.fn> = vi.fn();
+    create.mockImplementation(() => new Promise(() => undefined));
+    const llm = new AnthropicLLM({ timeout_ms: 5_000 }, makeDeps(), {
+      client: makeMockClient(create),
+    });
+
+    const call = track(llm.generate({ text: 'hola' }));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(call.done()).toBe(true);
+    expect(classifyTurnFailure(await call.failure)).toBe('timeout');
+  });
+
+  it('un tope mayor de lo que admite un temporizador no corta la llamada al instante', async () => {
+    vi.useFakeTimers();
+    // 2 000 000 s por cuatro veces los tokens pasa de 2^31 ms: un
+    // temporizador con ese retraso se dispara al milisegundo.
+    const llm = new AnthropicLLM({ timeout_ms: 2_000_000_000, max_tokens: 1_000 }, makeDeps(), {
+      client: hangingClient(),
+    });
+
+    const call = track(llm.generateWithTools({ text: 'x' }, { ...noTools, maxTokens: 4_000 }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(call.done()).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(2_147_483_647);
+    expect(classifyTurnFailure(await call.failure)).toBe('timeout');
+  });
+
+  it('una llamada que falla tampoco deja el temporizador puesto', async () => {
+    vi.useFakeTimers();
+    const create: ReturnType<typeof vi.fn> = vi.fn();
+    create.mockRejectedValue(new Error('boom'));
+    const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+
+    await expect(llm.generate({ text: 'hola' })).rejects.toBeInstanceOf(AnthropicLLMError);
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('una llamada que contesta a tiempo no deja el temporizador puesto', async () => {
     vi.useFakeTimers();
     const create: ReturnType<typeof vi.fn> = vi.fn();
