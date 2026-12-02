@@ -482,7 +482,9 @@ describe('AnthropicLLM — tope de tiempo de cada llamada', () => {
 
     await llm.generate({ text: 'hola' });
 
-    expect(create.mock.calls[0]?.[1]).toMatchObject({ signal: expect.any(AbortSignal) });
+    expect(create.mock.calls[0]?.[1]).toMatchObject({
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 });
