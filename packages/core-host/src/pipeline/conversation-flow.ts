@@ -53,7 +53,7 @@ import type { AudioCache } from '../audio/audio-cache.js';
 import { buildToolDefs, makeToolExecutor } from './tool-loop.js';
 import { TurnTiming, formatTurnTiming } from './turn-timing.js';
 import { createApprovalGate } from './approval-gate.js';
-import { createTurnQueue, type TurnSignals } from './turn-queue.js';
+import { createTurnQueue, type TurnQueue, type TurnSignals } from './turn-queue.js';
 
 export interface MemoryReadsConfig {
   /** Cantidad de turnos cronológicos recientes a inyectar como contexto. */
@@ -95,6 +95,12 @@ export interface WireConversationFlowOptions {
    * compatibilidad con tests existentes mientras se migra).
    */
   audioCache?: AudioCache;
+  /**
+   * La cola de turnos del servidor (ADR 0036 §1). El arranque pasa la suya,
+   * para que por ella pasen también los avisos del sistema, y es él quien la
+   * cierra. Si se omite, el flujo crea una y la cierra al cerrarse.
+   */
+  turns?: TurnQueue;
 }
 
 /** Cuántos audios se recuerdan a la espera de que un cliente diga que suenan. */
@@ -141,11 +147,14 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     approvalGate.dispose();
   });
 
-  // Cola única de turnos (ADR 0036 §1): uno a la vez.
-  const turns = createTurnQueue({ bus, logger: child });
-  unsubscribers.push(() => {
-    turns.dispose();
-  });
+  // Cola única de turnos (ADR 0036 §1): uno a la vez. La que llega de fuera
+  // la cierra quien la creó.
+  const turns = options.turns ?? createTurnQueue({ bus, logger: child });
+  if (options.turns === undefined) {
+    unsubscribers.push(() => {
+      turns.dispose();
+    });
+  }
 
   if (audioCache !== undefined) {
     unsubscribers.push(
@@ -637,8 +646,8 @@ function formatContext(recent: readonly MemoryEntry[], semantic: readonly Memory
  * justo antes de emitirlo, para quien quiera seguirle la pista (la latencia
  * hasta el primer audio).
  *
- * Exportado para que el reporte hablado de self-dev (ADR 0023) reuse la misma
- * cadena TTS: el bootstrap lo llama desde el callback `announce`.
+ * Exportado para que los avisos del sistema (`system-notice.ts`) usen la
+ * misma cadena TTS que los turnos del dueño.
  */
 export async function dispatchTTS(
   bus: IEventBus<EventMap>,
