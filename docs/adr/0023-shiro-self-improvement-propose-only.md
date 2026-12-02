@@ -240,4 +240,5 @@ Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-prop
 - **El reporte hablado pasa por la cola de turnos** (`packages/core-host/src/pipeline/system-notice.ts`). Antes salía en cuanto la sesión lo pedía, también en mitad de un turno del dueño: los dos textos y las dos voces se cruzaban. Ahora espera al turno en marcha y a los mensajes del dueño que haya delante.
 - **Se entrega con origen `system` y sin modelo.** El texto lo arma el código. Antes decía que venía de la nube.
 - **La sesión de self-dev sigue sin ser un turno**: no para la cola mientras trabaja. Sus dos aprobaciones tampoco llevan `turnId`.
+- **La sesión no espera a que el reporte se diga.** Lo deja en la cola y termina: guarda su resultado y queda libre para otra propuesta, aunque el reporte tenga un turno del dueño delante.
 - Si el servidor se cierra con el reporte esperando en la cola, no se dice ni se guarda. El resultado de la sesión sí queda en la memoria, como antes.

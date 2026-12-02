@@ -25,7 +25,10 @@ export interface SystemNoticeOptions {
   userId: string;
   simulationSpeed: number;
   logger: Logger;
-  /** Se llama con el aviso ya entregado y antes de su voz: para guardarlo. */
+  /**
+   * Se llama con el aviso ya entregado y antes de su voz: para guardarlo. Si
+   * lanza, queda en el log y el aviso sigue.
+   */
   onDelivered?: (text: string, emotion: Emotion) => void;
 }
 
@@ -54,7 +57,11 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
           turnId,
           origin: 'system',
         });
-        onDelivered?.(text, emotion);
+        try {
+          onDelivered?.(text, emotion);
+        } catch (err) {
+          logger.warn('no se pudo guardar el aviso del sistema — sigue con su voz', { err });
+        }
         await dispatchTTS(
           bus,
           tts,

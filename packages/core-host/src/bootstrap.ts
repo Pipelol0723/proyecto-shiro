@@ -476,7 +476,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     // El reporte hablado es un aviso del sistema: un turno más de la cola,
     // con el texto que arma el código (ADR 0036 §1, nota del 2026-12-02 en el
     // ADR 0023).
-    const announce = createSystemNotice({
+    const notice = createSystemNotice({
       bus,
       turns,
       tts: ttsChain,
@@ -495,6 +495,12 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
           });
       },
     });
+    // La sesión deja el reporte en la cola y no espera a que se diga: con un
+    // turno del dueño delante puede tardar, y hasta entonces la sesión
+    // seguiría figurando como en curso.
+    const announce = (text: string, emotion: EventMap['llm:responded']['emotion']): void => {
+      void notice(text, emotion);
+    };
     // Persiste el final de la sesión como turno `role:'tool'` (memoria interna,
     // filtrada del chat) — así Shiro recuerda qué propuso. Ver `selfdev-memory`.
     const persist = (outcome: SelfDevOutcome): void => {
