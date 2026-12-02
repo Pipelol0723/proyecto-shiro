@@ -20,5 +20,7 @@ export type {
 export type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
 export { MEMORY_CLEAR_SCOPES, isMemoryClearScope } from './memory-clear.js';
 
+export type { TurnOrigin, TurnOutcome } from './turn.js';
+
 export type { TurnFailureReason } from './turn-failure.js';
 export { TURN_FAILURE_REASONS, classifyTurnFailure, isTurnFailureReason } from './turn-failure.js';
