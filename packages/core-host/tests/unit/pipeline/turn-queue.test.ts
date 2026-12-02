@@ -1,0 +1,234 @@
+/**
+ * La cola de turnos (ADR 0036 §1 y §2, paso IN-1): un turno a la vez, los del
+ * dueño primero, y cada uno anunciado al entrar y al acabar.
+ *
+ * Sin esperas fijas: los turnos se dejan en marcha con promesas que el test
+ * resuelve a mano.
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { EventBus } from '@proyecto-shiro/core';
+import type { EventMap, TurnOrigin, TurnOutcome } from '@proyecto-shiro/core';
+import { createTurnQueue, type TurnSignals } from '../../../src/pipeline/turn-queue.js';
+import { deferred, makeLogger, type Deferred } from '../../helpers/pipeline-fakes.js';
+
+/** Deja correr lo que ya esté listo para ejecutarse. */
+const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+function setup() {
+  const bus = new EventBus<EventMap>({ logger: makeLogger() });
+  const log: string[] = [];
+  const accepted: EventMap['turn:accepted'][] = [];
+  const ended: EventMap['turn:ended'][] = [];
+  bus.on('turn:accepted', (p) => {
+    accepted.push(p);
+    log.push(`accepted ${p.turnId}`);
+  });
+  bus.on('turn:ended', (p) => {
+    ended.push(p);
+    log.push(`ended ${p.turnId} ${p.outcome}`);
+  });
+  const queue = createTurnQueue({ bus, logger: makeLogger() });
+  const signals = new Map<string, TurnSignals>();
+  /** Encola un turno que apunta cuándo empieza y, si hay `gate`, lo espera. */
+  const add = (
+    turnId: string,
+    origin: TurnOrigin = 'user',
+    gate?: Deferred,
+  ): Promise<TurnOutcome> =>
+    queue.enqueue({
+      turnId,
+      origin,
+      userId: 'u1',
+      run: async (turnSignals) => {
+        log.push(`run ${turnId}`);
+        signals.set(turnId, turnSignals);
+        await gate?.promise;
+        return turnSignals.cancelled.aborted ? 'cancelled' : 'replied';
+      },
+    });
+  const started = (turnId: string): Promise<void> =>
+    vi.waitFor(() => {
+      expect(log).toContain(`run ${turnId}`);
+    });
+  return { queue, log, accepted, ended, signals, add, started };
+}
+
+describe('cola de turnos', () => {
+  it('atiende un turno a la vez, por orden de llegada', async () => {
+    const { log, add, started } = setup();
+    const gate = deferred();
+    const first = add('a', 'user', gate);
+    const second = add('b');
+
+    await started('a');
+    await tick();
+    expect(log).not.toContain('run b');
+
+    gate.resolve();
+    expect(await Promise.all([first, second])).toEqual(['replied', 'replied']);
+    expect(log).toEqual([
+      'accepted a',
+      'accepted b',
+      'run a',
+      'ended a replied',
+      'run b',
+      'ended b replied',
+    ]);
+  });
+
+  it('un turno del dueño pasa delante de un aviso del sistema que ya esperaba', async () => {
+    const { log, add } = setup();
+    const gate = deferred();
+    const all = [add('a', 'user', gate), add('aviso', 'system'), add('b', 'user')];
+
+    gate.resolve();
+    await Promise.all(all);
+    expect(log.filter((line) => line.startsWith('run'))).toEqual(['run a', 'run b', 'run aviso']);
+  });
+
+  it('anuncia cada turno con su origen, y con el id del mensaje si el cliente puso uno', async () => {
+    const { queue, accepted, ended, add } = setup();
+    await add('aviso', 'system');
+    await queue.enqueue({
+      turnId: 'a',
+      origin: 'user',
+      userId: 'u1',
+      messageId: 'm-1',
+      run: () => Promise.resolve('silent'),
+    });
+
+    expect(accepted).toEqual([
+      { turnId: 'aviso', origin: 'system', userId: 'u1' },
+      { turnId: 'a', origin: 'user', userId: 'u1', messageId: 'm-1' },
+    ]);
+    expect(ended).toEqual([
+      { turnId: 'aviso', origin: 'system', outcome: 'replied', userId: 'u1' },
+      { turnId: 'a', origin: 'user', outcome: 'silent', userId: 'u1' },
+    ]);
+  });
+
+  it('si un turno lanza, acaba como fallido y la cola sigue', async () => {
+    const { queue, log, add } = setup();
+    const broken = queue.enqueue({
+      turnId: 'roto',
+      origin: 'user',
+      userId: 'u1',
+      run: () => Promise.reject(new Error('boom')),
+    });
+    const after = add('b');
+
+    expect(await broken).toBe('failed');
+    expect(await after).toBe('replied');
+    expect(log).toContain('ended roto failed');
+  });
+
+  it('cuando llega otro mensaje del dueño, el turno en marcha se entera; con un aviso, no', async () => {
+    const { signals, add, started } = setup();
+    const gate = deferred();
+    const first = add('a', 'user', gate);
+    await started('a');
+
+    const notice = add('aviso', 'system');
+    expect(signals.get('a')?.ownerMovedOn.aborted).toBe(false);
+    const second = add('b');
+    expect(signals.get('a')?.ownerMovedOn.aborted).toBe(true);
+    expect(signals.get('a')?.cancelled.aborted).toBe(false);
+
+    gate.resolve();
+    await Promise.all([first, notice, second]);
+  });
+
+  it('un turno que empieza con otro mensaje del dueño esperando lo sabe desde el principio', async () => {
+    const { signals, add } = setup();
+    const gate = deferred();
+    const all = [add('a', 'user', gate), add('b'), add('c')];
+
+    gate.resolve();
+    await Promise.all(all);
+    expect(signals.get('b')?.ownerMovedOn.aborted).toBe(true);
+    expect(signals.get('c')?.ownerMovedOn.aborted).toBe(false);
+  });
+
+  it('cancelar un turno en marcha le avisa por su señal, y acaba como diga el turno', async () => {
+    const { queue, log, signals, add, started } = setup();
+    const gate = deferred();
+    const first = add('a', 'user', gate);
+    await started('a');
+
+    expect(queue.cancel('a')).toBe(true);
+    expect(signals.get('a')?.cancelled.aborted).toBe(true);
+    gate.resolve();
+    expect(await first).toBe('cancelled');
+    expect(log).toContain('ended a cancelled');
+  });
+
+  it('un turno cancelado mientras esperaba conserva su sitio y empieza ya cancelado', async () => {
+    const { queue, log, add, started } = setup();
+    const gate = deferred();
+    const first = add('a', 'user', gate);
+    const second = add('b');
+    await started('a');
+
+    expect(queue.cancel('b')).toBe(true);
+    gate.resolve();
+    expect(await Promise.all([first, second])).toEqual(['replied', 'cancelled']);
+    expect(log.slice(-3)).toEqual(['ended a replied', 'run b', 'ended b cancelled']);
+  });
+
+  it('un turno cancelado que lanza acaba como cancelado, no como fallido', async () => {
+    const { queue, started, log } = setup();
+    const gate = deferred();
+    const turn = queue.enqueue({
+      turnId: 'a',
+      origin: 'user',
+      userId: 'u1',
+      run: async () => {
+        log.push('run a');
+        await gate.promise;
+        throw new Error('abortado');
+      },
+    });
+    await started('a');
+
+    queue.cancel('a');
+    gate.resolve();
+    expect(await turn).toBe('cancelled');
+  });
+
+  it('cancelar un turno que no existe, que ya acabó o ya cancelado no hace nada', async () => {
+    const { queue, add, started } = setup();
+    expect(queue.cancel('nadie')).toBe(false);
+
+    await add('a');
+    expect(queue.cancel('a')).toBe(false);
+
+    const gate = deferred();
+    const second = add('b', 'user', gate);
+    await started('b');
+    expect(queue.cancel('b')).toBe(true);
+    expect(queue.cancel('b')).toBe(false);
+    gate.resolve();
+    await second;
+  });
+
+  it('al cerrar, lo que esperaba se descarta sin anunciarse y no se acepta nada más', async () => {
+    const { queue, log, signals, add, started } = setup();
+    const gate = deferred();
+    const first = add('a', 'user', gate);
+    const second = add('b');
+    await started('a');
+
+    queue.dispose();
+    // El turno en marcha recibe la orden de parar; el que esperaba no llega a empezar.
+    expect(signals.get('a')?.cancelled.aborted).toBe(true);
+    expect(await second).toBe('cancelled');
+    expect(await add('c')).toBe('cancelled');
+    gate.resolve();
+    await first;
+
+    expect(log).not.toContain('run b');
+    expect(log).not.toContain('ended b cancelled');
+    expect(log).not.toContain('accepted c');
+  });
+});
