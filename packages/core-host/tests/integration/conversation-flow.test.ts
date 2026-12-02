@@ -1117,6 +1117,47 @@ describe('wireConversationFlow — primer audio', () => {
   });
 });
 
+describe('wireConversationFlow — la voz dice de qué turno es', () => {
+  it.each([
+    ['de una respuesta', (): Partial<LoadedModules> => ({})],
+    [
+      'de la frase de error',
+      (): Partial<LoadedModules> => ({ llmLocal: makeLLM('llm:roto', { fail: true }) }),
+    ],
+  ])('la voz %s lleva el turnId de su turno', async (_name, overrides) => {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const cache = new AudioCache();
+    const tts: ITTSModule = {
+      id: 'tts:mock',
+      synthesize: () => Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+    };
+    const accepted: EventMap['turn:accepted'][] = [];
+    const audios: EventMap['tts:audio'][] = [];
+    bus.on('turn:accepted', (payload) => {
+      accepted.push(payload);
+    });
+    bus.on('tts:audio', (payload) => {
+      audios.push(payload);
+    });
+    const dispose = wireConversationFlow({
+      bus,
+      modules: makeModules({ tts, ...overrides() }),
+      systemPrompt: 'Eres Shiro.',
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      audioCache: cache,
+    });
+
+    await bus.emit('user:message', { text: 'hola', userId: 'me' });
+
+    expect(accepted).toHaveLength(1);
+    expect(audios.map((audio) => audio.turnId)).toEqual([accepted[0]?.turnId]);
+
+    cache.stop();
+    dispose();
+  });
+});
+
 describe('wireConversationFlow — tiempos del turno (revisión de P-16)', () => {
   it('llm:responded lleva el id del turno, el mismo que turn:measured', async () => {
     const bus = new EventBus<EventMap>({ logger: makeLogger() });

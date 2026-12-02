@@ -106,6 +106,24 @@ describe('watchCloudKey', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
+  it('un aviso del sistema, que no lleva modelo, no lo borra ni con un turno de la nube abierto', async () => {
+    const { bus, onChange, watch } = setup();
+    await bus.emit('llm:failed', { reason: 'auth', tier: 'cloud', userId: 'me', turnId: 't1' });
+    await bus.emit('router:routed', { tier: 'cloud', userId: 'me', turnId: 't2' });
+
+    await bus.emit('llm:responded', {
+      text: 'Terminé la propuesta.',
+      emotion: 'neutral',
+      userId: 'me',
+      latencyMs: 0,
+      turnId: 't3',
+      origin: 'system',
+    });
+
+    expect(watch.current()).toBe('auth');
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it('un turno de la nube que falla y sigue en local no cuenta como respuesta de la nube', async () => {
     const { bus, watch } = setup();
     await bus.emit('llm:failed', { reason: 'quota', tier: 'cloud', userId: 'me', turnId: 't1' });

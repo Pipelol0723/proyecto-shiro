@@ -619,6 +619,27 @@ describe('wireConversationFlow — los eventos de un turno llevan su id y su ori
     expect(measured[0]).not.toHaveProperty('tier');
   });
 
+  it('un turno que cae de la nube al local lleva el mismo turnId en todo lo que emite', async () => {
+    const { bus, accepted, responded, failed } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud: broken('llm:cloud-fake'),
+    });
+    const routed: EventMap['router:routed'][] = [];
+    bus.on('router:routed', (p) => {
+      routed.push(p);
+    });
+
+    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+    const turnId = accepted[0]?.turnId;
+    expect(routed.length).toBeGreaterThan(0);
+    expect(routed.map((p) => p.turnId)).toEqual(routed.map(() => turnId));
+    expect(failed).toEqual([{ reason: 'unknown', tier: 'cloud', userId: 'u1', turnId }]);
+    expect(responded).toHaveLength(1);
+    expect(responded[0]).toMatchObject({ turnId, origin: 'user', tier: 'local' });
+    expect(responded[0]).not.toHaveProperty('fallback');
+  });
+
   it('la petición de permiso lleva el turnId de su turno', async () => {
     const llmCloud = makeFakeLLM('llm:cloud-fake', {
       toolScript: [{ name: 'fs_write', args: { path: 'a.txt', content: 'x' } }],
