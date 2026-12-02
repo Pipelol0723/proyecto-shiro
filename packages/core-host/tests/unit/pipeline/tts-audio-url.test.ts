@@ -33,7 +33,7 @@ describe('dispatchTTS — URL del audio', () => {
       emitted.push(payload);
     });
 
-    await dispatchTTS(bus, tts, cache, 'hola', 'neutral', 'me', 1, makeLogger());
+    await dispatchTTS(bus, tts, cache, 'hola', 'neutral', 'me', 't1', 1, makeLogger());
     cache.stop();
 
     expect(emitted).toHaveLength(1);
@@ -42,6 +42,8 @@ describe('dispatchTTS — URL del audio', () => {
     expect(audio?.url).not.toMatch(/localhost|https?:/);
     expect(audio?.mimeType).toBe('audio/mpeg');
     expect(audio?.userId).toBe('me');
+    // La voz dice de qué turno es (ADR 0036 §11).
+    expect(audio?.turnId).toBe('t1');
   });
 
   it('la ruta que emite es la que sirve el core-host', async () => {
@@ -51,7 +53,7 @@ describe('dispatchTTS — URL del audio', () => {
     bus.on('tts:audio', (payload) => {
       path = payload.url;
     });
-    await dispatchTTS(bus, tts, cache, 'hola', 'neutral', 'me', 1, makeLogger());
+    await dispatchTTS(bus, tts, cache, 'hola', 'neutral', 'me', 't1', 1, makeLogger());
 
     const handler = createAudioRouteHandler(cache, makeLogger());
     const server = createServer((req, res) => {

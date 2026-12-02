@@ -46,6 +46,7 @@ import type {
   LoadedModules,
   Logger,
   MemoryEntry,
+  TurnOrigin,
   TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
@@ -235,7 +236,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           userId: payload.userId,
         }),
       );
-      await bus.emit('router:routed', { tier, userId: payload.userId });
+      await bus.emit('router:routed', { tier, userId: payload.userId, turnId: userEntryId });
 
       // 2. Lectura de memoria con timeout. Si tarda demasiado o devuelve
       //    vacío, procedemos sin contexto.
@@ -283,7 +284,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
                 },
                 // Si llega otro mensaje del dueño, un permiso pendiente se
                 // da por rechazado: no para la cola cinco minutos.
-                signals.ownerMovedOn,
+                { id: userEntryId, ownerMovedOn: signals.ownerMovedOn },
               ),
             }),
           );
@@ -299,6 +300,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           reason: classifyTurnFailure(err),
           tier: 'cloud',
           userId: payload.userId,
+          turnId: userEntryId,
         });
         effectiveTier = 'local';
         response = await timing.measure('llm', () => modules.llmLocal.generate(llmRequest));
@@ -316,6 +318,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         tier: effectiveTier,
         latencyMs,
         turnId: userEntryId,
+        origin: 'user',
       });
       child.debug(`turno completo en ${latencyMs}ms (tier=${effectiveTier})`);
 
@@ -343,12 +346,18 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           reply.text,
           emotion,
           payload.userId,
+          userEntryId,
           simulationSpeed,
           child,
           onAudio,
         ),
       );
-      await reportTurnTiming(bus, child, timing, userEntryId, payload.userId, effectiveTier);
+      await reportTurnTiming(bus, child, timing, {
+        turnId: userEntryId,
+        origin: 'user',
+        userId: payload.userId,
+        tier: effectiveTier,
+      });
       return 'replied';
     } catch (err) {
       const reason = classifyTurnFailure(err);
@@ -361,15 +370,18 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         reason,
         tier: 'local',
         userId: payload.userId,
+        turnId: userEntryId,
       });
       const latencyMs = Date.now() - startTime;
+      // La frase no la escribe ningún modelo: va sin `tier` y marcada.
       await bus.emit('llm:responded', {
         text: FALLBACK_RESPONSE,
         emotion: 'neutral',
         userId: payload.userId,
-        tier: 'local',
         latencyMs,
         turnId: userEntryId,
+        origin: 'user',
+        fallback: true,
       });
       await timing.measure('tts', () =>
         dispatchTTS(
@@ -379,12 +391,17 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           FALLBACK_RESPONSE,
           'neutral',
           payload.userId,
+          userEntryId,
           simulationSpeed,
           child,
           onAudio,
         ),
       );
-      await reportTurnTiming(bus, child, timing, userEntryId, payload.userId, 'local');
+      await reportTurnTiming(bus, child, timing, {
+        turnId: userEntryId,
+        origin: 'user',
+        userId: payload.userId,
+      });
       return 'failed';
     }
   };
@@ -436,23 +453,30 @@ function assertHasText(response: LLMResponse): void {
 
 /**
  * Deja en el log una línea con los tiempos del turno y los emite por el bus
- * (`turn:measured`). Va al final del turno, con la voz ya sintetizada.
+ * (`turn:measured`). Va al final del turno, con la voz ya sintetizada. Sin
+ * `tier`, el turno acabó con la frase de error.
  */
 async function reportTurnTiming(
   bus: IEventBus<EventMap>,
   logger: Logger,
   timing: TurnTiming,
-  turnId: string,
-  userId: string,
-  tier: 'local' | 'cloud',
+  turn: { turnId: string; origin: TurnOrigin; userId: string; tier?: 'local' | 'cloud' },
 ): Promise<void> {
+  const { turnId, origin, userId, tier } = turn;
   // Medir no puede estropear un turno que ya se entregó: si algo falla aquí,
   // se queda en un aviso.
   try {
     const stages = timing.stages();
     const totalMs = timing.elapsedMs();
-    logger.info(`turno ${turnId} (${tier}): ${formatTurnTiming(stages, totalMs)}`);
-    await bus.emit('turn:measured', { userId, turnId, tier, stages, totalMs });
+    logger.info(`turno ${turnId} (${tier ?? 'sin modelo'}): ${formatTurnTiming(stages, totalMs)}`);
+    await bus.emit('turn:measured', {
+      userId,
+      turnId,
+      origin,
+      ...(tier !== undefined ? { tier } : {}),
+      stages,
+      totalMs,
+    });
   } catch (err) {
     logger.warn('no se pudieron anotar los tiempos del turno', { err });
   }
@@ -609,8 +633,9 @@ function formatContext(recent: readonly MemoryEntry[], semantic: readonly Memory
  * delay proporcional al texto — así el resto del estado del cliente
  * (Orbe que vuelve a idle, subtítulos) se desbloquea aunque no haya audio.
  *
- * `onAudio` recibe el `audioId` justo antes de emitirlo, para quien quiera
- * seguirle la pista (la latencia hasta el primer audio).
+ * `turnId` es el turno del que es la voz. `onAudio` recibe el `audioId`
+ * justo antes de emitirlo, para quien quiera seguirle la pista (la latencia
+ * hasta el primer audio).
  *
  * Exportado para que el reporte hablado de self-dev (ADR 0023) reuse la misma
  * cadena TTS: el bootstrap lo llama desde el callback `announce`.
@@ -622,6 +647,7 @@ export async function dispatchTTS(
   text: string,
   emotion: EventMap['llm:responded']['emotion'],
   userId: string,
+  turnId: string,
   simulationSpeed: number,
   logger: Logger,
   onAudio?: (audioId: string) => void,
@@ -646,6 +672,7 @@ export async function dispatchTTS(
       audioId,
       mimeType,
       userId,
+      turnId,
     });
   } catch (err) {
     // Toda la cadena TTS falló. El cliente nunca recibe `tts:audio` ni

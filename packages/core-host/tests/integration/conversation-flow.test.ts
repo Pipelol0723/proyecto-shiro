@@ -498,7 +498,9 @@ describe('wireConversationFlow', () => {
         await bus.emit('user:message', { text: 'hola', userId: 'u1' });
         await flushPromises();
 
-        expect(failed).toEqual([{ reason, tier: 'cloud', userId: 'u1' }]);
+        expect(failed).toEqual([
+          { reason, tier: 'cloud', userId: 'u1', turnId: expect.any(String) as string },
+        ]);
         expect(order).toEqual(['llm:failed', 'llm:responded']);
         expect(responded[0]?.tier).toBe('local');
         dispose();
@@ -518,8 +520,13 @@ describe('wireConversationFlow', () => {
       await flushPromises();
 
       expect(failed).toEqual([
-        { reason: 'auth', tier: 'cloud', userId: 'u1' },
-        { reason: 'unavailable', tier: 'local', userId: 'u1' },
+        { reason: 'auth', tier: 'cloud', userId: 'u1', turnId: expect.any(String) as string },
+        {
+          reason: 'unavailable',
+          tier: 'local',
+          userId: 'u1',
+          turnId: expect.any(String) as string,
+        },
       ]);
       expect(order).toEqual(['llm:failed', 'llm:failed', 'llm:responded']);
       expect(responded[0]?.text).toMatch(/algo sali/i);
@@ -534,7 +541,7 @@ describe('wireConversationFlow', () => {
       await bus.emit('user:message', { text: 'hola', userId: 'u1' });
       await flushPromises();
 
-      expect(Object.keys(failed[0] ?? {}).sort()).toEqual(['reason', 'tier', 'userId']);
+      expect(Object.keys(failed[0] ?? {}).sort()).toEqual(['reason', 'tier', 'turnId', 'userId']);
       expect(JSON.stringify(failed)).not.toContain('localhost');
       dispose();
     });
@@ -547,7 +554,9 @@ describe('wireConversationFlow', () => {
       await bus.emit('user:message', { text: 'hola', userId: 'u1' });
       await flushPromises();
 
-      expect(failed).toEqual([{ reason: 'unknown', tier: 'local', userId: 'u1' }]);
+      expect(failed).toEqual([
+        { reason: 'unknown', tier: 'local', userId: 'u1', turnId: expect.any(String) as string },
+      ]);
       expect(responded[0]?.text).toMatch(/algo sali/i);
       dispose();
     });
@@ -1055,7 +1064,8 @@ describe('wireConversationFlow — tiempos del turno', () => {
     await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
     expect(measured).toHaveLength(1);
-    expect(measured[0]?.tier).toBe('local');
+    // No contestó ningún modelo: la medición no dice ninguno.
+    expect(measured[0]).not.toHaveProperty('tier');
     expect(measured[0]?.stages.llm).toBeDefined();
     expect(measured[0]?.stages.tts).toBeDefined();
     // No llegó a guardar ninguna respuesta.
@@ -1104,6 +1114,47 @@ describe('wireConversationFlow — primer audio', () => {
     cache.stop();
     dispose();
     info.mockRestore();
+  });
+});
+
+describe('wireConversationFlow — la voz dice de qué turno es', () => {
+  it.each([
+    ['de una respuesta', (): Partial<LoadedModules> => ({})],
+    [
+      'de la frase de error',
+      (): Partial<LoadedModules> => ({ llmLocal: makeLLM('llm:roto', { fail: true }) }),
+    ],
+  ])('la voz %s lleva el turnId de su turno', async (_name, overrides) => {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const cache = new AudioCache();
+    const tts: ITTSModule = {
+      id: 'tts:mock',
+      synthesize: () => Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+    };
+    const accepted: EventMap['turn:accepted'][] = [];
+    const audios: EventMap['tts:audio'][] = [];
+    bus.on('turn:accepted', (payload) => {
+      accepted.push(payload);
+    });
+    bus.on('tts:audio', (payload) => {
+      audios.push(payload);
+    });
+    const dispose = wireConversationFlow({
+      bus,
+      modules: makeModules({ tts, ...overrides() }),
+      systemPrompt: 'Eres Shiro.',
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      audioCache: cache,
+    });
+
+    await bus.emit('user:message', { text: 'hola', userId: 'me' });
+
+    expect(accepted).toHaveLength(1);
+    expect(audios.map((audio) => audio.turnId)).toEqual([accepted[0]?.turnId]);
+
+    cache.stop();
+    dispose();
   });
 });
 
@@ -1284,7 +1335,9 @@ describe('wireConversationFlow — respuesta vacía', () => {
 
     await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
-    expect(failed).toEqual([{ reason: 'empty', tier: 'local', userId: 'me' }]);
+    expect(failed).toEqual([
+      { reason: 'empty', tier: 'local', userId: 'me', turnId: expect.any(String) as string },
+    ]);
     expect(responded).toHaveLength(1);
     expect(responded[0]?.text.trim()).not.toBe('');
     expect(memory.saved.filter((entry) => entry.role === 'assistant')).toEqual([]);
@@ -1303,7 +1356,9 @@ describe('wireConversationFlow — respuesta vacía', () => {
 
     await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
-    expect(failed).toEqual([{ reason: 'empty', tier: 'cloud', userId: 'me' }]);
+    expect(failed).toEqual([
+      { reason: 'empty', tier: 'cloud', userId: 'me', turnId: expect.any(String) as string },
+    ]);
     expect(responded).toHaveLength(1);
     expect(responded[0]).toMatchObject({ text: 'aquí estoy', tier: 'local' });
 
@@ -1328,8 +1383,8 @@ describe('wireConversationFlow — respuesta vacía', () => {
     await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
     expect(failed).toEqual([
-      { reason: 'empty', tier: 'cloud', userId: 'me' },
-      { reason: 'empty', tier: 'local', userId: 'me' },
+      { reason: 'empty', tier: 'cloud', userId: 'me', turnId: expect.any(String) as string },
+      { reason: 'empty', tier: 'local', userId: 'me', turnId: expect.any(String) as string },
     ]);
     expect(responded).toHaveLength(1);
     expect(responded[0]?.text.trim()).not.toBe('');

@@ -582,9 +582,10 @@ la vía de iniciativa del plan.
 ## Nota 2026-12-02 — empieza IN-1
 
 - **Hecho:** la cola de turnos del §1, con `turn:accepted` y `turn:ended`. Los turnos del dueño pasan por ella, su mensaje se guarda al empezar el turno y un permiso pendiente se retira si llega otro mensaje suyo.
+- **Hecho:** los eventos de un turno llevan su `turnId` (§11): `router:routed`, `llm:responded`, `llm:failed`, `tts:audio`, `turn:measured` y la petición de permiso que nace de un turno. `llm:responded` y `turn:measured` dicen el origen. La frase de error va marcada con `fallback` y sin modelo, y la medición de un turno en el que no contestó ningún modelo tampoco dice ninguno.
 - **Precisiones al implementarlo**, dentro de lo que el §1 y el §2 dejaban abierto:
   - Un turno cancelado mientras espera conserva su sitio en la cola: su `turn:ended` sale cuando le toca.
   - Un turno que empieza con otro mensaje del dueño ya esperando se trata como si ese mensaje hubiera llegado con él en marcha.
   - Al cerrar el servidor, los turnos que esperaban se descartan sin `turn:ended`.
 - **Riesgo que trae la cola:** un turno que se cuelga para todo lo que viene detrás, y antes solo se paraba él. Hoy lo corta el tope de cada modelo: 60 segundos el local, y el del SDK la nube, que es de minutos. Se acota con un tope propio para la llamada a la nube y con `turn:cancel`, en los PR siguientes.
-- **Falta de IN-1:** `turn:cancel`, el `turnId` y el origen en los demás eventos, los avisos de self-dev como turnos del sistema, la voz de un turno que el dueño dejó atrás y «pensando» desde `turn:accepted` en el cliente.
+- **Falta de IN-1:** `turn:cancel`, los avisos de self-dev como turnos del sistema (ya dicen `origin: 'system'` y no llevan modelo, pero todavía no pasan por la cola), la voz de un turno que el dueño dejó atrás y «pensando» desde `turn:accepted` en el cliente.

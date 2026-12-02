@@ -113,7 +113,8 @@ export type CompanionAction =
       type: 'SHIRO_REPLY';
       text: string;
       emotion: Emotion;
-      tier: LLMTier;
+      /** Falta si el texto no lo escribió un modelo (aviso o frase de error). */
+      tier?: LLMTier;
       latencyMs: number;
       turnId?: string;
     }
@@ -220,7 +221,7 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
             role: 'shiro',
             text: action.text,
             emotion: action.emotion,
-            tier: action.tier,
+            ...(action.tier !== undefined && { tier: action.tier }),
             latencyMs: action.latencyMs,
             ...(action.turnId !== undefined && { turnId: action.turnId }),
             timestamp: new Date().toISOString(),

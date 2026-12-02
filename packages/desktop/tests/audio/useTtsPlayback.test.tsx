@@ -76,7 +76,13 @@ function makeFakeAudio(): FakeAudio {
   return fake;
 }
 
-const AUDIO_A = { url: '/audio/a.mp3', audioId: 'a', mimeType: 'audio/mpeg', userId: 'me' };
+const AUDIO_A = {
+  url: '/audio/a.mp3',
+  audioId: 'a',
+  mimeType: 'audio/mpeg',
+  userId: 'me',
+  turnId: 't1',
+};
 
 describe('useTtsPlayback — de qué servidor sale el audio (P-14)', () => {
   async function play(
@@ -100,7 +106,13 @@ describe('useTtsPlayback — de qué servidor sale el audio (P-14)', () => {
       { wrapper: wrap(bus) },
     );
     await act(async () => {
-      await bus.emit('tts:audio', { url, audioId: 'a', mimeType: 'audio/mpeg', userId: 'me' });
+      await bus.emit('tts:audio', {
+        url,
+        audioId: 'a',
+        mimeType: 'audio/mpeg',
+        userId: 'me',
+        turnId: 't1',
+      });
     });
     return { audio, ended };
   }
@@ -142,7 +154,13 @@ describe('useTtsPlayback — de qué servidor sale el audio (P-14)', () => {
       wrapper: wrap(bus),
     });
     await act(async () => {
-      await bus.emit('tts:audio', { url, audioId: 'a', mimeType: 'audio/mpeg', userId: 'me' });
+      await bus.emit('tts:audio', {
+        url,
+        audioId: 'a',
+        mimeType: 'audio/mpeg',
+        userId: 'me',
+        turnId: 't1',
+      });
       await bus.emit('tts:cancel', { audioId: 'a', userId: 'me' });
     });
     return { ended, created: factory.mock.calls.length };
@@ -187,6 +205,7 @@ describe('useTtsPlayback', () => {
         audioId: 'abc',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
 
@@ -219,6 +238,7 @@ describe('useTtsPlayback', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
 
@@ -257,6 +277,7 @@ describe('useTtsPlayback', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
 
@@ -291,6 +312,7 @@ describe('useTtsPlayback', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
     expect(audio.paused).toBe(false);
@@ -326,6 +348,7 @@ describe('useTtsPlayback', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
     expect(audio.paused).toBe(false);
@@ -359,6 +382,7 @@ describe('useTtsPlayback', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
 
@@ -410,6 +434,7 @@ describe('useTtsPlayback', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
 
@@ -446,6 +471,7 @@ describe('useTtsPlayback', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
 
@@ -615,6 +641,7 @@ describe('useTtsPlayback — primer audio (P-16)', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
     expect(started).toEqual([]);
@@ -643,6 +670,7 @@ describe('useTtsPlayback — primer audio (P-16)', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
 
@@ -677,6 +705,7 @@ describe('useTtsPlayback — primer audio (revisión de P-16)', () => {
         audioId,
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
 
     await act(async () => {
@@ -724,6 +753,7 @@ describe('useTtsPlayback — silenciar corta lo que suena (IN-F)', () => {
         audioId: 'a',
         mimeType: 'audio/mpeg',
         userId: 'me',
+        turnId: 't1',
       });
     });
     expect(audio.paused).toBe(false);

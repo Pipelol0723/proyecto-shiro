@@ -189,7 +189,12 @@ describe('core-host bootstrap end-to-end', () => {
       reports.push(report);
     });
 
-    await result.bus.emit('llm:failed', { reason: 'auth', tier: 'cloud', userId: 'me' });
+    await result.bus.emit('llm:failed', {
+      reason: 'auth',
+      tier: 'cloud',
+      userId: 'me',
+      turnId: 't1',
+    });
 
     await waitFor(() => reports.some((report) => report.readiness?.cloud === 'auth'), {
       timeoutMs: 8000,

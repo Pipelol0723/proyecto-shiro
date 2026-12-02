@@ -119,7 +119,7 @@ describe('del bus a la pantalla', () => {
       expect(screen.queryByRole('status')).toBeNull();
 
       await act(async () => {
-        await bus.emit('llm:failed', { reason, tier: 'cloud', userId: 'me' });
+        await bus.emit('llm:failed', { reason, tier: 'cloud', userId: 'me', turnId: 't1' });
       });
 
       expect(screen.getByRole('status').textContent).toMatch(text);
