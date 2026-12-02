@@ -212,7 +212,7 @@ Sin fechas. Status `Proposed`. La implementación entera depende de que el hito 
 
 Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §1 y su §12; es parte del paso IN-1 del [plan de mejora](../plan-mejora-2026-11.md).
 
-- Desde que los turnos pasan por una cola, un permiso sin contestar pararía hasta cinco minutos todo lo que viene detrás. Por eso, **si llega otro mensaje del dueño mientras su turno anterior espera una aprobación, esa aprobación se da por rechazada**: la acción no se ejecuta, el turno acaba y después se atiende el mensaje nuevo.
+- Desde que los turnos pasan por una cola, un permiso sin contestar pararía hasta cinco minutos todo lo que viene detrás. Por eso, **si llega otro mensaje del dueño mientras su turno anterior espera una aprobación, esa aprobación se da por rechazada**: la acción no se ejecuta y después se atiende el mensaje nuevo. El turno no se corta ahí: el modelo recibe que la acción no se hizo y todavía contesta, y esa respuesta sale antes de que empiece el mensaje nuevo.
 - Vale también para un turno que **empieza** con otro mensaje del dueño ya esperando: sus acciones `confirm` no llegan a preguntarse. Es la misma regla vista desde la cola: nunca se queda parada con un mensaje del dueño detrás.
 - El modelo y la memoria lo distinguen de un rechazo. Al modelo se le dice que llegó otro mensaje antes de la respuesta, y el turno `tool` guardado dice lo mismo, con `approved: false`.
 - Las acciones `auto` no cambian.

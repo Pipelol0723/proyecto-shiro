@@ -586,4 +586,5 @@ la vía de iniciativa del plan.
   - Un turno cancelado mientras espera conserva su sitio en la cola: su `turn:ended` sale cuando le toca.
   - Un turno que empieza con otro mensaje del dueño ya esperando se trata como si ese mensaje hubiera llegado con él en marcha.
   - Al cerrar el servidor, los turnos que esperaban se descartan sin `turn:ended`.
+- **Riesgo que trae la cola:** un turno que se cuelga para todo lo que viene detrás, y antes solo se paraba él. Hoy lo corta el tope de cada modelo: 60 segundos el local, y el del SDK la nube, que es de minutos. Se acota con un tope propio para la llamada a la nube y con `turn:cancel`, en los PR siguientes.
 - **Falta de IN-1:** `turn:cancel`, el `turnId` y el origen en los demás eventos, los avisos de self-dev como turnos del sistema, la voz de un turno que el dueño dejó atrás y «pensando» desde `turn:accepted` en el cliente.

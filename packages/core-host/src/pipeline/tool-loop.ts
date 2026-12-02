@@ -37,7 +37,7 @@ export type ToolTurnRecorder = (entry: MemoryEntry) => void;
 
 const RESULT_NO_APROBADO = 'El usuario no aprobó esta acción. No se ejecutó.';
 const RESULT_RETIRADO =
-  'El usuario envió otro mensaje antes de contestar a la petición de permiso. La acción no se ejecutó.';
+  'Llegó otro mensaje del usuario antes de que hubiera permiso para esta acción. No se ejecutó.';
 
 /** Trunca un string largo para no inflar previews ni resúmenes de memoria. */
 function truncate(value: string, max: number): string {
@@ -53,7 +53,9 @@ function previewArgs(args: unknown): string {
  * Construye el turno de memoria (rol `tool`) de una acción. El `text` es un
  * resumen en primera persona (alimenta contexto y embeddings); los detalles
  * estructurados van en `metadata` (ver {@link ToolTurnMetadata}). `withdrawn`
- * distingue el permiso que nadie llegó a contestar del que se rechazó.
+ * distingue el permiso que se rechazó del que no llegó a darse porque entró
+ * otro mensaje: puede que ni se preguntara, así que el texto no dice que se
+ * pidió.
  */
 function buildToolTurnEntry(
   tool: IToolModule,
@@ -66,7 +68,7 @@ function buildToolTurnEntry(
   const argsPreview = previewArgs(args);
   let text: string;
   if (approved === false && withdrawn) {
-    text = `Pedí permiso para ejecutar ${tool.id} con ${argsPreview}, pero me llegó otro mensaje tuyo antes de que contestaras, así que no lo hice.`;
+    text = `Iba a ejecutar ${tool.id} con ${argsPreview}, que necesita tu permiso, pero me llegó otro mensaje tuyo antes de tenerlo, así que no lo hice.`;
   } else if (approved === false) {
     text = `Pedí permiso para ejecutar ${tool.id} con ${argsPreview}, pero no me lo aprobaste, así que no lo hice.`;
   } else if (result.ok) {

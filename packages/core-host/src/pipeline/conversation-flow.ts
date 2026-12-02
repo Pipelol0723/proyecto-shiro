@@ -99,7 +99,7 @@ export interface WireConversationFlowOptions {
 /** Cuántos audios se recuerdan a la espera de que un cliente diga que suenan. */
 const MAX_PENDING_FIRST_AUDIO = 20;
 
-/** Un `messageId` más largo que esto no se devuelve: lo pone un cliente. */
+/** Un `messageId` vacío o más largo que esto no se devuelve: lo pone un cliente. */
 const MAX_MESSAGE_ID_LENGTH = 128;
 
 const FALLBACK_RESPONSE = 'Algo salió mal procesando tu mensaje. ¿Lo intentas de nuevo?';
@@ -399,7 +399,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     // El id del mensaje lo pone un cliente: solo se devuelve un texto corto.
     const messageId: unknown = payload.messageId;
     const echoed =
-      typeof messageId === 'string' && messageId.length <= MAX_MESSAGE_ID_LENGTH
+      typeof messageId === 'string' &&
+      messageId.length > 0 &&
+      messageId.length <= MAX_MESSAGE_ID_LENGTH
         ? { messageId }
         : {};
     await turns.enqueue({
