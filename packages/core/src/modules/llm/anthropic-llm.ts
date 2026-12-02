@@ -59,7 +59,8 @@ export const AnthropicLLMConfigSchema = z.object({
   /**
    * Tope de cada llamada a la API, en ms, reintentos del SDK incluidos.
    * Default 2 minutos. Vale para una respuesta de `max_tokens`: una llamada
-   * que pide más tokens (self-dev) tiene más tiempo, en proporción. Sin él
+   * que pide más tokens (self-dev) tiene más tiempo, en proporción, y una que
+   * pide menos tiene el mismo: el tope no baja del configurado. Sin él
    * mandaba el del SDK, que es de minutos por intento, y un turno colgado
    * para la cola de turnos (ADR 0036 §1).
    */
@@ -121,6 +122,9 @@ export interface AnthropicLLMOptions {
 // ─── Tool schema (input que el modelo debe satisfacer) ─────────────────
 
 const TOOL_NAME = 'respond';
+
+/** El mayor retraso que admite `setTimeout`: uno más largo se dispara al instante. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 function buildResponseToolSchema(): Record<string, unknown> {
   return {
@@ -230,7 +234,11 @@ export class AnthropicLLM implements ILLMModule {
   /**
    * Hace una llamada a la API con su tope de tiempo. El tope es el de la
    * config para `max_tokens` y crece en proporción si la llamada pide más.
-   * Cortar con la señal vale para la llamada entera: el SDK no la reintenta.
+   *
+   * Al cumplirse, la llamada se da por fallida en ese momento y además se
+   * corta con la señal, que el SDK no reintenta. No se espera a que el SDK
+   * la suelte: si estaba en la pausa entre dos reintentos, no mira la señal
+   * hasta que la pausa acaba.
    */
   private async callWithDeadline(
     maxTokens: number,
@@ -238,21 +246,28 @@ export class AnthropicLLM implements ILLMModule {
     call: (signal: AbortSignal) => Promise<Anthropic.Message>,
   ): Promise<Anthropic.Message> {
     const scale = Math.max(1, maxTokens / this.config.max_tokens);
-    const deadlineMs = Math.round(this.config.timeout_ms * scale);
+    const deadlineMs = Math.min(Math.round(this.config.timeout_ms * scale), MAX_TIMER_MS);
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-    }, deadlineMs);
-    try {
-      return await call(controller.signal);
-    } catch (err) {
-      if (controller.signal.aborted) {
-        throw new AnthropicLLMError(
-          `${failureMessage}: sin respuesta en ${String(deadlineMs)} ms`,
-          err,
-          'timeout',
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(
+          new AnthropicLLMError(
+            `${failureMessage}: sin respuesta en ${String(deadlineMs)} ms`,
+            undefined,
+            'timeout',
+          ),
         );
-      }
+        controller.abort();
+      }, deadlineMs);
+    });
+    try {
+      const request = call(controller.signal);
+      // La llamada cortada acaba fallando por su cuenta, ya sin nadie esperándola.
+      void request.catch(() => undefined);
+      return await Promise.race([request, deadline]);
+    } catch (err) {
+      if (err instanceof AnthropicLLMError) throw err;
       throw new AnthropicLLMError(failureMessage, err, sdkFailureReason(err));
     } finally {
       clearTimeout(timer);
