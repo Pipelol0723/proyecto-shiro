@@ -56,6 +56,15 @@ export const AnthropicLLMConfigSchema = z.object({
    * que el modelo entre en bucle pidiendo tools. Default 5.
    */
   max_tool_rounds: z.number().int().positive().default(5),
+  /**
+   * Tope de cada llamada a la API, en ms, reintentos del SDK incluidos.
+   * Default 2 minutos. Vale para una respuesta de `max_tokens`: una llamada
+   * que pide más tokens (self-dev) tiene más tiempo, en proporción, y una que
+   * pide menos tiene el mismo: el tope no baja del configurado. Sin él
+   * mandaba el del SDK, que es de minutos por intento, y un turno colgado
+   * para la cola de turnos (ADR 0036 §1).
+   */
+  timeout_ms: z.number().int().positive().default(120_000),
 });
 
 export type AnthropicLLMConfig = z.infer<typeof AnthropicLLMConfigSchema>;
@@ -113,6 +122,9 @@ export interface AnthropicLLMOptions {
 // ─── Tool schema (input que el modelo debe satisfacer) ─────────────────
 
 const TOOL_NAME = 'respond';
+
+/** El mayor retraso que admite `setTimeout`: uno más largo se dispara al instante. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 function buildResponseToolSchema(): Record<string, unknown> {
   return {
@@ -191,24 +203,24 @@ export class AnthropicLLM implements ILLMModule {
 
     const system = this.buildSystem(request);
 
-    let response: Anthropic.Message;
-    try {
-      response = await this.client.messages.create({
-        model: this.config.model,
-        max_tokens: this.config.max_tokens,
-        temperature: this.config.temperature,
-        ...(system.length > 0 ? { system } : {}),
-        messages: [{ role: 'user', content: request.text }],
-        tools: [respondTool()],
-        tool_choice: { type: 'tool', name: TOOL_NAME },
-      });
-    } catch (err) {
-      throw new AnthropicLLMError(
-        'AnthropicLLM: fallo al llamar a la API',
-        err,
-        sdkFailureReason(err),
-      );
-    }
+    const client = this.client;
+    const response = await this.callWithDeadline(
+      this.config.max_tokens,
+      'AnthropicLLM: fallo al llamar a la API',
+      (signal) =>
+        client.messages.create(
+          {
+            model: this.config.model,
+            max_tokens: this.config.max_tokens,
+            temperature: this.config.temperature,
+            ...(system.length > 0 ? { system } : {}),
+            messages: [{ role: 'user', content: request.text }],
+            tools: [respondTool()],
+            tool_choice: { type: 'tool', name: TOOL_NAME },
+          },
+          { signal },
+        ),
+    );
 
     const { text, emotion } = this.extractToolUse(response);
 
@@ -217,6 +229,49 @@ export class AnthropicLLM implements ILLMModule {
       emotion,
       tokensUsed: response.usage.input_tokens + response.usage.output_tokens,
     };
+  }
+
+  /**
+   * Hace una llamada a la API con su tope de tiempo. El tope es el de la
+   * config para `max_tokens` y crece en proporción si la llamada pide más.
+   *
+   * Al cumplirse, la llamada se da por fallida en ese momento y además se
+   * corta con la señal, que el SDK no reintenta. No se espera a que el SDK
+   * la suelte: si estaba en la pausa entre dos reintentos, no mira la señal
+   * hasta que la pausa acaba.
+   */
+  private async callWithDeadline(
+    maxTokens: number,
+    failureMessage: string,
+    call: (signal: AbortSignal) => Promise<Anthropic.Message>,
+  ): Promise<Anthropic.Message> {
+    const scale = Math.max(1, maxTokens / this.config.max_tokens);
+    const deadlineMs = Math.min(Math.round(this.config.timeout_ms * scale), MAX_TIMER_MS);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(
+          new AnthropicLLMError(
+            `${failureMessage}: sin respuesta en ${String(deadlineMs)} ms`,
+            undefined,
+            'timeout',
+          ),
+        );
+        controller.abort();
+      }, deadlineMs);
+    });
+    try {
+      const request = call(controller.signal);
+      // La llamada cortada acaba fallando por su cuenta, ya sin nadie esperándola.
+      void request.catch(() => undefined);
+      return await Promise.race([request, deadline]);
+    } catch (err) {
+      if (err instanceof AnthropicLLMError) throw err;
+      throw new AnthropicLLMError(failureMessage, err, sdkFailureReason(err));
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -254,24 +309,23 @@ export class AnthropicLLM implements ILLMModule {
     let totalTokens = 0;
 
     for (let round = 0; round < maxRounds; round++) {
-      let response: Anthropic.Message;
-      try {
-        response = await client.messages.create({
-          model: this.config.model,
-          max_tokens: maxTokens,
-          temperature: this.config.temperature,
-          ...(system.length > 0 ? { system } : {}),
-          messages,
-          tools,
-          tool_choice: { type: 'any' },
-        });
-      } catch (err) {
-        throw new AnthropicLLMError(
-          'AnthropicLLM: fallo al llamar a la API (tool loop)',
-          err,
-          sdkFailureReason(err),
-        );
-      }
+      const response = await this.callWithDeadline(
+        maxTokens,
+        'AnthropicLLM: fallo al llamar a la API (tool loop)',
+        (signal) =>
+          client.messages.create(
+            {
+              model: this.config.model,
+              max_tokens: maxTokens,
+              temperature: this.config.temperature,
+              ...(system.length > 0 ? { system } : {}),
+              messages,
+              tools,
+              tool_choice: { type: 'any' },
+            },
+            { signal },
+          ),
+      );
       totalTokens += response.usage.input_tokens + response.usage.output_tokens;
       // Un tool_use grande (p.ej. `fs:write` de un archivo entero) truncado por
       // `max_tokens` llega con el JSON de args incompleto → la tool falla con

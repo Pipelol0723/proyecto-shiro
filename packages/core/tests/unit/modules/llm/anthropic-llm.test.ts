@@ -389,3 +389,146 @@ describe('AnthropicLLM', () => {
     });
   });
 });
+
+describe('AnthropicLLM — tope de tiempo de cada llamada', () => {
+  const noTools = { tools: [], executeTool: () => Promise.resolve({ ok: true, output: '' }) };
+
+  /** Una API que no contesta: la llamada solo acaba si se la cortan. */
+  function hangingClient(): Anthropic {
+    const create: ReturnType<typeof vi.fn> = vi.fn();
+    create.mockImplementation(
+      (_params: unknown, options?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => {
+            reject(new Anthropic.APIUserAbortError());
+          });
+        }),
+    );
+    return makeMockClient(create);
+  }
+
+  /** Lanza la llamada y dice si ya acabó, sin esperarla. */
+  function track(call: Promise<unknown>): { done: () => boolean; failure: Promise<unknown> } {
+    let settled = false;
+    const failure = call
+      .catch((err: unknown) => err)
+      .finally(() => {
+        settled = true;
+      });
+    return { done: () => settled, failure };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('por defecto, cada llamada tiene dos minutos', () => {
+    expect(AnthropicLLMConfigSchema.parse({}).timeout_ms).toBe(120_000);
+  });
+
+  it('si la API no contesta a tiempo, corta la llamada y el motivo es «timeout»', async () => {
+    vi.useFakeTimers();
+    const llm = new AnthropicLLM({ timeout_ms: 5_000 }, makeDeps(), { client: hangingClient() });
+
+    const call = track(llm.generate({ text: 'hola' }));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(call.done()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    const err = await call.failure;
+    expect(err).toBeInstanceOf(AnthropicLLMError);
+    expect(classifyTurnFailure(err)).toBe('timeout');
+  });
+
+  it('en el loop de herramientas, cada vuelta tiene su tope', async () => {
+    vi.useFakeTimers();
+    const llm = new AnthropicLLM({ timeout_ms: 5_000 }, makeDeps(), { client: hangingClient() });
+
+    const call = track(llm.generateWithTools({ text: 'hola' }, noTools));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(classifyTurnFailure(await call.failure)).toBe('timeout');
+  });
+
+  it('una llamada que pide más tokens tiene más tiempo, en proporción', async () => {
+    vi.useFakeTimers();
+    const llm = new AnthropicLLM({ timeout_ms: 5_000, max_tokens: 1_000 }, makeDeps(), {
+      client: hangingClient(),
+    });
+
+    // Cuatro veces los tokens de la config: cuatro veces el tope.
+    const call = track(llm.generateWithTools({ text: 'x' }, { ...noTools, maxTokens: 4_000 }));
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(call.done()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(classifyTurnFailure(await call.failure)).toBe('timeout');
+  });
+
+  it('el tope se cumple aunque la llamada cortada tarde en soltarse', async () => {
+    vi.useFakeTimers();
+    // El SDK, si está esperando para reintentar, no mira la señal hasta que
+    // acaba la espera: aquí la llamada no acaba nunca.
+    const create: ReturnType<typeof vi.fn> = vi.fn();
+    create.mockImplementation(() => new Promise(() => undefined));
+    const llm = new AnthropicLLM({ timeout_ms: 5_000 }, makeDeps(), {
+      client: makeMockClient(create),
+    });
+
+    const call = track(llm.generate({ text: 'hola' }));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(call.done()).toBe(true);
+    expect(classifyTurnFailure(await call.failure)).toBe('timeout');
+  });
+
+  it('un tope mayor de lo que admite un temporizador no corta la llamada al instante', async () => {
+    vi.useFakeTimers();
+    // 2 000 000 s por cuatro veces los tokens pasa de 2^31 ms: un
+    // temporizador con ese retraso se dispara al milisegundo.
+    const llm = new AnthropicLLM({ timeout_ms: 2_000_000_000, max_tokens: 1_000 }, makeDeps(), {
+      client: hangingClient(),
+    });
+
+    const call = track(llm.generateWithTools({ text: 'x' }, { ...noTools, maxTokens: 4_000 }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(call.done()).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(2_147_483_647);
+    expect(classifyTurnFailure(await call.failure)).toBe('timeout');
+  });
+
+  it('una llamada que falla tampoco deja el temporizador puesto', async () => {
+    vi.useFakeTimers();
+    const create: ReturnType<typeof vi.fn> = vi.fn();
+    create.mockRejectedValue(new Error('boom'));
+    const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+
+    await expect(llm.generate({ text: 'hola' })).rejects.toBeInstanceOf(AnthropicLLMError);
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('una llamada que contesta a tiempo no deja el temporizador puesto', async () => {
+    vi.useFakeTimers();
+    const create: ReturnType<typeof vi.fn> = vi.fn();
+    create.mockResolvedValue(
+      makeMockMessage([
+        {
+          type: 'tool_use',
+          id: 'tu_1',
+          name: 'respond',
+          input: { text: 'ok', emotion: 'neutral' },
+        },
+      ] as Anthropic.Message['content']),
+    );
+    const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+
+    await llm.generate({ text: 'hola' });
+
+    expect(create.mock.calls[0]?.[1]).toMatchObject({
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
