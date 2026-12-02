@@ -28,6 +28,25 @@ afterEach(() => {
 });
 
 describe('createApprovalGate', () => {
+  it('la petición de un turno lleva su turnId; la que no es de un turno, no', async () => {
+    const bus = makeBus();
+    const gate = createApprovalGate(bus, new Logger('error'));
+    const asked: EventMap['tool:requires-approval'][] = [];
+    bus.on('tool:requires-approval', (p) => {
+      asked.push(p);
+    });
+
+    void gate.requestApproval({ ...req, turnId: 't1' });
+    void gate.requestApproval(req);
+    await vi.waitFor(() => {
+      expect(asked).toHaveLength(2);
+    });
+
+    expect(asked[0]?.turnId).toBe('t1');
+    expect(asked[1]).not.toHaveProperty('turnId');
+    gate.dispose();
+  });
+
   it('una petición retirada mientras esperaba resuelve false y ya no admite respuesta', async () => {
     const bus = makeBus();
     const gate = createApprovalGate(bus, new Logger('error'));

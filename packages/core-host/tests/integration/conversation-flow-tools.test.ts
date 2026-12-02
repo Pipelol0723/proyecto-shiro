@@ -307,7 +307,9 @@ describe('wireConversationFlow — rama de herramientas', () => {
 
     await bus.emit('user:message', { text: 'lee a.txt', userId: 'u1' });
 
-    expect(failed).toEqual([{ reason: 'unknown', tier: 'cloud', userId: 'u1' }]);
+    expect(failed).toEqual([
+      { reason: 'unknown', tier: 'cloud', userId: 'u1', turnId: expect.any(String) },
+    ]);
     expect(execute).not.toHaveBeenCalled();
     expect(llmLocal.toolRequests).toHaveLength(0);
     expect(llmLocal.requests).toHaveLength(1);
@@ -338,7 +340,9 @@ describe('wireConversationFlow — rama de herramientas', () => {
 
     expect(execute).toHaveBeenCalledOnce();
     expect(memory.saved.map((entry) => entry.role)).toEqual(['user', 'tool', 'assistant']);
-    expect(failed).toEqual([{ reason: 'unknown', tier: 'cloud', userId: 'u1' }]);
+    expect(failed).toEqual([
+      { reason: 'unknown', tier: 'cloud', userId: 'u1', turnId: expect.any(String) },
+    ]);
     expect(responded.map((p) => p.text)).toEqual(['respondo yo']);
     expect(responded[0]).toMatchObject({ tier: 'local' });
   });
@@ -360,7 +364,9 @@ describe('wireConversationFlow — rama de herramientas', () => {
 
     await bus.emit('user:message', { text: 'lee a.txt', userId: 'u1' });
 
-    expect(failed).toEqual([{ reason: 'empty', tier: 'cloud', userId: 'u1' }]);
+    expect(failed).toEqual([
+      { reason: 'empty', tier: 'cloud', userId: 'u1', turnId: expect.any(String) },
+    ]);
     expect(responded.map((p) => p.text)).toEqual(['respondo yo']);
     // Lo vacío no se guarda: solo el mensaje del dueño y la respuesta del local.
     expect(memory.saved.map((entry) => entry.text)).toEqual(['lee a.txt', 'respondo yo']);
@@ -566,5 +572,67 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
 
     expect(responded).toHaveLength(1);
     expect(ended.map((p) => p.outcome)).toEqual(['failed']);
+  });
+});
+
+describe('wireConversationFlow — los eventos de un turno llevan su id y su origen', () => {
+  const broken = (id: string) =>
+    makeFakeLLM(id, {
+      response: () => {
+        throw new Error('caído');
+      },
+    });
+
+  it('lo que el turno emite lleva su turnId, y la respuesta y los tiempos, su origen', async () => {
+    const { bus, accepted, responded, measured } = setup({});
+    const routed: EventMap['router:routed'][] = [];
+    bus.on('router:routed', (p) => {
+      routed.push(p);
+    });
+
+    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+    const turnId = accepted[0]?.turnId;
+    expect(turnId).toEqual(expect.any(String));
+    expect(routed).toEqual([{ tier: 'local', userId: 'u1', turnId }]);
+    expect(responded[0]).toMatchObject({ turnId, origin: 'user', tier: 'local' });
+    expect(responded[0]).not.toHaveProperty('fallback');
+    expect(measured[0]).toMatchObject({ turnId, origin: 'user', tier: 'local' });
+  });
+
+  it('la frase de error va marcada como fallback y sin modelo, y los fallos llevan el turnId', async () => {
+    const { bus, accepted, responded, failed, measured } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud: broken('llm:cloud-fake'),
+      llmLocal: broken('llm:local-fake'),
+    });
+
+    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+    const turnId = accepted[0]?.turnId;
+    expect(failed.map((p) => p.turnId)).toEqual([turnId, turnId]);
+    expect(responded).toHaveLength(1);
+    expect(responded[0]).toMatchObject({ turnId, origin: 'user', fallback: true });
+    // Esa frase no la escribió ningún modelo.
+    expect(responded[0]).not.toHaveProperty('tier');
+    expect(measured[0]).toMatchObject({ turnId, origin: 'user' });
+    expect(measured[0]).not.toHaveProperty('tier');
+  });
+
+  it('la petición de permiso lleva el turnId de su turno', async () => {
+    const llmCloud = makeFakeLLM('llm:cloud-fake', {
+      toolScript: [{ name: 'fs_write', args: { path: 'a.txt', content: 'x' } }],
+    });
+    const { bus, accepted, approvalRequests } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud,
+      tools: registryWith([writeTool()]),
+    });
+    answerApprovals(bus, false);
+
+    await bus.emit('user:message', { text: 'escribe a.txt', userId: 'u1' });
+
+    expect(approvalRequests).toHaveLength(1);
+    expect(approvalRequests[0]?.turnId).toBe(accepted[0]?.turnId);
   });
 });

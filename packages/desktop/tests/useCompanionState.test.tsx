@@ -312,6 +312,29 @@ describe('useCompanionState — llm:failed', () => {
   });
 });
 
+describe('useCompanionState — respuestas sin modelo (ADR 0036)', () => {
+  it('un aviso del sistema, que no trae nivel, entra en el chat sin etiqueta de modelo', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      await bus.emit('llm:responded', {
+        text: 'He terminado la propuesta.',
+        emotion: 'neutral',
+        userId: 'me',
+        latencyMs: 0,
+        turnId: 's1',
+        origin: 'system',
+      });
+    });
+
+    const [state] = result.current;
+    expect(state.history).toHaveLength(1);
+    expect(state.history[0]).toMatchObject({ role: 'shiro', turnId: 's1' });
+    expect(state.history[0]).not.toHaveProperty('tier');
+  });
+});
+
 describe('useCompanionState — tiempos del turno (P-16)', () => {
   it('los tiempos de turn:measured acaban en la respuesta de ese mismo turno', async () => {
     const bus = makeBus();
