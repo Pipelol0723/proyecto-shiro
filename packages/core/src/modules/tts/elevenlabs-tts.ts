@@ -190,8 +190,9 @@ export class ElevenLabsTTS implements ITTSModule {
     const abort = (): void => {
       controller.abort();
     };
-    const timeout = setTimeout(abort, this.config.timeout_ms);
+    // Primero la escucha: si registrarla fallara, no queda un temporizador armado.
     cancel?.addEventListener('abort', abort, { once: true });
+    const timeout = setTimeout(abort, this.config.timeout_ms);
     try {
       return await this.requestAudio(url, JSON.stringify(body), this.apiKey, controller.signal);
     } finally {
