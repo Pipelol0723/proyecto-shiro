@@ -41,7 +41,7 @@ test('valida el texto y la emoción de una respuesta estructurada', () => {
     assert.deepEqual(validateResponse(raw, emotions), { valid: false });
   }
   // Unos corchetes o unas llaves sueltas en una frase no son un JSON anidado.
-  for (const text of ['Mira: [1, 2]', 'Entre {llaves} y ya']) {
+  for (const text of ['Mira: [1, 2]', 'Entre {llaves} y ya', 'Un {} vacío']) {
     assert.equal(validateResponse(reply(text), emotions).valid, true);
   }
 });
@@ -136,6 +136,7 @@ test('construye la tabla y compara las primeras respuestas en orden', () => {
         ...missing,
         model: 'roto',
         samples: [{ ...sample, valid: false, raw: '{"text": "Hol', truncated: true }],
+        failed: 2,
         error: null,
       },
       missing,
@@ -150,7 +151,7 @@ test('construye la tabla y compara las primeras respuestas en orden', () => {
     /## ¿Qué tal\?\n\n\*\*primero\*\*\n\nEmoción: neutral\n\n> ¡Hola!\n\n\*\*segundo\*\*\n\nEmoción: neutral\n\n> Todo bien\./,
   );
   assert.ok(markdown.includes('Respuesta cortada por longitud: `{"text": "Hol`'));
-  assert.ok(markdown.includes('| roto | — | 40 | 16 | 700 | 700 | 8 | 0/1 |'));
+  assert.ok(markdown.includes('| roto | — | 40 | 16 | 700 | 700 | 8 | 0/3 |'));
   assert.ok(markdown.includes('HTTP 404'));
   assert.ok(!markdown.includes('Segunda repetición'));
 });

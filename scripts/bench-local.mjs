@@ -13,7 +13,7 @@ const HELP = `Uso: npm run bench:local -- --models a,b,c [opciones]
   --timeout S    Segundos de espera por petición (300)
   --no-context   Omite el mensaje de memoria`;
 const SUMMARY_COLUMNS =
-  'Modelo | Carga en frío (s) | Tokens del prompt (mediana) | Tokens/s (mediana) | Turno en ms (mediana) | Turno en ms (p90) | Tokens de respuesta (mediana) | JSON válidos | VRAM usada (MB) | SIZE | PROCESSOR';
+  'Modelo | Carga en frío (s) | Tokens del prompt (mediana) | Tokens/s (mediana) | Turno en ms (mediana) | Turno en ms (p90) | Tokens de respuesta (mediana) | JSON válidos | VRAM en uso, toda la GPU (MB) | SIZE | PROCESSOR';
 const NS_PER_SECOND = 1_000_000_000;
 // Los valores por defecto de OllamaLLM en la app, más una semilla para poder repetir la medida.
 const OPTIONS = { temperature: 0.7, num_ctx: 4096, num_predict: 1024, seed: 42 };
@@ -111,7 +111,7 @@ export function validateResponse(raw, emotions) {
   for (const start of text.matchAll(/\{/g)) {
     for (const end of text.slice(start.index).matchAll(/\}/g)) {
       const inner = parseJson(text.slice(start.index, start.index + end.index + 1));
-      if (inner && typeof inner === 'object') return { valid: false };
+      if (inner && typeof inner === 'object' && Object.keys(inner).length) return { valid: false };
     }
   }
   return { valid: true, text, emotion };
@@ -134,7 +134,8 @@ export function parseOllamaPs(stdout) {
 /**
  * @typedef {{ model: string, cold: Awaited<ReturnType<typeof measureChat>> | null,
  * samples: Sample[], ollamaPs: ReturnType<typeof parseOllamaPs>[number] | null,
- * vram: { used: number, total: number }[] | null, error: string | null }} ModelResult
+ * vram: { used: number, total: number }[] | null, error: string | null,
+ * failed?: number, unloaded?: boolean }} ModelResult
  */
 
 /** @param {number | null} value */
@@ -145,7 +146,7 @@ const escapeCell = (text) => text.replaceAll('|', '\\|').replace(/\r?\n/g, ' ');
 /** @param {ModelResult[]} models */
 function buildSummary(models) {
   const columns = SUMMARY_COLUMNS.split(' | ');
-  const rows = models.map(({ model, cold, samples, ollamaPs, vram, error }) => {
+  const rows = models.map(({ model, cold, samples, ollamaPs, vram, error, failed = 0 }) => {
     const rates = samples.flatMap(({ eval_count, eval_duration }) =>
       eval_count !== null && eval_duration && eval_duration > 0
         ? [(eval_count * NS_PER_SECOND) / eval_duration]
@@ -161,7 +162,7 @@ function buildSummary(models) {
       display(median(wall)),
       display(p90(wall)),
       display(median(samples.flatMap(({ eval_count }) => eval_count ?? []))),
-      `${samples.filter((sample) => sample.valid).length}/${samples.length}`,
+      `${samples.filter((sample) => sample.valid).length}/${samples.length + failed}`,
       vram?.map(({ used }) => used).join(', ') ?? '—',
       ollamaPs?.size ?? '—',
       ollamaPs?.processor ?? '—',
@@ -193,7 +194,7 @@ export function buildMarkdown({ prompts, models }) {
           '',
         );
       } else {
-        const shown = sample?.raw.replace(/\s+/g, ' ').slice(0, 300);
+        const shown = sample?.raw.replace(/\s+/g, ' ').replaceAll('`', "'").slice(0, 300);
         const why = sample?.truncated ? 'Respuesta cortada por longitud' : 'JSON inválido';
         lines.push(sample ? `${why}: \`${shown}\`` : 'Sin respuesta.', '');
       }
@@ -245,9 +246,10 @@ async function unloadModels(host) {
   // La descarga no es inmediata: sin esperar, la carga en frío siguiente mediría de menos.
   for (let attempt = 0; attempt < 30; attempt++) {
     const ps = /** @type {{models: unknown[]}} */ (await request(host, '/api/ps'));
-    if (!ps.models.length) return;
+    if (!ps.models.length) return true;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
+  return false;
 }
 
 /** @param {string} command @param {string[]} args @param {NodeJS.ProcessEnv} [env] */
@@ -351,15 +353,25 @@ export async function main(argv) {
         );
       let phase = 'Descarga de modelos cargados';
       try {
-        await unloadModels(args.host);
+        result.unloaded = await unloadModels(args.host);
+        if (!result.unloaded)
+          console.warn(`${model}: seguía habiendo un modelo cargado; la carga en frío no lo es.`);
         phase = 'Carga en frío';
         result.cold = await chat(prompts[0]);
         phase = 'Calentamiento';
         await chat(prompts[0]);
+        let streak = 0;
         for (const [promptIndex, prompt] of prompts.entries()) {
           for (let repetition = 1; repetition <= args.reps; repetition++) {
             phase = `Mensaje ${promptIndex + 1}, repetición ${repetition}`;
-            result.samples.push({ promptIndex, repetition, ...(await chat(prompt, repetition)) });
+            try {
+              result.samples.push({ promptIndex, repetition, ...(await chat(prompt, repetition)) });
+              streak = 0;
+            } catch (error) {
+              result.failed = (result.failed ?? 0) + 1;
+              if (++streak === 2) throw error;
+              result.error ??= `${phase}: ${error instanceof Error ? error.message : String(error)}`;
+            }
           }
         }
       } catch (error) {
@@ -379,7 +391,7 @@ export async function main(argv) {
     writeFileSync(`${base}.json`, `${JSON.stringify(report, null, 2)}\n`);
     writeFileSync(`${base}.md`, buildMarkdown(report));
     console.log(buildSummary(models));
-    return 0;
+    return models.some(({ samples }) => samples.length) ? 0 : 1;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
@@ -388,7 +400,7 @@ export async function main(argv) {
 
 function isMainModule() {
   try {
-    return process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename;
+    return process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename);
   } catch {
     return false;
   }
