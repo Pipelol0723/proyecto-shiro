@@ -268,3 +268,36 @@ describe('makeToolExecutor — turno cancelado (ADR 0036 §2)', () => {
     expect(recorded).toEqual([]);
   });
 });
+
+describe('makeToolExecutor — cancelado con el permiso concedido (ADR 0036 §2)', () => {
+  it('si el «sí» llega a la vez que la cancelación, la acción no empieza', async () => {
+    const exec = vi.fn(() => Promise.resolve({ ok: true, output: 'x' }));
+    const reg = registryWith([
+      fakeTool({ id: 'fs:write', name: 'fs_write', permissionTier: 'confirm', execute: exec }),
+    ]);
+    const cancel = new AbortController();
+    const gate: ApprovalGate = {
+      requestApproval: vi.fn(() => {
+        cancel.abort();
+        return Promise.resolve(true);
+      }),
+      dispose: vi.fn(),
+    };
+    const recorded: MemoryEntry[] = [];
+    const run = makeToolExecutor(
+      reg,
+      ctx(),
+      new Logger('error'),
+      gate,
+      (entry) => recorded.push(entry),
+      { id: 't1', cancelled: cancel.signal },
+    );
+
+    const res = await run('fs_write', { path: 'a.txt' });
+
+    expect(exec).not.toHaveBeenCalled();
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain('cancel');
+    expect(recorded).toEqual([]);
+  });
+});

@@ -16,7 +16,7 @@ import type {
   LoadedModules,
 } from '@proyecto-shiro/core';
 import { AudioCache } from '../../src/audio/audio-cache.js';
-import { wireConversationFlow } from '../../src/pipeline/conversation-flow.js';
+import { dispatchTTS, wireConversationFlow } from '../../src/pipeline/conversation-flow.js';
 import {
   deferred,
   fakeTool,
@@ -45,6 +45,10 @@ function setup(overrides: Partial<LoadedModules>, audioCache?: AudioCache) {
   const ended: EventMap['turn:ended'][] = [];
   const audios: EventMap['tts:audio'][] = [];
   const audioEnded: EventMap['tts:audio-ended'][] = [];
+  const measured: EventMap['turn:measured'][] = [];
+  bus.on('turn:measured', (p) => {
+    measured.push(p);
+  });
   bus.on('llm:responded', (p) => {
     responded.push(p);
   });
@@ -94,6 +98,7 @@ function setup(overrides: Partial<LoadedModules>, audioCache?: AudioCache) {
     ended,
     audios,
     audioEnded,
+    measured,
     cancel,
     roles,
   };
@@ -106,6 +111,12 @@ const hangUntilCut = (request: LLMRequest): Promise<void> =>
       reject(new Error('llamada cancelada'));
     });
   });
+
+/** Una voz que contesta en el acto. */
+const quickTts: ITTSModule = {
+  id: 'tts:quick',
+  synthesize: () => Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+};
 
 describe('turn:cancel — con el modelo pensando', () => {
   it('corta la llamada al modelo y el turno acaba como cancelado, sin respuesta ni frase de error', async () => {
@@ -302,7 +313,7 @@ describe('turn:cancel — con el texto ya entregado', () => {
         return { audio: Buffer.from([1]), mimeType: 'audio/mpeg' };
       },
     };
-    const { bus, responded, ended, audios, audioEnded, cancel, roles } = setup(
+    const { bus, responded, ended, audios, audioEnded, measured, cancel, roles } = setup(
       { tts },
       new AudioCache(),
     );
@@ -310,7 +321,7 @@ describe('turn:cancel — con el texto ya entregado', () => {
     const turn = bus.emit('user:message', { text: 'hola', userId: 'u1' });
     await synthesizing.promise;
     await cancel();
-    ttsGate.resolve();
+    // El turno no espera a la síntesis, que sigue colgada cuando acaba.
     await turn;
 
     expect(responded).toHaveLength(1);
@@ -319,6 +330,100 @@ describe('turn:cancel — con el texto ya entregado', () => {
     // Sin audio, el cliente sale de «hablando» con este aviso.
     expect(audioEnded).toEqual([{ userId: 'u1' }]);
     expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
+    // Un turno cancelado no anota sus tiempos.
+    expect(measured).toEqual([]);
+
+    // La voz que llega tarde se tira.
+    ttsGate.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(audios).toEqual([]);
+    expect(audioEnded).toHaveLength(1);
+  });
+
+  it('si la voz falla con el turno ya cancelado, cuenta como callada', async () => {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const audioEnded: EventMap['tts:audio-ended'][] = [];
+    bus.on('tts:audio-ended', (p) => {
+      audioEnded.push(p);
+    });
+    const cancel = new AbortController();
+    // Guardar el audio falla justo cuando llega la cancelación.
+    const cache = new AudioCache();
+    vi.spyOn(cache, 'put').mockImplementation(() => {
+      cancel.abort();
+      throw new Error('sin sitio');
+    });
+
+    const muted = await dispatchTTS(
+      bus,
+      quickTts,
+      cache,
+      'hola',
+      'neutral',
+      'u1',
+      't1',
+      0,
+      makeLogger(),
+      undefined,
+      cancel.signal,
+    );
+
+    expect(muted).toBe(true);
+    await vi.waitFor(() => {
+      expect(audioEnded).toEqual([{ userId: 'u1' }]);
+    });
+  });
+});
+
+describe('turn:cancel — mientras el turno avisa de un fallo', () => {
+  const broken = (): Promise<void> => Promise.reject(new Error('modelo caído'));
+
+  it('cancelado al avisar del fallo de la nube, no se llama al modelo local', async () => {
+    const llmCloud = makeFakeLLM('llm:cloud-fake', { hold: broken });
+    const llmLocal = makeFakeLLM('llm:local-fake');
+    const { bus, responded, failed, ended, cancel } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud,
+      llmLocal,
+    });
+    // La cancelación llega mientras el aviso del fallo sale por el bus.
+    bus.on('llm:failed', () => cancel());
+
+    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+    expect(failed).toMatchObject([{ tier: 'cloud' }]);
+    expect(llmLocal.requests).toEqual([]);
+    expect(responded).toEqual([]);
+    expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
+  });
+
+  it('cancelado al avisar del fallo del modelo local, no dice la frase de error', async () => {
+    const llmLocal = makeFakeLLM('llm:local-fake', { hold: broken });
+    const { bus, responded, failed, ended, cancel } = setup({ llmLocal });
+    bus.on('llm:failed', () => cancel());
+
+    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+    expect(failed).toMatchObject([{ tier: 'local' }]);
+    expect(responded).toEqual([]);
+    expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
+  });
+
+  it('cancelado con la frase de error ya entregada, su voz no sale y acaba como cancelado', async () => {
+    const llmLocal = makeFakeLLM('llm:local-fake', { hold: broken });
+    const { bus, responded, ended, audios, audioEnded, measured, cancel } = setup(
+      { llmLocal, tts: quickTts },
+      new AudioCache(),
+    );
+    bus.on('llm:responded', () => cancel());
+
+    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+    expect(responded).toMatchObject([{ fallback: true }]);
+    expect(audios).toEqual([]);
+    expect(audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
+    expect(measured).toEqual([]);
   });
 });
 
