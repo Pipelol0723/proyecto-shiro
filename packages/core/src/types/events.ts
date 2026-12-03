@@ -269,6 +269,13 @@ export interface EventMap {
    */
   'turn:ended': { turnId: string; origin: TurnOrigin; outcome: TurnOutcome; userId: string };
 
+  /**
+   * Un cliente pide parar un turno, esté en la cola o en marcha (ADR 0036
+   * §2). El turno acaba con su `turn:ended`, que dice `cancelled`. Con un
+   * turno que ya acabó o que no existe no pasa nada.
+   */
+  'turn:cancel': { turnId: string; userId: string };
+
   // ─── Tiempos del turno ──────────────────────────────────────────────
   /**
    * Cuánto tardó cada etapa de un turno, en milisegundos. Lo emite el

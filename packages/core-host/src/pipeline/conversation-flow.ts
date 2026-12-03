@@ -213,6 +213,14 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     const onAudio = (audioId: string): void => {
       trackFirstAudio(audioId, userEntryId, timing);
     };
+    // Cancelado (ADR 0036 §2): el turno no entrega nada más. Se mira después
+    // de cada espera. Una función, no una lectura directa: TypeScript daría
+    // por hecho que la señal sigue como en la comprobación anterior.
+    const cancelled = (): boolean => signals.cancelled.aborted;
+    const endCancelled = (): TurnOutcome => {
+      child.info(`turno ${userEntryId} cancelado`);
+      return 'cancelled';
+    };
 
     // 0. Persistir el user msg al WAL — fire-and-forget. `local.save`
     //    dentro del MemoryManager es síncrono, así que SQLite ya tiene
@@ -236,6 +244,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       timestamp: new Date().toISOString(),
       userId: payload.userId,
     });
+    // Cancelado mientras esperaba en la cola: su mensaje queda guardado y
+    // nada más.
+    if (cancelled()) return endCancelled();
 
     try {
       // 1. Router decide el tier.
@@ -245,6 +256,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           userId: payload.userId,
         }),
       );
+      if (cancelled()) return endCancelled();
       await bus.emit('router:routed', { tier, userId: payload.userId, turnId: userEntryId });
 
       // 2. Lectura de memoria con timeout. Si tarda demasiado o devuelve
@@ -252,6 +264,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       const context = await timing.measure('context', () =>
         fetchContext(modules.memory, payload.text, payload.userId, userEntryId, memoryReads, child),
       );
+      if (cancelled()) return endCancelled();
 
       // 3. LLM correspondiente responde. Si el tier es cloud y el slot cloud
       //    falla (típico: sin ANTHROPIC_API_KEY, rate limit o red), caemos a
@@ -262,6 +275,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         systemPrompt,
         userId: payload.userId,
         ...(context !== undefined ? { context } : {}),
+        // Cancelar el turno corta la llamada al modelo.
+        signal: signals.cancelled,
       };
       let effectiveTier = tier;
       let response: LLMResponse;
@@ -292,8 +307,13 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
                   void persistEntry(modules.memory, child, entry);
                 },
                 // Si llega otro mensaje del dueño, un permiso pendiente se
-                // da por rechazado: no para la cola cinco minutos.
-                { id: userEntryId, ownerMovedOn: signals.ownerMovedOn },
+                // da por rechazado: no para la cola cinco minutos. Si el
+                // turno se cancela, tampoco empieza otra herramienta.
+                {
+                  id: userEntryId,
+                  ownerMovedOn: signals.ownerMovedOn,
+                  cancelled: signals.cancelled,
+                },
               ),
             }),
           );
@@ -303,7 +323,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         }
         assertHasText(response);
       } catch (err) {
-        if (tier !== 'cloud') throw err;
+        // Un turno cancelado no pasa al otro modelo.
+        if (tier !== 'cloud' || cancelled()) throw err;
         child.warn('LLM cloud falló — reintentando con local', { err });
         await bus.emit('llm:failed', {
           reason: classifyTurnFailure(err),
@@ -315,6 +336,10 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         response = await timing.measure('llm', () => modules.llmLocal.generate(llmRequest));
         assertHasText(response);
       }
+
+      // Lo que llega tarde de un turno cancelado se tira: ni se entrega ni
+      // se guarda.
+      if (cancelled()) return endCancelled();
 
       // 4. Emite la respuesta tipada. `LLMResponse.emotion` es opcional;
       //    si la implementación no la rellena, default a neutral.
@@ -346,8 +371,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
 
       // 6. TTS: sintetiza, cachea, emite tts:audio (cliente reproduce y
       //    emitirá tts:audio-ended cuando termine). Si el cache no está
-      //    configurado (tests legacy), cae al simulador.
-      await timing.measure('tts', () =>
+      //    configurado (tests legacy), cae al simulador. Cancelado con el
+      //    texto ya entregado, el texto se queda y la voz no sale.
+      const muted = await timing.measure('tts', () =>
         dispatchTTS(
           bus,
           modules.tts,
@@ -359,6 +385,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           simulationSpeed,
           child,
           onAudio,
+          signals.cancelled,
         ),
       );
       await reportTurnTiming(bus, child, timing, {
@@ -367,8 +394,11 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         userId: payload.userId,
         tier: effectiveTier,
       });
-      return 'replied';
+      return muted ? endCancelled() : 'replied';
     } catch (err) {
+      // Cancelado: lo que falle al cortarlo no es un fallo del turno, y no
+      // hay frase de error.
+      if (cancelled()) return endCancelled();
       const reason = classifyTurnFailure(err);
       // Una respuesta sin texto es un caso esperable: aviso, sin traza.
       if (reason === 'empty') child.warn('el modelo contestó sin texto, emitiendo fallback');
@@ -404,6 +434,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           simulationSpeed,
           child,
           onAudio,
+          signals.cancelled,
         ),
       );
       await reportTurnTiming(bus, child, timing, {
@@ -646,6 +677,10 @@ function formatContext(recent: readonly MemoryEntry[], semantic: readonly Memory
  * justo antes de emitirlo, para quien quiera seguirle la pista (la latencia
  * hasta el primer audio).
  *
+ * `mute` calla la voz (ADR 0036 §2): si se dispara antes de emitirla, no hay
+ * `tts:audio` y sale `tts:audio-ended`, igual que cuando falla la cadena.
+ * Devuelve `true` si la calló.
+ *
  * Exportado para que los avisos del sistema (`system-notice.ts`) usen la
  * misma cadena TTS que los turnos del dueño.
  */
@@ -660,15 +695,25 @@ export async function dispatchTTS(
   simulationSpeed: number,
   logger: Logger,
   onAudio?: (audioId: string) => void,
-): Promise<void> {
+  mute?: AbortSignal,
+): Promise<boolean> {
+  /** Nadie va a oír esta voz: no sale, y el cliente deja de esperarla. */
+  const silenced = (): boolean => {
+    if (mute?.aborted !== true) return false;
+    void bus.emit('tts:audio-ended', { userId });
+    return true;
+  };
+  if (silenced()) return true;
   if (audioCache === undefined) {
     // Camino legacy: simula `tts:audio-ended` tras un delay. Permite
     // que tests existentes que no inyectan audioCache sigan funcionando.
     simulateTTSEnd(bus, text, userId, simulationSpeed);
-    return;
+    return false;
   }
   try {
     const { audio, mimeType } = await tts.synthesize({ text, emotion });
+    // Se calló mientras se sintetizaba: el audio no llega a guardarse.
+    if (silenced()) return true;
     const { audioId, relativeUrl } = audioCache.put(audio, mimeType);
     try {
       onAudio?.(audioId);
@@ -692,6 +737,7 @@ export async function dispatchTTS(
     logger.warn('TTS falló entero — emitiendo tts:audio-ended directo', { err });
     void bus.emit('tts:audio-ended', { userId });
   }
+  return false;
 }
 
 /**
