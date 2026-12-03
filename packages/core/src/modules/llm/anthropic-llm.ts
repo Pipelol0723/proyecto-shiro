@@ -207,6 +207,7 @@ export class AnthropicLLM implements ILLMModule {
     const response = await this.callWithDeadline(
       this.config.max_tokens,
       'AnthropicLLM: fallo al llamar a la API',
+      request.signal,
       (signal) =>
         client.messages.create(
           {
@@ -239,38 +240,49 @@ export class AnthropicLLM implements ILLMModule {
    * corta con la señal, que el SDK no reintenta. No se espera a que el SDK
    * la suelte: si estaba en la pausa entre dos reintentos, no mira la señal
    * hasta que la pausa acaba.
+   *
+   * `cancel` es la señal de quien pidió la respuesta (ADR 0036 §2): la corta
+   * igual que el tope, sin esperar al SDK, y con ella ya disparada no se llama.
    */
   private async callWithDeadline(
     maxTokens: number,
     failureMessage: string,
+    cancel: AbortSignal | undefined,
     call: (signal: AbortSignal) => Promise<Anthropic.Message>,
   ): Promise<Anthropic.Message> {
+    if (cancel?.aborted === true) {
+      throw new AnthropicLLMError(`${failureMessage}: llamada cancelada antes de empezar`);
+    }
     const scale = Math.max(1, maxTokens / this.config.max_tokens);
     const deadlineMs = Math.min(Math.round(this.config.timeout_ms * scale), MAX_TIMER_MS);
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        reject(
-          new AnthropicLLMError(
-            `${failureMessage}: sin respuesta en ${String(deadlineMs)} ms`,
-            undefined,
-            'timeout',
-          ),
-        );
-        controller.abort();
-      }, deadlineMs);
+    let reject: (err: AnthropicLLMError) => void = () => undefined;
+    const stopped = new Promise<never>((_resolve, rejectStopped) => {
+      reject = rejectStopped;
     });
+    /** Da la llamada por fallida ya, y además la corta. */
+    const stop = (why: string, failureReason?: TurnFailureReason): void => {
+      reject(new AnthropicLLMError(`${failureMessage}: ${why}`, undefined, failureReason));
+      controller.abort();
+    };
+    const timer = setTimeout(() => {
+      stop(`sin respuesta en ${String(deadlineMs)} ms`, 'timeout');
+    }, deadlineMs);
+    const onCancel = (): void => {
+      stop('llamada cancelada');
+    };
+    cancel?.addEventListener('abort', onCancel, { once: true });
     try {
       const request = call(controller.signal);
       // La llamada cortada acaba fallando por su cuenta, ya sin nadie esperándola.
       void request.catch(() => undefined);
-      return await Promise.race([request, deadline]);
+      return await Promise.race([request, stopped]);
     } catch (err) {
       if (err instanceof AnthropicLLMError) throw err;
       throw new AnthropicLLMError(failureMessage, err, sdkFailureReason(err));
     } finally {
       clearTimeout(timer);
+      cancel?.removeEventListener('abort', onCancel);
     }
   }
 
@@ -312,6 +324,7 @@ export class AnthropicLLM implements ILLMModule {
       const response = await this.callWithDeadline(
         maxTokens,
         'AnthropicLLM: fallo al llamar a la API (tool loop)',
+        request.signal,
         (signal) =>
           client.messages.create(
             {
@@ -356,6 +369,10 @@ export class AnthropicLLM implements ILLMModule {
       messages.push({ role: 'assistant', content: response.content });
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
       for (const use of toolUses) {
+        // Tras un corte no empieza otra herramienta (ADR 0036 §2).
+        if (request.signal?.aborted === true) {
+          throw new AnthropicLLMError('AnthropicLLM: llamada cancelada (tool loop)');
+        }
         const result = await options.executeTool(use.name, use.input);
         toolResults.push({
           type: 'tool_result',

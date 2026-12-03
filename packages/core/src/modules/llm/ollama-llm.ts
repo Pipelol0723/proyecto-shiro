@@ -170,10 +170,21 @@ export class OllamaLLM implements ILLMModule {
     };
 
     const url = `${this.config.host}/api/chat`;
+    const cancel = request.signal;
+    // Una función, no una lectura directa: tras la primera comprobación
+    // TypeScript daría por hecho que la señal sigue sin dispararse.
+    const cancelled = (): boolean => cancel?.aborted === true;
+    if (cancelled()) {
+      throw new OllamaLLMError(`OllamaLLM: llamada a ${url} cancelada antes de empezar`);
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => {
       controller.abort();
     }, this.config.timeoutMs);
+    const onCancel = (): void => {
+      controller.abort();
+    };
+    cancel?.addEventListener('abort', onCancel, { once: true });
 
     let response: Response;
     try {
@@ -184,11 +195,15 @@ export class OllamaLLM implements ILLMModule {
         signal: controller.signal,
       });
     } catch (err) {
-      // Solo el temporizador de arriba corta esta petición.
+      // La cortan el temporizador de arriba o quien la pidió.
       if (controller.signal.aborted) {
         // Cortarla cancela la carga del modelo en Ollama. Se vuelve a pedir,
         // ya sin prisa, para que el siguiente turno lo encuentre listo.
         void this.warmUp();
+        if (cancelled()) {
+          // Sin `cause`: el error del corte se leería como un tiempo agotado.
+          throw new OllamaLLMError(`OllamaLLM: llamada a ${url} cancelada`);
+        }
         throw new OllamaLLMError(
           `OllamaLLM: sin respuesta de ${url} en ${String(this.config.timeoutMs)} ms (puede estar cargando el modelo)`,
           err,
@@ -197,6 +212,7 @@ export class OllamaLLM implements ILLMModule {
       throw new OllamaLLMError(`OllamaLLM: fallo al llamar a ${url}`, err);
     } finally {
       clearTimeout(timeout);
+      cancel?.removeEventListener('abort', onCancel);
     }
 
     if (!response.ok) {
