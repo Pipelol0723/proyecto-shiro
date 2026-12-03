@@ -18,6 +18,17 @@ export interface LLMRequest {
    */
   context?: string;
   userId?: string;
+  /**
+   * Corta la llamada (ADR 0036 §2). Si se dispara, quien pidió la respuesta ya
+   * no la espera: el módulo aborta la petición al proveedor y rechaza. Con la
+   * señal ya disparada no llega a llamar. En el bucle de herramientas, una
+   * herramienta que ya corre termina; después no empieza otra ni hay otra
+   * vuelta.
+   *
+   * Un módulo que no la mire sigue siendo válido: quien llama descarta lo que
+   * llegue tarde.
+   */
+  signal?: AbortSignal;
 }
 
 export interface LLMResponse {

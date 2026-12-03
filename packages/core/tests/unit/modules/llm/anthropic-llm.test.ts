@@ -531,4 +531,149 @@ describe('AnthropicLLM — tope de tiempo de cada llamada', () => {
     });
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  describe('cortar la llamada desde fuera (ADR 0036 §2)', () => {
+    const respond = (): Anthropic.Message =>
+      makeMockMessage([
+        {
+          type: 'tool_use',
+          id: 'tu_r',
+          name: 'respond',
+          input: { text: 'ok', emotion: 'neutral' },
+        },
+      ] as Anthropic.Message['content']);
+
+    it('con la señal ya disparada no llega a llamar a la API', async () => {
+      const create: ReturnType<typeof vi.fn> = vi.fn();
+      const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+
+      const err: unknown = await llm
+        .generate({ text: 'hola', signal: AbortSignal.abort() })
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(AnthropicLLMError);
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('si la señal se dispara con la llamada en marcha, corta la del SDK y falla en el acto', async () => {
+      vi.useFakeTimers();
+      // Como el SDK en la pausa entre dos reintentos: no acaba ni cortada.
+      const create: ReturnType<typeof vi.fn> = vi.fn();
+      create.mockImplementation(() => new Promise(() => undefined));
+      const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+      const cancel = new AbortController();
+
+      const call = track(llm.generate({ text: 'hola', signal: cancel.signal }));
+      expect(create).toHaveBeenCalledTimes(1);
+      cancel.abort();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(call.done()).toBe(true);
+      const err = await call.failure;
+      expect(err).toBeInstanceOf(AnthropicLLMError);
+      expect(classifyTurnFailure(err)).toBe('unknown');
+      const sent = create.mock.calls[0]?.[1] as { signal: AbortSignal };
+      expect(sent.signal.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('una llamada que contesta deja de escuchar la señal', async () => {
+      const create: ReturnType<typeof vi.fn> = vi.fn();
+      create.mockResolvedValue(respond());
+      const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+      const cancel = new AbortController();
+      const add = vi.spyOn(cancel.signal, 'addEventListener');
+      const remove = vi.spyOn(cancel.signal, 'removeEventListener');
+
+      await llm.generate({ text: 'hola', signal: cancel.signal });
+
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]?.[1]);
+    });
+
+    it('si la señal sigue sin dispararse, el tope cuenta como tiempo agotado', async () => {
+      vi.useFakeTimers();
+      const llm = new AnthropicLLM({ timeout_ms: 5_000 }, makeDeps(), { client: hangingClient() });
+      const cancel = new AbortController();
+
+      const call = track(llm.generate({ text: 'hola', signal: cancel.signal }));
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(cancel.signal.aborted).toBe(false);
+      expect(classifyTurnFailure(await call.failure)).toBe('timeout');
+    });
+
+    it.each([
+      { maxRounds: 1, outcome: 'rechaza en la última vuelta' },
+      { maxRounds: 2, outcome: 'no vuelve a llamar a la API' },
+    ])('si el corte llega durante la única herramienta, $outcome', async ({ maxRounds }) => {
+      const cancel = new AbortController();
+      const create: ReturnType<typeof vi.fn> = vi.fn();
+      create.mockResolvedValue(
+        makeMockMessage([
+          { type: 'tool_use', id: 'tu_1', name: 'fs_read', input: { path: 'a.txt' } },
+        ] as Anthropic.Message['content']),
+      );
+      const executeTool = vi.fn(() => {
+        cancel.abort();
+        return Promise.resolve({ ok: true, output: 'contenido' });
+      });
+      const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+
+      const err: unknown = await llm
+        .generateWithTools(
+          { text: 'lee el archivo', signal: cancel.signal },
+          {
+            tools: [
+              { name: 'fs_read', description: 'Lee un archivo', inputSchema: { type: 'object' } },
+            ],
+            executeTool,
+            maxRounds,
+          },
+        )
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(AnthropicLLMError);
+      expect((err as AnthropicLLMError).cause).toBeUndefined();
+      expect((err as AnthropicLLMError).failureReason).toBeUndefined();
+      expect(executeTool).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it('en el loop de herramientas, tras el corte no empieza otra herramienta ni otra vuelta', async () => {
+      const cancel = new AbortController();
+      const create: ReturnType<typeof vi.fn> = vi.fn();
+      // Una vuelta que pide dos herramientas; la segunda ya no debe empezar.
+      create.mockResolvedValueOnce(
+        makeMockMessage([
+          { type: 'tool_use', id: 'tu_1', name: 'fs_read', input: { path: 'a.txt' } },
+          { type: 'tool_use', id: 'tu_2', name: 'fs_read', input: { path: 'b.txt' } },
+        ] as Anthropic.Message['content']),
+      );
+      create.mockResolvedValue(respond());
+      // La primera herramienta termina, aunque el corte llegue mientras corre.
+      const executeTool = vi.fn(() => {
+        cancel.abort();
+        return Promise.resolve({ ok: true, output: 'contenido' });
+      });
+      const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
+
+      const err: unknown = await llm
+        .generateWithTools(
+          { text: 'lee los dos', signal: cancel.signal },
+          {
+            tools: [
+              { name: 'fs_read', description: 'Lee un archivo', inputSchema: { type: 'object' } },
+            ],
+            executeTool,
+          },
+        )
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(AnthropicLLMError);
+      expect(executeTool).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+  });
 });
