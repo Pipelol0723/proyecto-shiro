@@ -302,7 +302,10 @@ describe('turn:cancel — con herramientas', () => {
 });
 
 describe('turn:cancel — con el texto ya entregado', () => {
-  it('el texto se queda, guardado, y la voz no sale', async () => {
+  it.each([
+    { late: 'llega', fails: false },
+    { late: 'falla', fails: true },
+  ])('el texto se queda, guardado, y la voz no sale aunque después $late', async ({ fails }) => {
     const synthesizing = deferred();
     const ttsGate = deferred();
     const tts: ITTSModule = {
@@ -310,6 +313,7 @@ describe('turn:cancel — con el texto ya entregado', () => {
       synthesize: async () => {
         synthesizing.resolve();
         await ttsGate.promise;
+        if (fails) throw new Error('la voz falló tarde');
         return { audio: Buffer.from([1]), mimeType: 'audio/mpeg' };
       },
     };
@@ -333,7 +337,7 @@ describe('turn:cancel — con el texto ya entregado', () => {
     // Un turno cancelado no anota sus tiempos.
     expect(measured).toEqual([]);
 
-    // La voz que llega tarde se tira.
+    // La voz que llega tarde se tira; si falla tarde, tampoco pasa nada más.
     ttsGate.resolve();
     await new Promise((resolve) => setImmediate(resolve));
     expect(audios).toEqual([]);
@@ -411,8 +415,11 @@ describe('turn:cancel — mientras el turno avisa de un fallo', () => {
 
   it('cancelado con la frase de error ya entregada, su voz no sale y acaba como cancelado', async () => {
     const llmLocal = makeFakeLLM('llm:local-fake', { hold: broken });
+    const synthesize = vi.fn<ITTSModule['synthesize']>(() =>
+      Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+    );
     const { bus, responded, ended, audios, audioEnded, measured, cancel } = setup(
-      { llmLocal, tts: quickTts },
+      { llmLocal, tts: { id: 'tts:spy', synthesize } },
       new AudioCache(),
     );
     bus.on('llm:responded', () => cancel());
@@ -420,6 +427,8 @@ describe('turn:cancel — mientras el turno avisa de un fallo', () => {
     await bus.emit('user:message', { text: 'hola', userId: 'u1' });
 
     expect(responded).toMatchObject([{ fallback: true }]);
+    // Ni siquiera se empieza a sintetizar.
+    expect(synthesize).not.toHaveBeenCalled();
     expect(audios).toEqual([]);
     expect(audioEnded).toEqual([{ userId: 'u1' }]);
     expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
