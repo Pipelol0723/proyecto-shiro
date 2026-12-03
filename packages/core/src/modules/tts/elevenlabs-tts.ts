@@ -179,16 +179,45 @@ export class ElevenLabsTTS implements ITTSModule {
       },
     };
 
+    const cancel = request.signal;
+    if (cancel?.aborted === true) {
+      throw new ElevenLabsTTSError('ElevenLabsTTS: síntesis cancelada antes de empezar.');
+    }
+    // El tope cubre la llamada entera, también la descarga del audio: el
+    // cuerpo puede quedarse a medias con las cabeceras ya recibidas. La señal
+    // de quien pidió la voz corta la petición igual.
+    const controller = new AbortController();
+    const abort = (): void => {
+      controller.abort();
+    };
+    // Primero la escucha: si registrarla fallara, no queda un temporizador armado.
+    cancel?.addEventListener('abort', abort, { once: true });
+    const timeout = setTimeout(abort, this.config.timeout_ms);
+    try {
+      return await this.requestAudio(url, JSON.stringify(body), this.apiKey, controller.signal);
+    } finally {
+      clearTimeout(timeout);
+      cancel?.removeEventListener('abort', abort);
+    }
+  }
+
+  private async requestAudio(
+    url: string,
+    body: string,
+    apiKey: string,
+    signal: AbortSignal,
+  ): Promise<TTSResponse> {
     let response: Response;
     try {
-      response = await this.fetchWithTimeout(url, {
+      response = await fetch(url, {
         method: 'POST',
         headers: {
-          'xi-api-key': this.apiKey,
+          'xi-api-key': apiKey,
           'Content-Type': 'application/json',
           Accept: 'audio/mpeg',
         },
-        body: JSON.stringify(body),
+        body,
+        signal,
       });
     } catch (err) {
       throw new ElevenLabsTTSError(`ElevenLabsTTS: fallo al llamar a ${url}`, undefined, err);
@@ -252,17 +281,5 @@ export class ElevenLabsTTS implements ITTSModule {
       return this.config.default_stability;
     }
     return mapping.tts_stability;
-  }
-
-  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => {
-      controller.abort();
-    }, this.config.timeout_ms);
-    try {
-      return await fetch(url, { ...init, signal: controller.signal });
-    } finally {
-      clearTimeout(timeout);
-    }
   }
 }

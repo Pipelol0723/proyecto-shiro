@@ -724,7 +724,8 @@ export async function dispatchTTS(
   try {
     // Callada mientras se sintetizaba, no espera a esa voz: una síntesis que
     // se quede colgada no puede retener al turno, ni a la cola detrás.
-    const synthesized = await untilAborted(tts.synthesize({ text, emotion }), mute);
+    // La señal viaja también a quien sintetiza, para que deje de hacerlo.
+    const synthesized = await untilAborted(tts.synthesize({ text, emotion, signal: mute }), mute);
     if (silenced() || synthesized === undefined) return true;
     const { audio, mimeType } = synthesized;
     const { audioId, relativeUrl } = audioCache.put(audio, mimeType);

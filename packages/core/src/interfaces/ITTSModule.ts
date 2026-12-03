@@ -14,6 +14,14 @@ export interface TTSRequest {
    * por defecto configurada en `modules.config.yaml`.
    */
   voiceId?: string;
+  /**
+   * Señal para dejar de sintetizar: ya nadie va a oír esta voz (el turno se
+   * canceló o el dueño lo dejó atrás, ADR 0036 §1 y §2). El módulo que la
+   * mire corta su petición y rechaza; la cadena de voz no prueba el siguiente
+   * proveedor. Un módulo que no la mire sigue siendo válido: quien pidió la
+   * voz ya no la espera y tira el audio que llegue tarde.
+   */
+  signal?: AbortSignal;
 }
 
 export interface TTSResponse {
