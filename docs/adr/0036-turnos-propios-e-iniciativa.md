@@ -588,4 +588,5 @@ la vía de iniciativa del plan.
   - Un turno que empieza con otro mensaje del dueño ya esperando se trata como si ese mensaje hubiera llegado con él en marcha.
   - Al cerrar el servidor, los turnos que esperaban se descartan sin `turn:ended`.
 - **Riesgo que trae la cola:** un turno que se cuelga para todo lo que viene detrás, y antes solo se paraba él. Hoy lo corta el tope de cada modelo: 60 segundos el local, y el del SDK la nube, que es de minutos. Se acota con un tope propio para la llamada a la nube y con `turn:cancel`, en los PR siguientes.
-- **Falta de IN-1:** `turn:cancel`, los avisos de self-dev como turnos del sistema (ya dicen `origin: 'system'` y no llevan modelo, pero todavía no pasan por la cola), la voz de un turno que el dueño dejó atrás y «pensando» desde `turn:accepted` en el cliente.
+- **Hecho:** los avisos hablados de self-dev son turnos del sistema y pasan por la cola (nota de esta fecha en el [ADR 0023](0023-shiro-self-improvement-propose-only.md)). La cola la crea el arranque del servidor y la comparten los turnos del dueño y los avisos.
+- **Falta de IN-1:** `turn:cancel`, la voz de un turno que el dueño dejó atrás y «pensando» desde `turn:accepted` en el cliente.

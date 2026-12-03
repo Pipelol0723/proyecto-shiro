@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@proyecto-shiro/core';
 import type { EventMap, LoadedModules } from '@proyecto-shiro/core';
 import { wireConversationFlow } from '../../src/pipeline/conversation-flow.js';
+import { createTurnQueue, type TurnQueue } from '../../src/pipeline/turn-queue.js';
 import {
   deferred,
   fakeTool,
@@ -655,5 +656,73 @@ describe('wireConversationFlow — los eventos de un turno llevan su id y su ori
 
     expect(approvalRequests).toHaveLength(1);
     expect(approvalRequests[0]?.turnId).toBe(accepted[0]?.turnId);
+  });
+});
+
+describe('wireConversationFlow — cola compartida', () => {
+  const wire = (bus: EventBus<EventMap>, modules: LoadedModules, turns: TurnQueue) =>
+    wireConversationFlow({
+      bus,
+      modules,
+      systemPrompt: 'Eres Shiro.',
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      turns,
+    });
+
+  it('con la cola del servidor, un turno del sistema espera al del dueño que está en marcha', async () => {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const turns = createTurnQueue({ bus, logger: makeLogger() });
+    const gate = deferred();
+    const llmLocal = makeFakeLLM('llm:local-fake', { hold: () => gate.promise });
+    const log: string[] = [];
+    bus.on('turn:ended', (p) => {
+      log.push(`ended ${p.origin}`);
+    });
+    disposers.push(wire(bus, makeModules({ llmLocal }), turns), () => {
+      turns.dispose();
+    });
+
+    const owner = bus.emit('user:message', { text: 'hola', userId: 'u1' });
+    await vi.waitFor(() => {
+      expect(llmLocal.requests).toHaveLength(1);
+    });
+    const system = turns.enqueue({
+      turnId: 'aviso',
+      origin: 'system',
+      userId: 'u1',
+      run: () => {
+        log.push('run system');
+        return Promise.resolve('replied');
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(log).toEqual([]);
+
+    gate.resolve();
+    await Promise.all([owner, system]);
+
+    expect(log).toEqual(['ended user', 'run system', 'ended system']);
+  });
+
+  it('al cerrarse no cierra una cola que no es suya', async () => {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const turns = createTurnQueue({ bus, logger: makeLogger() });
+    const ran: string[] = [];
+
+    wire(bus, makeModules({}), turns)();
+    const outcome = await turns.enqueue({
+      turnId: 'aviso',
+      origin: 'system',
+      userId: 'u1',
+      run: () => {
+        ran.push('aviso');
+        return Promise.resolve('replied');
+      },
+    });
+
+    expect(ran).toEqual(['aviso']);
+    expect(outcome).toBe('replied');
+    turns.dispose();
   });
 });

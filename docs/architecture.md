@@ -322,7 +322,9 @@ turno, así que el segundo de dos mensajes seguidos ve la respuesta del
 primero. Si llega otro mensaje mientras un turno espera un permiso, el permiso
 se da por rechazado. Los eventos que produce un turno (`router:routed`,
 `llm:responded`, `llm:failed`, `tts:audio`, `turn:measured`) llevan su
-`turnId`, y la respuesta y la medición dicen además quién lo empezó.
+`turnId`, y la respuesta y la medición dicen además quién lo empezó. Por la
+misma cola pasan los avisos del sistema (`system-notice.ts`): textos que arma
+el código, sin modelo, como el reporte hablado de self-dev.
 
 Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md).
 Falta: cancelar un turno en vuelo y el módulo de iniciativa, que abrirá turnos desde el
@@ -684,7 +686,7 @@ de self-dev (`self-dev`, `PR`, `pull request`).
 **Cliente**: eventos `selfdev:progress`/`selfdev:done` → panel `SelfDevStatus`
 (fase en curso + link del PR o motivo del fallo). Los dos modales de aprobación
 reusan el `ToolApprovalModal` del hito Agentic. Al terminar, Shiro lo anuncia
-por voz (`llm:responded` + TTS).
+por voz, con un aviso del sistema que pasa por la cola de turnos.
 
 **Memoria**: el resultado de cada sesión se guarda como turno `role:'tool'` y
 el anuncio como turno del asistente (`selfdev-memory.ts`, PR #94). **Sin

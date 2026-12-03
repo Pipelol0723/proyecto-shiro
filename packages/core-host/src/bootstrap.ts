@@ -23,7 +23,6 @@
  * Ver ADR 0012 (split cliente/server) y ADR 0001 (modular event-driven).
  */
 
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   AnthropicLLM,
@@ -54,7 +53,9 @@ import {
   SystemTTS,
 } from '@proyecto-shiro/core/node';
 import { WebSocketServerTransport } from './transports/websocket-server-transport.js';
-import { dispatchTTS, wireConversationFlow } from './pipeline/conversation-flow.js';
+import { wireConversationFlow } from './pipeline/conversation-flow.js';
+import { createSystemNotice } from './pipeline/system-notice.js';
+import { createTurnQueue } from './pipeline/turn-queue.js';
 import { toSnapshotEntries } from './pipeline/memory-snapshot.js';
 import { createApprovalGate } from './pipeline/approval-gate.js';
 import { wireSelfDev } from './selfdev/wire-selfdev.js';
@@ -444,7 +445,10 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   //    el flujo router → LLM → llm:responded → tts.synthesize → tts:audio.
   //    El cliente reproduce y emite `tts:audio-ended` cuando termina.
   //    Ver ADR 0016 y ADR 0020.
+  //    Los turnos pasan por una cola única (ADR 0036 §1), que comparten los
+  //    mensajes del dueño y los avisos del sistema.
   const modulesWithTtsChain = { ...modules, tts: ttsChain };
+  const turns = createTurnQueue({ bus, logger });
   const disposeFlow = wireConversationFlow({
     bus,
     modules: modulesWithTtsChain,
@@ -452,6 +456,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     logger,
     simulationSpeed: options.simulationSpeed,
     memoryReads,
+    turns,
     ...(audioCache !== undefined ? { audioCache } : {}),
   });
 
@@ -468,40 +473,33 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   let disposeSelfDev: () => void = () => undefined;
   if (ttsRealEnabled) {
     const selfDevGate = createApprovalGate(bus, logger);
-    const announce = async (
-      text: string,
-      emotion: EventMap['llm:responded']['emotion'],
-    ): Promise<void> => {
-      // El texto lo arma el código, no un modelo: va sin `tier` y con origen
-      // `system` (ADR 0036 §11). Todavía no pasa por la cola de turnos.
-      const turnId = randomUUID();
-      await bus.emit('llm:responded', {
-        text,
-        emotion,
-        userId: snapshotUserId,
-        latencyMs: 0,
-        turnId,
-        origin: 'system',
-      });
-      await dispatchTTS(
-        bus,
-        ttsChain,
-        audioCache,
-        text,
-        emotion,
-        snapshotUserId,
-        turnId,
-        options.simulationSpeed ?? 1,
-        child,
-      );
-      // Opción B (ADR 0023 Fase 2): el reporte hablado también se guarda como
-      // turno `assistant`, así aparece en el chat al recargar (el `announce`
-      // solo emite `llm:responded` en vivo). Fire-and-forget por el WAL.
-      void memoryManager
-        .save(buildSelfDevAnnounceTurn(text, emotion, snapshotUserId))
-        .catch((err: unknown) => {
-          child.warn('persistir el reporte de self-dev falló — se ignora', { err });
-        });
+    // El reporte hablado es un aviso del sistema: un turno más de la cola,
+    // con el texto que arma el código (ADR 0036 §1, nota del 2026-12-02 en el
+    // ADR 0023).
+    const notice = createSystemNotice({
+      bus,
+      turns,
+      tts: ttsChain,
+      audioCache,
+      userId: snapshotUserId,
+      simulationSpeed: options.simulationSpeed ?? 1,
+      logger: child,
+      // Opción B (ADR 0023 Fase 2): el reporte también se guarda como turno
+      // `assistant`, así aparece en el chat al recargar. Fire-and-forget por
+      // el WAL.
+      onDelivered: (text, emotion) => {
+        void memoryManager
+          .save(buildSelfDevAnnounceTurn(text, emotion, snapshotUserId))
+          .catch((err: unknown) => {
+            child.warn('persistir el reporte de self-dev falló — se ignora', { err });
+          });
+      },
+    });
+    // La sesión deja el reporte en la cola y no espera a que se diga: con un
+    // turno del dueño delante puede tardar, y hasta entonces la sesión
+    // seguiría figurando como en curso.
+    const announce = (text: string, emotion: EventMap['llm:responded']['emotion']): void => {
+      void notice(text, emotion);
     };
     // Persiste el final de la sesión como turno `role:'tool'` (memoria interna,
     // filtrada del chat) — así Shiro recuerda qué propuso. Ver `selfdev-memory`.
@@ -531,6 +529,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   const shutdown = async (): Promise<void> => {
     disposeFlow();
     disposeSelfDev();
+    turns.dispose();
     unsubscribeHealth();
     cloudKey.dispose();
     disposeMemoryClear();

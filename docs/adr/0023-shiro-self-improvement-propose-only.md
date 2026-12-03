@@ -232,3 +232,13 @@ Sin fechas — `Status: Proposed`. La implementación requiere primero que ADR 0
 ## Enmienda 2026-11-13 (P-01)
 
 Self-dev pasa a estar **apagado por defecto**: el bloque `selfdev:` de la config tiene la clave `enabled` (default `false`) y `wireSelfDev` sale antes de detectar el entorno si no es `true`, de modo que la tool `selfdev:propose` no se registra. Se reactiva a mano (`selfdev.enabled: true`) o, de forma ordenada, en P-29, al pasar el gate de la Fase 3. El resto del ADR no cambia. Esto deja implementado el P-01 que la errata anterior daba por pendiente; P-23 y P-25a siguen sin implementar.
+
+## Nota 2026-12-02 — el reporte hablado es un turno del sistema
+
+Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §1 y su §12; es parte del paso IN-1 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **El reporte hablado pasa por la cola de turnos** (`packages/core-host/src/pipeline/system-notice.ts`). Antes salía en cuanto la sesión lo pedía, también en mitad de un turno del dueño: los dos textos y las dos voces se cruzaban. Ahora espera al turno en marcha y a los mensajes del dueño que haya delante.
+- **Se entrega con origen `system` y sin modelo.** El texto lo arma el código. Antes decía que venía de la nube.
+- **La sesión de self-dev sigue sin ser un turno**: no para la cola mientras trabaja. Sus dos aprobaciones tampoco llevan `turnId`.
+- **La sesión no espera a que el reporte se diga.** Lo deja en la cola y termina: guarda su resultado y queda libre para otra propuesta, aunque el reporte tenga un turno del dueño delante.
+- Si el servidor se cierra con el reporte esperando en la cola, no se dice ni se guarda. El resultado de la sesión sí queda en la memoria, como antes.
