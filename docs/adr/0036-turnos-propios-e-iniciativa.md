@@ -587,7 +587,13 @@ la vía de iniciativa del plan.
   - Un turno cancelado mientras espera conserva su sitio en la cola: su `turn:ended` sale cuando le toca.
   - Un turno que empieza con otro mensaje del dueño ya esperando se trata como si ese mensaje hubiera llegado con él en marcha.
   - Al cerrar el servidor, los turnos que esperaban se descartan sin `turn:ended`.
-- **Riesgo que trae la cola:** un turno que se cuelga para todo lo que viene detrás, y antes solo se paraba él. Hoy lo corta el tope de cada modelo: 60 segundos el local, y el del SDK la nube, que es de minutos. Se acota con un tope propio para la llamada a la nube y con `turn:cancel`, en los PR siguientes.
+- **Riesgo que trae la cola:** un turno que se cuelga para todo lo que viene detrás, y antes solo se paraba él. Lo acotan el tope de cada llamada al modelo (60 segundos el local; 2 minutos la nube, más si se le pide una respuesta más larga) y `turn:cancel`.
 - **Hecho:** los avisos hablados de self-dev son turnos del sistema y pasan por la cola (nota de esta fecha en el [ADR 0023](0023-shiro-self-improvement-propose-only.md)). La cola la crea el arranque del servidor y la comparten los turnos del dueño y los avisos.
-- **Hecho:** los módulos de modelo aceptan una señal que corta la llamada (`signal` en `LLMRequest`, §2). Con la señal ya disparada no llaman al proveedor. Si se dispara con la llamada en marcha, la abortan y fallan en el acto, y ese fallo no cuenta como tiempo agotado. El bucle de herramientas de la nube deja terminar la herramienta que corre y no empieza otra ni da otra vuelta. Todavía no la dispara nadie: lo hará `turn:cancel`.
-- **Falta de IN-1:** `turn:cancel`, la voz de un turno que el dueño dejó atrás y «pensando» desde `turn:accepted` en el cliente.
+- **Hecho:** los módulos de modelo aceptan una señal que corta la llamada (`signal` en `LLMRequest`, §2). Con la señal ya disparada no llaman al proveedor. Si se dispara con la llamada en marcha, la abortan y fallan en el acto, y ese fallo no cuenta como tiempo agotado. El bucle de herramientas de la nube deja terminar la herramienta que corre y no empieza otra ni da otra vuelta.
+- **Hecho:** `turn:cancel` (§2). Lo escucha la cola. Un turno cancelado corta su llamada al modelo, retira su permiso pendiente, no empieza más herramientas, no pasa al otro modelo, no dice la frase de error y acaba como `cancelled`. El mensaje del dueño queda en la memoria; una respuesta que no llegó a entregarse, no.
+- **Precisiones al implementar `turn:cancel`:**
+  - Cancelado con el texto ya entregado, el texto y su copia en la memoria se quedan, la voz no sale y el turno acaba como `cancelled`. El servidor emite `tts:audio-ended` para que el cliente deje de esperar esa voz. Con la voz ya emitida, cancelar el turno no hace nada: para eso sigue `tts:cancel`.
+  - Lo que no llegó a intentarse no deja nota en la memoria: ni el permiso retirado ni las herramientas que no empezaron. La herramienta que ya corría termina y queda anotada.
+  - Vale para cualquier turno, también para los avisos del sistema.
+  - El evento lleva `userId`, como todos, pero no se compara con el del turno: el bus todavía no distingue clientes (§1).
+- **Falta de IN-1:** la voz de un turno que el dueño dejó atrás y, en el cliente, «pensando» desde `turn:accepted` y cerrar la ventana de un permiso retirado.
