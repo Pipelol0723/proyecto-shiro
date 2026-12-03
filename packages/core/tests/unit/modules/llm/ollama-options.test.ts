@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   OllamaKeepAliveSchema,
+  OllamaNumGpuSchema,
   misnamedOllamaOption,
   salvageTruncatedText,
 } from '../../../../src/modules/llm/ollama-options.js';
@@ -88,6 +89,12 @@ describe('OllamaKeepAliveSchema', () => {
       expect(() => OllamaKeepAliveSchema.parse(value)).toThrow();
     },
   );
+});
+
+describe('OllamaNumGpuSchema', () => {
+  it.each([0, 999])('acepta el límite de %i capas', (value) => {
+    expect(OllamaNumGpuSchema.parse(value)).toBe(value);
+  });
 });
 
 describe('misnamedOllamaOption', () => {

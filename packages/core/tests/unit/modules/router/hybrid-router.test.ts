@@ -60,6 +60,10 @@ describe('HybridRouterConfigSchema', () => {
     expect(() => HybridRouterConfigSchema.parse({ timeout_ms: 0 })).toThrow();
     expect(() => HybridRouterConfigSchema.parse({ timeout_ms: -100 })).toThrow();
   });
+
+  it.each([-1, 1.5, 1000])('rechaza num_gpu con valor %s', (num_gpu) => {
+    expect(() => HybridRouterConfigSchema.parse({ num_gpu })).toThrow();
+  });
 });
 
 describe('routeByHeuristic', () => {
@@ -286,7 +290,7 @@ describe('HybridRouter — opciones de Ollama (P-16)', () => {
 
   interface SentBody {
     keep_alive?: unknown;
-    options: { temperature?: number; num_ctx?: number; num_predict?: number };
+    options: { temperature?: number; num_ctx?: number; num_predict?: number; num_gpu?: number };
   }
 
   async function sentBody(config: Record<string, unknown>): Promise<SentBody> {
@@ -303,6 +307,12 @@ describe('HybridRouter — opciones de Ollama (P-16)', () => {
     expect(body.options.num_ctx).toBe(DEFAULT_OLLAMA_NUM_CTX);
     expect(body.options.num_predict).toBe(48);
     expect(body.options.temperature).toBe(0);
+    expect(body.options).not.toHaveProperty('num_gpu');
+  });
+
+  it.each([0, 41])('pide %i capas en la GPU durante la clasificación', async (num_gpu) => {
+    const body = await sentBody({ num_gpu });
+    expect(body.options.num_gpu).toBe(num_gpu);
   });
 
   it('las tres se pueden cambiar por configuración', async () => {
@@ -330,6 +340,9 @@ describe('HybridRouter — opciones de Ollama (revisión de P-16)', () => {
 
   it('una opción escrita como en el LLM se rechaza diciendo cómo va aquí', () => {
     expect(() => new HybridRouter({ numCtx: 8192 }, makeDeps())).toThrow(/num_ctx/);
+    expect(() => new HybridRouter({ numGpu: 41 }, makeDeps())).toThrow(
+      '`numGpu` no es una opción de este módulo: aquí se escribe `num_gpu`',
+    );
   });
 });
 
