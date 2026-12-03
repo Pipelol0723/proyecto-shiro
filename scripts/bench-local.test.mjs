@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buildMarkdown,
+  describeLoadedModel,
   median,
   p90,
   parseArguments,
-  parseOllamaPs,
   validateResponse,
 } from './bench-local.mjs';
 
@@ -82,17 +82,20 @@ test('analiza las opciones y exige una lista de modelos', () => {
   );
 });
 
-test('lee SIZE y PROCESSOR de filas con GPU y con reparto CPU/GPU', () => {
-  const stdout = [
-    'NAME    ID    SIZE    PROCESSOR    CONTEXT    UNTIL',
-    'qwen2.5:3b    357c53fb659c    2.8 GB    100% GPU     4096       9 minutes from now',
-    'otro:latest   8365d873e04a    5.4 GB    43%/57% CPU/GPU    4096    3 minutes from now',
-  ].join('\r\n');
-  assert.deepEqual(parseOllamaPs(stdout), [
-    { model: 'qwen2.5:3b', size: '2.8 GB', processor: '100% GPU' },
-    { model: 'otro:latest', size: '5.4 GB', processor: '43%/57% CPU/GPU' },
-  ]);
-  assert.deepEqual(parseOllamaPs(''), []);
+test('describe el tamaño y el reparto CPU/GPU como las columnas de ollama ps', () => {
+  /** @type {[number, number, string, string][]} */
+  const cases = [
+    [2_800_000_000, 2_800_000_000, '2.8 GB', '100% GPU'],
+    [5_400_000_000, 3_078_000_000, '5.4 GB', '43%/57% CPU/GPU'],
+    [3_700_000_000, 1_850_000_000, '3.7 GB', '50%/50% CPU/GPU'],
+    [1_000_000_000, 0, '1.0 GB', '100% CPU'],
+    [1_000_000_000, 2_000_000_000, '1.0 GB', 'Unknown'],
+  ];
+  for (const [size, size_vram, text, processor] of cases) {
+    assert.deepEqual(describeLoadedModel({ size, size_vram }), { size: text, processor });
+  }
+  // Una respuesta de /api/ps sin tamaños no rompe el informe.
+  assert.deepEqual(describeLoadedModel({}), { size: '0.0 GB', processor: '100% CPU' });
 });
 
 test('construye la tabla y compara las primeras respuestas en orden', () => {
@@ -127,7 +130,7 @@ test('construye la tabla y compara las primeras respuestas en orden', () => {
         model: 'primero',
         cold: sample,
         samples: [sample, { ...sample, repetition: 2, wallMs: 900, text: 'Segunda repetición' }],
-        ollamaPs: { model: 'primero', size: '2 GB', processor: '100% GPU' },
+        ollamaPs: { size: '2 GB', processor: '100% GPU' },
         vram: [{ used: 2500, total: 4096 }],
         error: null,
       },

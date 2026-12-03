@@ -117,23 +117,25 @@ export function validateResponse(raw, emotions) {
   return { valid: true, text, emotion };
 }
 
-/** @param {string} stdout */
-export function parseOllamaPs(stdout) {
-  return stdout.split(/\r?\n/).flatMap((line) => {
-    const row = line
-      .trim()
-      .match(
-        /^(\S+)\s+\S+\s+(\d+(?:\.\d+)?\s+\w+)\s+(\d+%(?:\/\d+%)?\s+(?:CPU\/GPU|CPU|GPU))(?=\s|$)/,
-      );
-    return row ? [{ model: row[1], size: row[2], processor: row[3] }] : [];
-  });
+/**
+ * Tamaño y reparto de un modelo cargado, con las reglas de las columnas SIZE y PROCESSOR de
+ * `ollama ps`. Sale de `/api/ps` y no del comando: con Ollama cerrado, `ollama ps` abre la app.
+ * @param {{ size?: number, size_vram?: number }} loaded
+ */
+export function describeLoadedModel({ size = 0, size_vram: vram = 0 }) {
+  const cpu = size > 0 ? Math.round(((size - vram) / size) * 100) : 0;
+  let processor = `${cpu}%/${100 - cpu}% CPU/GPU`;
+  if (vram === 0) processor = '100% CPU';
+  else if (vram === size) processor = '100% GPU';
+  else if (vram > size) processor = 'Unknown';
+  return { size: `${(size / 1e9).toFixed(1)} GB`, processor };
 }
 
 /** @typedef {Record<(typeof METRICS)[number], number | null> & { message?: { content?: string }, done_reason?: string }} ChatResponse */
 /** @typedef {{ promptIndex: number, repetition: number } & Awaited<ReturnType<typeof measureChat>>} Sample */
 /**
  * @typedef {{ model: string, cold: Awaited<ReturnType<typeof measureChat>> | null,
- * samples: Sample[], ollamaPs: ReturnType<typeof parseOllamaPs>[number] | null,
+ * samples: Sample[], ollamaPs: ReturnType<typeof describeLoadedModel> | null,
  * vram: { used: number, total: number }[] | null, error: string | null,
  * failed?: number, unloaded?: boolean }} ModelResult
  */
@@ -252,14 +254,9 @@ async function unloadModels(host) {
   return false;
 }
 
-/** @param {string} command @param {string[]} args @param {NodeJS.ProcessEnv} [env] */
-function commandOutput(command, args, env) {
-  const result = spawnSync(command, args, {
-    encoding: 'utf8',
-    timeout: 5_000,
-    windowsHide: true,
-    env,
-  });
+/** @param {string} command @param {string[]} args */
+function commandOutput(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 5_000, windowsHide: true });
   return result.status === 0 && !result.error ? result.stdout : '';
 }
 
@@ -270,11 +267,15 @@ function canonicalModel(model) {
 }
 
 /** @param {string} host @param {ModelResult} result */
-function recordHardware(host, result) {
-  const ps = commandOutput('ollama', ['ps'], { ...process.env, OLLAMA_HOST: host });
-  result.ollamaPs =
-    parseOllamaPs(ps).find(({ model }) => canonicalModel(model) === canonicalModel(result.model)) ??
-    null;
+async function recordHardware(host, result) {
+  const ps =
+    /** @type {{ models?: { name: string, size?: number, size_vram?: number }[] } | null} */ (
+      await request(host, '/api/ps').catch(() => null)
+    );
+  const loaded = ps?.models?.find(
+    ({ name }) => canonicalModel(name) === canonicalModel(result.model),
+  );
+  result.ollamaPs = loaded ? describeLoadedModel(loaded) : null;
   const gpu = commandOutput('nvidia-smi', [
     '--query-gpu=memory.used,memory.total',
     '--format=csv,noheader,nounits',
@@ -377,7 +378,7 @@ export async function main(argv) {
       } catch (error) {
         result.error = `${phase}: ${error instanceof Error ? error.message : String(error)}`;
       }
-      recordHardware(args.host, result);
+      await recordHardware(args.host, result);
     }
     const report = { date, ...args, systemPrompt, context, options: OPTIONS, prompts, models };
     const label =
