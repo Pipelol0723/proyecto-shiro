@@ -163,11 +163,13 @@ export function makeToolExecutor(
         ...(turn !== undefined ? { turnId: turn.id } : {}),
         ...(withdrawApprovals !== undefined ? { withdrawOn: withdrawApprovals } : {}),
       });
+      // Cancelado mientras esperaba el permiso: la acción no empieza, se
+      // hubiera aprobado o no.
+      if (cancelled()) {
+        logger.info(`tool ${tool.id}: permiso retirado, el turno se canceló`);
+        return { ok: false, output: RESULT_CANCELADO };
+      }
       if (!approved) {
-        if (cancelled()) {
-          logger.info(`tool ${tool.id}: permiso retirado, el turno se canceló`);
-          return { ok: false, output: RESULT_CANCELADO };
-        }
         const withdrawn = ownerMovedOn?.aborted === true;
         logger.info(
           withdrawn

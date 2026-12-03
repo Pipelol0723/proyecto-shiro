@@ -332,6 +332,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           userId: payload.userId,
           turnId: userEntryId,
         });
+        // Cancelado mientras salía el aviso: el modelo local no se llama.
+        if (cancelled()) return endCancelled();
         effectiveTier = 'local';
         response = await timing.measure('llm', () => modules.llmLocal.generate(llmRequest));
         assertHasText(response);
@@ -388,13 +390,16 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           signals.cancelled,
         ),
       );
+      // Un turno cancelado no anota sus tiempos, tampoco si ya había
+      // entregado el texto.
+      if (muted) return endCancelled();
       await reportTurnTiming(bus, child, timing, {
         turnId: userEntryId,
         origin: 'user',
         userId: payload.userId,
         tier: effectiveTier,
       });
-      return muted ? endCancelled() : 'replied';
+      return 'replied';
     } catch (err) {
       // Cancelado: lo que falle al cortarlo no es un fallo del turno, y no
       // hay frase de error.
@@ -411,6 +416,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         userId: payload.userId,
         turnId: userEntryId,
       });
+      // Cancelado mientras salía el aviso: no hay frase de error.
+      if (cancelled()) return endCancelled();
       const latencyMs = Date.now() - startTime;
       // La frase no la escribe ningún modelo: va sin `tier` y marcada.
       await bus.emit('llm:responded', {
@@ -422,7 +429,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         origin: 'user',
         fallback: true,
       });
-      await timing.measure('tts', () =>
+      const muted = await timing.measure('tts', () =>
         dispatchTTS(
           bus,
           modules.tts,
@@ -437,6 +444,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           signals.cancelled,
         ),
       );
+      if (muted) return endCancelled();
       await reportTurnTiming(bus, child, timing, {
         turnId: userEntryId,
         origin: 'user',
@@ -711,9 +719,11 @@ export async function dispatchTTS(
     return false;
   }
   try {
-    const { audio, mimeType } = await tts.synthesize({ text, emotion });
-    // Se calló mientras se sintetizaba: el audio no llega a guardarse.
-    if (silenced()) return true;
+    // Callada mientras se sintetizaba, no espera a esa voz: una síntesis que
+    // se quede colgada no puede retener al turno, ni a la cola detrás.
+    const synthesized = await untilAborted(tts.synthesize({ text, emotion }), mute);
+    if (silenced() || synthesized === undefined) return true;
+    const { audio, mimeType } = synthesized;
     const { audioId, relativeUrl } = audioCache.put(audio, mimeType);
     try {
       onAudio?.(audioId);
@@ -736,8 +746,40 @@ export async function dispatchTTS(
     // respuesta aunque no la escuche.
     logger.warn('TTS falló entero — emitiendo tts:audio-ended directo', { err });
     void bus.emit('tts:audio-ended', { userId });
+    // Falló con la voz ya callada: cuenta como callada.
+    return mute?.aborted === true;
   }
   return false;
+}
+
+/**
+ * Espera a `work` hasta que `signal` se dispare. Si la señal llega antes,
+ * devuelve `undefined`, y lo que `work` acabe dando, o su fallo, se ignora.
+ */
+async function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T | undefined> {
+  if (signal === undefined) return work;
+  let stopWaiting = (): void => undefined;
+  const aborted = new Promise<undefined>((resolve) => {
+    const onAbort = (): void => {
+      resolve(undefined);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    stopWaiting = () => {
+      signal.removeEventListener('abort', onAbort);
+    };
+    if (signal.aborted) onAbort();
+  });
+  try {
+    return await Promise.race([work, aborted]);
+  } finally {
+    stopWaiting();
+    // Si ganó la señal, `work` sigue por su cuenta: que su fallo no quede
+    // sin atender.
+    void work.catch(() => undefined);
+  }
 }
 
 /**
