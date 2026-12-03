@@ -89,10 +89,10 @@ describe('companionReducer', () => {
     });
   });
 
-  describe('THINK_START', () => {
-    it('activa thinking y guarda el tier', () => {
-      const result = companionReducer(baseState, { type: 'THINK_START', tier: 'cloud' });
-      expect(result.thinking).toBe(true);
+  describe('ROUTED', () => {
+    it('guarda el modelo sin activar pensando', () => {
+      const result = companionReducer(baseState, { type: 'ROUTED', tier: 'cloud' });
+      expect(result.thinking).toBe(false);
       expect(result.routedTo).toBe('cloud');
     });
   });
@@ -397,12 +397,13 @@ describe('companionReducer', () => {
       expect(state.history).toHaveLength(1);
       expect(state.history[0]?.role).toBe('user');
 
-      state = companionReducer(state, { type: 'THINK_START', tier: 'local' });
+      state = companionReducer(state, { type: 'TURN_ACCEPTED', turnId: 't1' });
       expect(state.thinking).toBe(true);
 
       state = companionReducer(state, {
         type: 'SHIRO_REPLY',
         text: '¡hola!',
+        turnId: 't1',
         emotion: 'divertida',
         tier: 'local',
         latencyMs: 500,

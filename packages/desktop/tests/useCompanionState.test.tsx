@@ -60,7 +60,11 @@ describe('useCompanionState — wiring stt:transcribed → user:message', () => 
     await waitFor(() => {
       expect(userMessages).toHaveLength(1);
     });
-    expect(userMessages[0]).toEqual({ text: 'hola Shiro', userId: 'me' });
+    expect(userMessages[0]).toEqual({
+      text: 'hola Shiro',
+      userId: 'me',
+      messageId: expect.any(String) as string,
+    });
 
     await waitFor(() => {
       expect(result.current[0].history).toHaveLength(1);
@@ -165,8 +169,11 @@ describe('useCompanionState — flujo conversacional completo voz → respuesta'
       expect(result.current[0].history).toHaveLength(1);
     });
 
-    // 4. Router decide tier (lo simula el server-side; aquí emitimos
-    //    como si nos hubiera llegado por el bus).
+    await act(async () => {
+      await bus.emit('turn:accepted', { origin: 'user', turnId: 't1', userId: 'me' });
+    });
+    expect(result.current[0].thinking).toBe(true);
+    expect(result.current[0].routedTo).toBeNull();
     await act(async () => {
       await bus.emit('router:routed', { tier: 'local', userId: 'me', turnId: 't1' });
     });
@@ -200,6 +207,7 @@ describe('useCompanionState — flujo conversacional completo voz → respuesta'
       await bus.emit('tts:audio-ended', { userId: 'me' });
     });
     expect(result.current[0].speaking).toBe(false);
+    expect(result.current[0].thinking).toBe(false);
   });
 
   it('si el LLM no responde, el historial mantiene el turno del usuario (no se pierde)', async () => {
@@ -247,6 +255,7 @@ describe('useCompanionState — hot path no se rompe por suscripciones', () => {
       expect(userMessages).toHaveLength(3);
     });
     expect(userMessages.map((m) => m.text)).toEqual(['turno 0', 'turno 1', 'turno 2']);
+    expect(new Set(userMessages.map((m) => m.messageId)).size).toBe(3);
     expect(result.current[0].history).toHaveLength(3);
   });
 
@@ -266,8 +275,83 @@ describe('useCompanionState — hot path no se rompe por suscripciones', () => {
     });
 
     await waitFor(() => {
-      expect(externalListener).toHaveBeenCalledWith({ text: 'desde STT', userId: 'me' });
+      expect(externalListener).toHaveBeenCalledWith({
+        text: 'desde STT',
+        userId: 'me',
+        messageId: expect.any(String) as string,
+      });
     });
+  });
+});
+
+describe('useCompanionState — turnos aceptados', () => {
+  const user = { userId: 'me', origin: 'user' } as const;
+
+  it('enlaza cada mensaje con su turno aunque el texto sea idéntico', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    await act(async () => {
+      for (const messageId of ['m1', 'm2']) {
+        await bus.emit('user:message', { text: 'hola', userId: 'me', messageId });
+      }
+      await bus.emit('turn:accepted', { ...user, turnId: 'b', messageId: 'm2' });
+      await bus.emit('turn:accepted', { ...user, turnId: 'a', messageId: 'm1' });
+    });
+    expect(result.current[0].history.map((m) => m.turnId)).toEqual(['a', 'b']);
+  });
+
+  it.each(['shiro', 'system'] as const)(
+    'el turno de origen %s queda discreto hasta el texto',
+    async (origin) => {
+      const bus = makeBus();
+      const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+      await act(async () => {
+        await bus.emit('turn:accepted', { origin, turnId: 'a', userId: 'me' });
+        await bus.emit('router:routed', { tier: 'local', turnId: 'a', userId: 'me' });
+      });
+      expect(result.current[0].thinking).toBe(false);
+      expect(result.current[0].speaking).toBe(false);
+    },
+  );
+
+  it.each(['cancelled', 'silent', 'failed'] as const)(
+    'un fin %s sin texto retira solo su turno',
+    async (outcome) => {
+      const bus = makeBus();
+      const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+      await act(async () => {
+        await bus.emit('turn:accepted', { ...user, turnId: 'a' });
+        await bus.emit('turn:accepted', { ...user, turnId: 'b' });
+        await bus.emit('turn:ended', { ...user, turnId: 'a', outcome });
+      });
+      expect(result.current[0].thinking).toBe(true);
+      await act(async () => {
+        await bus.emit('turn:ended', { ...user, turnId: 'b', outcome });
+      });
+      expect(result.current[0].thinking).toBe(false);
+    },
+  );
+
+  it('mantiene la respuesta al acabar su turno y vuelve a pensar al terminar la voz', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    await act(async () => {
+      await bus.emit('turn:accepted', { ...user, turnId: 'a' });
+      await bus.emit('turn:accepted', { ...user, turnId: 'b' });
+      await bus.emit('llm:responded', {
+        ...user,
+        turnId: 'a',
+        text: 'hola',
+        emotion: 'neutral',
+        latencyMs: 1,
+      });
+      await bus.emit('turn:ended', { ...user, turnId: 'a', outcome: 'replied' });
+    });
+    expect(result.current[0]).toMatchObject({ speaking: true, thinking: false, subtitle: 'hola' });
+    await act(async () => {
+      await bus.emit('tts:audio-ended', { userId: 'me' });
+    });
+    expect(result.current[0]).toMatchObject({ speaking: false, thinking: true });
   });
 });
 

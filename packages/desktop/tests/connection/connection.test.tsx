@@ -244,10 +244,10 @@ describe('ConversationScreen sin conexión', () => {
       </Tree>,
     );
     await act(async () => {
-      await bus.emit('router:routed', { tier: 'local' } as EventMap['router:routed']);
+      await bus.emit('turn:accepted', { turnId: 'a', origin: 'user', userId: 'me' });
       await bus.emit('stt:listening', {} as EventMap['stt:listening']);
     });
-    expect(screen.getByText(/Pensando/)).toBeDefined();
+    expect(screen.getByText('Pensando…')).toBeDefined();
     expect(screen.getByText(/Escuchando/)).toBeDefined();
     await act(async () => {
       await bus.emit('llm:responded', {
