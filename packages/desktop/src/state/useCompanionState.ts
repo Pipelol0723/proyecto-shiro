@@ -57,6 +57,7 @@ import {
   type CompanionAction,
   type CompanionState,
 } from './companion-reducer';
+import { newMessageId } from './message-id';
 
 export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAction>] {
   const bus = useBus();
@@ -80,7 +81,7 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
       void bus.emit('user:message', {
         text: trimmed,
         userId: p.userId,
-        messageId: crypto.randomUUID(),
+        messageId: newMessageId(),
       });
     }
   });

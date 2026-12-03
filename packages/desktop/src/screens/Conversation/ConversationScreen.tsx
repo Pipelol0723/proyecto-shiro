@@ -28,6 +28,7 @@ import { Avatar } from '../../components/Avatar';
 import { IconMic, IconSend } from '../../components/Icons';
 import { useBus } from '../../use-bus';
 import { useConnectionState } from '../../connection/use-connection';
+import { newMessageId } from '../../state/message-id';
 import { useCompanion } from '../../state/use-companion';
 import { useMicrophonePTT } from '../../audio/useMicrophonePTT';
 import { useAudio } from '../../audio/use-audio';
@@ -128,7 +129,7 @@ export function ConversationScreen(): JSX.Element {
     await bus.emit('user:message', {
       text: text.trim(),
       userId: LOCAL_USER_ID,
-      messageId: crypto.randomUUID(),
+      messageId: newMessageId(),
     });
   }
 
