@@ -7,6 +7,7 @@ import {
   median,
   p90,
   parseArguments,
+  rotateContext,
   validateResponse,
 } from './bench-local.mjs';
 
@@ -53,12 +54,14 @@ test('analiza las opciones y exige una lista de modelos', () => {
   assert.throws(() => parseArguments(['--models', 'a', '--timeout', '0']), /--timeout/);
   assert.deepEqual(parseArguments(['--models', 'a, b']), {
     models: ['a', 'b'],
+    numGpu: [null, null],
     reps: 3,
     host: 'http://localhost:11434',
     out: 'bench/results',
     label: 'local',
     timeoutS: 300,
     noContext: false,
+    varyContext: false,
   });
   assert.deepEqual(
     parseArguments([
@@ -72,14 +75,47 @@ test('analiza las opciones y exige una lista de modelos', () => {
     ]),
     {
       models: ['a'],
+      numGpu: [null],
       reps: 2,
       host: 'http://localhost:8080',
       out: 'salida',
       label: 'Prueba portátil',
       timeoutS: 60,
       noContext: true,
+      varyContext: false,
     },
   );
+});
+
+test('acepta el mismo modelo con varias cantidades de capas en la GPU', () => {
+  const { models, numGpu } = parseArguments([
+    '--models',
+    'qwen2.5:7b, qwen2.5:7b@20, gemma4:e4b-it-qat@0, gemma4:e4b-it-qat@999',
+  ]);
+  assert.deepEqual(models, ['qwen2.5:7b', 'qwen2.5:7b', 'gemma4:e4b-it-qat', 'gemma4:e4b-it-qat']);
+  assert.deepEqual(numGpu, [null, 20, 0, 999]);
+});
+
+for (const suffix of ['@', '@-1', '@1.5', '@abc', '@1000']) {
+  test(`rechaza el sufijo de capas ${suffix}`, () => {
+    assert.throws(() => parseArguments(['--models', `a${suffix}`]), /--models.*entero de 0 a 999/);
+  });
+}
+
+test('permite variar el contexto y rechaza hacerlo cuando se omite', () => {
+  assert.equal(parseArguments(['--models=a', '--vary-context']).varyContext, true);
+  assert.throws(
+    () => parseArguments(['--models=a', '--vary-context', '--no-context']),
+    /--vary-context y --no-context son incompatibles/,
+  );
+});
+
+test('rota las líneas del contexto por turno sin modificar el original', () => {
+  const lines = ['uno', 'dos', 'tres'];
+  assert.deepEqual(rotateContext(lines, 0), lines);
+  assert.deepEqual(rotateContext(lines, 1), ['dos', 'tres', 'uno']);
+  assert.deepEqual(rotateContext(lines, 5), ['tres', 'uno', 'dos']);
+  assert.deepEqual(lines, ['uno', 'dos', 'tres']);
 });
 
 test('describe el tamaño y el reparto CPU/GPU como las columnas de ollama ps', () => {
@@ -117,6 +153,7 @@ test('construye la tabla y compara las primeras respuestas en orden', () => {
   };
   const missing = {
     model: 'ausente',
+    numGpu: null,
     cold: null,
     samples: [],
     ollamaPs: null,
@@ -128,6 +165,7 @@ test('construye la tabla y compara las primeras respuestas en orden', () => {
     models: [
       {
         model: 'primero',
+        numGpu: null,
         cold: sample,
         samples: [sample, { ...sample, repetition: 2, wallMs: 900, text: 'Segunda repetición' }],
         ollamaPs: { size: '2 GB', processor: '100% GPU' },
@@ -143,6 +181,7 @@ test('construye la tabla y compara las primeras respuestas en orden', () => {
         error: null,
       },
       missing,
+      { ...missing, model: 'primero', numGpu: 0 },
     ],
   });
   assert.ok(
@@ -156,5 +195,7 @@ test('construye la tabla y compara las primeras respuestas en orden', () => {
   assert.ok(markdown.includes('Respuesta cortada por longitud: `{"text": "Hol`'));
   assert.ok(markdown.includes('| roto | — | 40 | 16 | 700 | 700 | 8 | 0/3 |'));
   assert.ok(markdown.includes('HTTP 404'));
+  assert.ok(markdown.includes('| primero (num_gpu 0) (error) |'));
+  assert.match(markdown, /\n\*\*primero \(num_gpu 0\)\*\*\n/);
   assert.ok(!markdown.includes('Segunda repetición'));
 });
