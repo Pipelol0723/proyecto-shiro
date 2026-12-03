@@ -77,6 +77,8 @@ export interface UseMicrophonePTTOptions {
   userId: string;
   /** Si `false`, el hook no escucha eventos del teclado. Útil para tests. */
   enabled?: boolean;
+  /** Comprueba si se admite el turno antes de pedir el micrófono. */
+  beforeStart?: () => boolean;
 }
 
 export interface UseMicrophonePTTResult {
@@ -123,7 +125,12 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     serviceUrl = 'ws://localhost:8765/stt',
     userId,
     enabled = true,
+    beforeStart,
   } = options;
+  // En una ref: quien llama pasa una función nueva en cada render, y `start`
+  // no debe cambiar con ella (los listeners de teclado dependen de `start`).
+  const beforeStartRef = useRef(beforeStart);
+  beforeStartRef.current = beforeStart;
 
   const [state, setState] = useState<MicrophonePTTState>(() =>
     microphoneSupported() ? 'idle' : 'unsupported',
@@ -189,6 +196,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
   const start = useCallback(async (): Promise<void> => {
     if (stateRef.current === 'unsupported') return;
     if (stateRef.current !== 'idle' && stateRef.current !== 'error') return;
+    if (beforeStartRef.current?.() === false) return;
     setError(null);
     setStateAndRef('requesting');
 
