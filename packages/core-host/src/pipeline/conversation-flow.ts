@@ -221,6 +221,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       child.info(`turno ${userEntryId} cancelado`);
       return 'cancelled';
     };
+    // La voz no sale si el turno se canceló ni si el dueño lo dejó atrás
+    // (ADR 0036 §1): mandó otro mensaje y ya no espera oír esta respuesta.
+    const mute = AbortSignal.any([signals.cancelled, signals.ownerMovedOn]);
 
     // 0. Persistir el user msg al WAL — fire-and-forget. `local.save`
     //    dentro del MemoryManager es síncrono, así que SQLite ya tiene
@@ -373,8 +376,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
 
       // 6. TTS: sintetiza, cachea, emite tts:audio (cliente reproduce y
       //    emitirá tts:audio-ended cuando termine). Si el cache no está
-      //    configurado (tests legacy), cae al simulador. Cancelado con el
-      //    texto ya entregado, el texto se queda y la voz no sale.
+      //    configurado (tests legacy), cae al simulador. Cancelado o dejado
+      //    atrás con el texto ya entregado, el texto se queda y la voz no sale.
       const muted = await timing.measure('tts', () =>
         dispatchTTS(
           bus,
@@ -387,12 +390,12 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           simulationSpeed,
           child,
           onAudio,
-          signals.cancelled,
+          mute,
         ),
       );
-      // Un turno cancelado no anota sus tiempos, tampoco si ya había
-      // entregado el texto.
-      if (muted) return endCancelled();
+      // Sin voz no hay tiempo «hasta la voz» que anotar: no mide sus tiempos
+      // ni el turno cancelado ni el que el dueño dejó atrás.
+      if (muted) return cancelled() ? endCancelled() : 'replied';
       await reportTurnTiming(bus, child, timing, {
         turnId: userEntryId,
         origin: 'user',
@@ -441,10 +444,10 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           simulationSpeed,
           child,
           onAudio,
-          signals.cancelled,
+          mute,
         ),
       );
-      if (muted) return endCancelled();
+      if (muted) return cancelled() ? endCancelled() : 'failed';
       await reportTurnTiming(bus, child, timing, {
         turnId: userEntryId,
         origin: 'user',
@@ -685,8 +688,8 @@ function formatContext(recent: readonly MemoryEntry[], semantic: readonly Memory
  * justo antes de emitirlo, para quien quiera seguirle la pista (la latencia
  * hasta el primer audio).
  *
- * `mute` calla la voz (ADR 0036 §2): si se dispara antes de emitirla, no hay
- * `tts:audio` y sale `tts:audio-ended`, igual que cuando falla la cadena.
+ * `mute` calla la voz (ADR 0036 §1 y §2): si se dispara antes de emitirla, no
+ * hay `tts:audio` y sale `tts:audio-ended`, igual que cuando falla la cadena.
  * Devuelve `true` si la calló.
  *
  * Exportado para que los avisos del sistema (`system-notice.ts`) usen la

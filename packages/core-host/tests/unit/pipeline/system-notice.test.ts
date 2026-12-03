@@ -29,6 +29,10 @@ function setup(audioCache?: AudioCache, onSave?: () => void) {
   const ended: EventMap['turn:ended'][] = [];
   const responded: EventMap['llm:responded'][] = [];
   const audios: EventMap['tts:audio'][] = [];
+  const audioEnded: EventMap['tts:audio-ended'][] = [];
+  bus.on('tts:audio-ended', (p) => {
+    audioEnded.push(p);
+  });
   bus.on('turn:accepted', (p) => {
     accepted.push(p);
     log.push(`accepted ${p.origin}`);
@@ -76,7 +80,7 @@ function setup(audioCache?: AudioCache, onSave?: () => void) {
     // En un objeto: devolver la promesa a secas haría esperar al turno.
     return { done };
   };
-  return { turns, notice, log, accepted, ended, responded, audios, ownerTurn };
+  return { turns, notice, log, accepted, ended, responded, audios, audioEnded, ownerTurn };
 }
 
 describe('aviso del sistema', () => {
@@ -184,5 +188,27 @@ describe('aviso del sistema — cancelado (ADR 0036 §2)', () => {
     expect(ctx.responded).toHaveLength(1);
     expect(ctx.audios).toEqual([]);
     expect(ctx.ended).toMatchObject([{ origin: 'system', outcome: 'cancelled' }]);
+  });
+});
+
+describe('aviso del sistema — el dueño manda un mensaje (ADR 0036 §1)', () => {
+  it('con el texto del aviso ya entregado, su voz no sale y el aviso cuenta como dicho', async () => {
+    // El mensaje llega justo después de entregar el texto, antes de la voz.
+    const ctx = setup(new AudioCache(), () => {
+      void ctx.turns.enqueue({
+        turnId: 'owner',
+        origin: 'user',
+        userId: 'u1',
+        run: () => Promise.resolve('replied'),
+      });
+    });
+
+    await ctx.notice('Terminé la propuesta.', 'feliz');
+
+    expect(ctx.responded).toHaveLength(1);
+    expect(ctx.audios).toEqual([]);
+    // Sin audio, el cliente deja de esperar la voz con este aviso.
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.ended[0]).toMatchObject({ origin: 'system', outcome: 'replied' });
   });
 });

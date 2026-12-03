@@ -247,3 +247,13 @@ Enmienda del contrato de la URL de audio (P-14 del plan de mejora; cierra R-314)
 - **El cliente solo reproduce audio de ese servidor**. Lo que no resuelva a ese mismo origen y a una ruta con la forma `/audio/<id>.<ext>` (un solo tramo, sin credenciales, consulta ni fragmento) se descarta, con un aviso en la consola y un `tts:audio-ended` para que el turno no se quede «hablando». Una URL completa de ese mismo servidor sigue valiendo.
 - **CORS**: este PR no lo cambia; se anota cómo está, porque ya no es lo que dice este ADR. Desde el paso 2a del [ADR 0027](0027-autenticacion-token-bus-stt-multicliente.md), `/audio` responde 403 a un `Origin` que no esté permitido y, a uno permitido, le devuelve `Access-Control-Allow-Origin` con ese mismo origen y `Vary: Origin` (antes era `*`). El lip-sync lo necesita: el audio se pide con `crossOrigin='anonymous'`.
 - **Lo que esto no resuelve**: usar desde el binario un core-host que está en otra máquina. La CSP de Tauri solo deja cargar audio de `http://localhost:*`, el core-host escucha en `127.0.0.1` salvo `SHIRO_BIND_HOST`, y los orígenes permitidos son los del cliente local. Eso es de la topología por entorno (P-34 del plan de mejora, que escribirá el ADR 0032) y del token del ADR 0027.
+
+## Nota 2026-12-03 — la voz de un turno que el dueño dejó atrás
+
+Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §1; es parte del paso IN-1 del [plan de mejora](../plan-mejora-2026-11.md) y cierra en el servidor el hallazgo R-080 de la [revisión de 2026-11](../revision-estado-2026-11.md).
+
+- **Si llega otro mensaje del dueño mientras un turno está en marcha, la voz de ese turno no se emite.** Da igual que el mensaje llegue con el modelo pensando o con el texto ya entregado. El texto se entrega y se guarda, no hay `tts:audio` y el servidor emite `tts:audio-ended` sin `audioId`, igual que cuando falla toda la cadena de voz. El turno acaba como `replied`.
+- Vale para los turnos del dueño y para los avisos del sistema.
+- **Lo que no cambia:** una voz que ya se emitió la corta el cliente con `tts:cancel`, como hasta ahora.
+- **De varios mensajes seguidos, solo la respuesta al último sale con voz.** Un turno que empieza con otro mensaje del dueño ya esperando nace dejado atrás. Un mensaje cancelado mientras esperaba no cuenta: no deja atrás a nadie.
+- **Un turno al que se le calla la voz no emite `turn:measured`**, sea por esto o por `turn:cancel`: esa medición llega hasta que el audio está listo, y aquí no lo hay. Si la voz falta porque falló toda la cadena, el turno sí se mide, como hasta ahora.

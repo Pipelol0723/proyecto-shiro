@@ -326,7 +326,8 @@ se da por rechazado. Los eventos que produce un turno (`router:routed`,
 misma cola pasan los avisos del sistema (`system-notice.ts`): textos que arma
 el código, sin modelo, como el reporte hablado de self-dev. Un turno se puede
 parar con `turn:cancel`, esté en la cola o en marcha: corta la llamada al
-modelo, retira su permiso pendiente y no saca la voz.
+modelo, retira su permiso pendiente y no saca la voz. La voz de un turno
+tampoco sale si el dueño manda otro mensaje mientras ese turno está en marcha.
 
 Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md).
 Falta: el módulo de iniciativa, que abrirá turnos desde el
