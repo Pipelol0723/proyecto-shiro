@@ -393,9 +393,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           mute,
         ),
       );
-      // Un turno cancelado no anota sus tiempos, tampoco si ya había
-      // entregado el texto.
-      if (muted && cancelled()) return endCancelled();
+      // Sin voz no hay tiempo «hasta la voz» que anotar: no mide sus tiempos
+      // ni el turno cancelado ni el que el dueño dejó atrás.
+      if (muted) return cancelled() ? endCancelled() : 'replied';
       await reportTurnTiming(bus, child, timing, {
         turnId: userEntryId,
         origin: 'user',
@@ -447,7 +447,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           mute,
         ),
       );
-      if (muted && cancelled()) return endCancelled();
+      if (muted) return cancelled() ? endCancelled() : 'failed';
       await reportTurnTiming(bus, child, timing, {
         turnId: userEntryId,
         origin: 'user',

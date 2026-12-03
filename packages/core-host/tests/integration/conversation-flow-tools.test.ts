@@ -475,7 +475,9 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
     expect(responded.map((p) => p.text).sort()).toEqual(['eco: dos', 'eco: uno']);
     const turnIds = responded.map((p) => p.turnId);
     expect(new Set(turnIds).size).toBe(2);
-    expect(measured.map((p) => p.turnId).sort()).toEqual([...turnIds].sort());
+    // El primero quedó atrás al llegar el segundo: sin voz, no mide el tiempo
+    // hasta la voz (ADR 0036 §1).
+    expect(measured.map((p) => p.turnId)).toEqual([turnIds[1]]);
     // El id del turno es el del mensaje del dueño que lo abrió.
     for (const reply of responded) {
       const opener = memory.saved.find((entry) => entry.id === reply.turnId);

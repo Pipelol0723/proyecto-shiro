@@ -29,6 +29,10 @@ function setup(audioCache?: AudioCache, onSave?: () => void) {
   const ended: EventMap['turn:ended'][] = [];
   const responded: EventMap['llm:responded'][] = [];
   const audios: EventMap['tts:audio'][] = [];
+  const audioEnded: EventMap['tts:audio-ended'][] = [];
+  bus.on('tts:audio-ended', (p) => {
+    audioEnded.push(p);
+  });
   bus.on('turn:accepted', (p) => {
     accepted.push(p);
     log.push(`accepted ${p.origin}`);
@@ -76,7 +80,7 @@ function setup(audioCache?: AudioCache, onSave?: () => void) {
     // En un objeto: devolver la promesa a secas haría esperar al turno.
     return { done };
   };
-  return { turns, notice, log, accepted, ended, responded, audios, ownerTurn };
+  return { turns, notice, log, accepted, ended, responded, audios, audioEnded, ownerTurn };
 }
 
 describe('aviso del sistema', () => {
@@ -203,6 +207,8 @@ describe('aviso del sistema — el dueño manda un mensaje (ADR 0036 §1)', () =
 
     expect(ctx.responded).toHaveLength(1);
     expect(ctx.audios).toEqual([]);
+    // Sin audio, el cliente deja de esperar la voz con este aviso.
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
     expect(ctx.ended[0]).toMatchObject({ origin: 'system', outcome: 'replied' });
   });
 });
