@@ -186,3 +186,23 @@ describe('aviso del sistema — cancelado (ADR 0036 §2)', () => {
     expect(ctx.ended).toMatchObject([{ origin: 'system', outcome: 'cancelled' }]);
   });
 });
+
+describe('aviso del sistema — el dueño manda un mensaje (ADR 0036 §1)', () => {
+  it('con el texto del aviso ya entregado, su voz no sale y el aviso cuenta como dicho', async () => {
+    // El mensaje llega justo después de entregar el texto, antes de la voz.
+    const ctx = setup(new AudioCache(), () => {
+      void ctx.turns.enqueue({
+        turnId: 'owner',
+        origin: 'user',
+        userId: 'u1',
+        run: () => Promise.resolve('replied'),
+      });
+    });
+
+    await ctx.notice('Terminé la propuesta.', 'feliz');
+
+    expect(ctx.responded).toHaveLength(1);
+    expect(ctx.audios).toEqual([]);
+    expect(ctx.ended[0]).toMatchObject({ origin: 'system', outcome: 'replied' });
+  });
+});
