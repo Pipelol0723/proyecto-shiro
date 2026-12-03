@@ -290,6 +290,7 @@ describe('HybridRouter — opciones de Ollama (P-16)', () => {
 
   interface SentBody {
     keep_alive?: unknown;
+    think?: unknown;
     options: { temperature?: number; num_ctx?: number; num_predict?: number; num_gpu?: number };
   }
 
@@ -299,6 +300,11 @@ describe('HybridRouter — opciones de Ollama (P-16)', () => {
     const [, init] = fetchSpy.mock.calls[0]!;
     return JSON.parse(init?.body as string) as SentBody;
   }
+
+  it('pide la clasificación sin razonamiento previo', async () => {
+    // Un modelo que razona gasta en pensar los 48 tokens y no llega a tiempo.
+    expect((await sentBody({})).think).toBe(false);
+  });
 
   it('mantiene el modelo cargado, usa el contexto de la respuesta y pide una salida corta', async () => {
     const body = await sentBody({});

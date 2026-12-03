@@ -266,6 +266,7 @@ describe('OllamaLLM — opciones de Ollama (P-16)', () => {
 
   interface SentBody {
     keep_alive?: unknown;
+    think?: unknown;
     options: { temperature?: number; num_ctx?: number; num_predict?: number; num_gpu?: number };
   }
 
@@ -280,6 +281,14 @@ describe('OllamaLLM — opciones de Ollama (P-16)', () => {
     const [, init] = fetchSpy.mock.calls[0]!;
     return JSON.parse(init?.body as string) as SentBody;
   }
+
+  it('pide la respuesta sin razonamiento previo, salvo que la config lo active', async () => {
+    // Un modelo que razona lo hace por defecto si no se le dice nada, y el
+    // turno pasa de unos 3 s a más de 20.
+    expect((await sentBody({})).think).toBe(false);
+    fetchSpy.mockClear();
+    expect((await sentBody({ think: true })).think).toBe(true);
+  });
 
   it('pide a Ollama que mantenga el modelo cargado y fija contexto y longitud', async () => {
     const body = await sentBody({});
