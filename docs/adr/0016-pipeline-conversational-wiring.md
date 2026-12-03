@@ -245,6 +245,6 @@ Enmienda, implementada en el mismo PR. Cumple el §2 del [ADR 0036](0036-turnos-
 - **El turno mira su señal de cancelación al empezar y después de cada espera**: elegir modelo, leer la memoria y llamar al modelo. Cancelado, acaba ahí como `cancelled`: sin `llm:responded`, sin `llm:failed` y sin la frase de error. Tampoco emite `turn:measured`.
 - **La misma señal viaja en la petición al modelo** (`signal` en `LLMRequest`) y corta su llamada. Un turno de la nube cancelado no se reintenta con el modelo local, y lo que un modelo conteste tarde se tira.
 - **El mensaje del dueño se guarda igual**, también si el turno se canceló mientras esperaba en la cola. La respuesta solo se guarda si llegó a entregarse.
-- **La voz.** `dispatchTTS` recibe la señal: si se dispara antes de emitir la voz, no hay `tts:audio` y sale `tts:audio-ended`, igual que cuando falla toda la cadena. El turno acaba como `cancelled` aunque su texto ya se hubiera entregado.
+- **La voz.** `dispatchTTS` recibe la señal: si se dispara antes de emitir la voz, no hay `tts:audio` y sale `tts:audio-ended`, igual que cuando falla toda la cadena. El turno acaba como `cancelled` aunque su texto ya se hubiera entregado, y tampoco entonces emite `turn:measured`. No espera a que la síntesis termine: una voz que se quede colgada no retiene al turno ni a la cola.
 
 **Queda para el último PR de IN-1:** no emitir la voz de un turno que el dueño dejó atrás, y los cambios del cliente.

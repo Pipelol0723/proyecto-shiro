@@ -223,7 +223,7 @@ Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-prop
 
 Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §2; es parte del paso IN-1 del [plan de mejora](../plan-mejora-2026-11.md).
 
-- **Si el turno se cancela (`turn:cancel`) con una aprobación pendiente, la aprobación se da por rechazada** y la acción no se ejecuta.
+- **Si el turno se cancela (`turn:cancel`) con una aprobación pendiente, la aprobación se da por rechazada** y la acción no se ejecuta. Tampoco si el «sí» llega a la vez que la cancelación.
 - **Tras cancelar no empieza ninguna herramienta más**, tampoco las `auto`. La que ya corría termina, porque cortar una escritura a medias es peor, y queda guardada como cualquier otra.
 - A diferencia del permiso que retira otro mensaje, aquí **no queda turno `tool` en la memoria**: el turno se paró, la acción no llegó a intentarse y el modelo ya no contesta.
 - **Sin resolver, igual que en la nota anterior:** la ventana de permiso del cliente sigue abierta hasta que se pulsa. Se cierra sola en el último PR de IN-1.
