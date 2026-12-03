@@ -287,6 +287,9 @@ export interface EventMap {
    * llegó `user:message` hasta que el audio quedó listo para pedirse.
    * `tier` es el modelo que contestó: falta si el turno acabó con la frase
    * fija de un fallo.
+   *
+   * No se emite si la voz no llegó a salir porque el turno se canceló o
+   * porque el dueño lo dejó atrás con otro mensaje (ADR 0036 §1 y §2).
    */
   'turn:measured': {
     userId: string;
