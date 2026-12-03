@@ -317,6 +317,13 @@ export class AnthropicLLM implements ILLMModule {
     ];
     const maxRounds = options.maxRounds ?? this.config.max_tool_rounds;
     const maxTokens = options.maxTokens ?? this.config.max_tokens;
+    // Tras un corte no empieza otra herramienta ni otra vuelta (ADR 0036 §2).
+    // Se mira también al volver de cada una: la última no deja otra ocasión.
+    const throwIfCancelled = (): void => {
+      if (request.signal?.aborted === true) {
+        throw new AnthropicLLMError('AnthropicLLM: llamada cancelada (tool loop)');
+      }
+    };
     const messages: Anthropic.MessageParam[] = [{ role: 'user', content: request.text }];
     let totalTokens = 0;
 
@@ -369,11 +376,9 @@ export class AnthropicLLM implements ILLMModule {
       messages.push({ role: 'assistant', content: response.content });
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
       for (const use of toolUses) {
-        // Tras un corte no empieza otra herramienta (ADR 0036 §2).
-        if (request.signal?.aborted === true) {
-          throw new AnthropicLLMError('AnthropicLLM: llamada cancelada (tool loop)');
-        }
+        throwIfCancelled();
         const result = await options.executeTool(use.name, use.input);
+        throwIfCancelled();
         toolResults.push({
           type: 'tool_result',
           tool_use_id: use.id,

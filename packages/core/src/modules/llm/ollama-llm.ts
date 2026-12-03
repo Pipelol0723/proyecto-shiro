@@ -171,36 +171,55 @@ export class OllamaLLM implements ILLMModule {
 
     const url = `${this.config.host}/api/chat`;
     const cancel = request.signal;
-    // Una función, no una lectura directa: tras la primera comprobación
-    // TypeScript daría por hecho que la señal sigue sin dispararse.
-    const cancelled = (): boolean => cancel?.aborted === true;
-    if (cancelled()) {
+    if (cancel?.aborted === true) {
       throw new OllamaLLMError(`OllamaLLM: llamada a ${url} cancelada antes de empezar`);
     }
     const controller = new AbortController();
+    // El segundo corte puede llegar antes de que fetch o el cuerpo rechacen.
+    const cut: { by?: 'timeout' | 'caller' } = {};
     const timeout = setTimeout(() => {
+      cut.by ??= 'timeout';
       controller.abort();
     }, this.config.timeoutMs);
     const onCancel = (): void => {
+      cut.by ??= 'caller';
       controller.abort();
     };
     cancel?.addEventListener('abort', onCancel, { once: true });
 
-    let response: Response;
+    let raw: unknown;
     try {
-      response = await fetch(url, {
+      const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+
+      if (!response.ok) {
+        const text = await response.text().catch((err: unknown) => {
+          if (cut.by !== undefined) throw err;
+          return '<sin cuerpo>';
+        });
+        throw new OllamaLLMError(
+          `OllamaLLM: ${response.status} ${response.statusText} — ${text}`,
+          undefined,
+          response.status,
+        );
+      }
+
+      try {
+        raw = await response.json();
+      } catch (err) {
+        if (cut.by !== undefined) throw err;
+        throw new OllamaLLMError('OllamaLLM: respuesta no es JSON', err);
+      }
     } catch (err) {
-      // La cortan el temporizador de arriba o quien la pidió.
-      if (controller.signal.aborted) {
+      if (cut.by !== undefined) {
         // Cortarla cancela la carga del modelo en Ollama. Se vuelve a pedir,
         // ya sin prisa, para que el siguiente turno lo encuentre listo.
         void this.warmUp();
-        if (cancelled()) {
+        if (cut.by === 'caller') {
           // Sin `cause`: el error del corte se leería como un tiempo agotado.
           throw new OllamaLLMError(`OllamaLLM: llamada a ${url} cancelada`);
         }
@@ -209,26 +228,11 @@ export class OllamaLLM implements ILLMModule {
           err,
         );
       }
+      if (err instanceof OllamaLLMError) throw err;
       throw new OllamaLLMError(`OllamaLLM: fallo al llamar a ${url}`, err);
     } finally {
       clearTimeout(timeout);
       cancel?.removeEventListener('abort', onCancel);
-    }
-
-    if (!response.ok) {
-      const text = await response.text().catch(() => '<sin cuerpo>');
-      throw new OllamaLLMError(
-        `OllamaLLM: ${response.status} ${response.statusText} — ${text}`,
-        undefined,
-        response.status,
-      );
-    }
-
-    let raw: unknown;
-    try {
-      raw = await response.json();
-    } catch (err) {
-      throw new OllamaLLMError('OllamaLLM: respuesta no es JSON', err);
     }
 
     const parsed = OllamaChatResponseSchema.safeParse(raw);
