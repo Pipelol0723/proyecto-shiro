@@ -69,6 +69,40 @@ describe('useToolApproval', () => {
 });
 
 describe('ToolApprovalModal', () => {
+  it('el fin del turno cierra solo su permiso sin enviar una decisión', async () => {
+    const bus = makeBus();
+    const approval = vi.fn();
+    bus.on('tool:approval', approval);
+    const { container } = render(<ToolApprovalModal />, { wrapper: wrapper(bus) });
+    const end = (turnId: string) =>
+      bus.emit('turn:ended', { turnId, userId: 'me', origin: 'user', outcome: 'cancelled' });
+    await act(async () => {
+      await bus.emit('tool:requires-approval', { ...REQ, turnId: 'a' });
+      await end('b');
+    });
+    expect(screen.getByText('fs:write')).toBeDefined();
+    await act(async () => {
+      await end('a');
+    });
+    expect(container.firstChild).toBeNull();
+    expect(approval).not.toHaveBeenCalled();
+  });
+
+  it('un permiso sin turno sigue abierto cuando acaba un turno', async () => {
+    const bus = makeBus();
+    render(<ToolApprovalModal />, { wrapper: wrapper(bus) });
+    await act(async () => {
+      await bus.emit('tool:requires-approval', REQ);
+      await bus.emit('turn:ended', {
+        turnId: 'a',
+        userId: 'me',
+        origin: 'system',
+        outcome: 'replied',
+      });
+    });
+    expect(screen.getByText('fs:write')).toBeDefined();
+  });
+
   it('no renderiza nada sin petición pendiente', () => {
     const bus = makeBus();
     const { container } = render(<ToolApprovalModal />, { wrapper: wrapper(bus) });

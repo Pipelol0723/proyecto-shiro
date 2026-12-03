@@ -89,10 +89,10 @@ describe('companionReducer', () => {
     });
   });
 
-  describe('THINK_START', () => {
-    it('activa thinking y guarda el tier', () => {
-      const result = companionReducer(baseState, { type: 'THINK_START', tier: 'cloud' });
-      expect(result.thinking).toBe(true);
+  describe('ROUTED', () => {
+    it('guarda el modelo sin activar pensando', () => {
+      const result = companionReducer(baseState, { type: 'ROUTED', tier: 'cloud' });
+      expect(result.thinking).toBe(false);
       expect(result.routedTo).toBe('cloud');
     });
   });
@@ -397,12 +397,13 @@ describe('companionReducer', () => {
       expect(state.history).toHaveLength(1);
       expect(state.history[0]?.role).toBe('user');
 
-      state = companionReducer(state, { type: 'THINK_START', tier: 'local' });
+      state = companionReducer(state, { type: 'TURN_ACCEPTED', turnId: 't1' });
       expect(state.thinking).toBe(true);
 
       state = companionReducer(state, {
         type: 'SHIRO_REPLY',
         text: '¡hola!',
+        turnId: 't1',
         emotion: 'divertida',
         tier: 'local',
         latencyMs: 500,
@@ -589,5 +590,60 @@ describe('companionReducer — tiempos del turno (P-16)', () => {
     expect(result.history.at(-1)?.role).toBe('user');
     expect(result.history.at(-1)?.voiceReadyMs).toBeUndefined();
     expect(result.history.at(-2)?.voiceReadyMs).toBe(1_480);
+  });
+});
+
+describe('companionReducer — turnos y voz (ADR 0036)', () => {
+  const reply = {
+    type: 'SHIRO_REPLY',
+    text: 'hola',
+    emotion: 'neutral',
+    latencyMs: 1,
+    turnId: 't1',
+  } as const;
+
+  it('CONNECTION_LOST olvida los turnos pendientes: al volver no hay «pensando» de un turno muerto', () => {
+    let state = companionReducer(INITIAL_STATE, { type: 'TURN_ACCEPTED', turnId: 't1' });
+    state = companionReducer(state, { type: 'TURN_ACCEPTED', turnId: 't2' });
+    expect(state.thinking).toBe(true);
+
+    state = companionReducer(state, { type: 'CONNECTION_LOST' });
+    expect(state.pendingTurnIds).toEqual([]);
+    expect(state.thinking).toBe(false);
+
+    // Una voz que acabe después no resucita el «pensando».
+    state = companionReducer(state, { type: 'SPEAK_END' });
+    expect(state.thinking).toBe(false);
+  });
+
+  it('si el fin de un audio llega antes que el propio audio, la voz acaba al llegar este', () => {
+    let state = companionReducer(INITIAL_STATE, reply);
+    state = companionReducer(state, { type: 'SPEAK_END', audioId: 'a1' });
+    expect(state.speaking).toBe(true);
+
+    state = companionReducer(state, { type: 'AUDIO_READY', turnId: 't1', audioId: 'a1' });
+    expect(state.speaking).toBe(false);
+    expect(state.subtitle).toBe('');
+  });
+
+  it('el fin de otro audio no saca de «hablando»', () => {
+    let state = companionReducer(INITIAL_STATE, reply);
+    state = companionReducer(state, { type: 'AUDIO_READY', turnId: 't1', audioId: 'a1' });
+    state = companionReducer(state, { type: 'SPEAK_END', audioId: 'otro' });
+    expect(state.speaking).toBe(true);
+
+    state = companionReducer(state, { type: 'SPEAK_END', audioId: 'a1' });
+    expect(state.speaking).toBe(false);
+  });
+
+  it('con un turno esperando, el fin de la voz vuelve a «pensando»', () => {
+    let state = companionReducer(INITIAL_STATE, { type: 'TURN_ACCEPTED', turnId: 't1' });
+    state = companionReducer(state, { type: 'TURN_ACCEPTED', turnId: 't2' });
+    state = companionReducer(state, reply);
+    expect(state.thinking).toBe(false);
+
+    state = companionReducer(state, { type: 'SPEAK_END' });
+    expect(state.thinking).toBe(true);
+    expect(state.pendingTurnIds).toEqual(['t2']);
   });
 });

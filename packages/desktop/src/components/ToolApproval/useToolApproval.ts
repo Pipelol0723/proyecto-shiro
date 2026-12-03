@@ -15,6 +15,7 @@ import type { EventMap, IEventBus } from '@proyecto-shiro/core';
 import { useBus, useBusEvent } from '../../use-bus';
 
 export interface PendingApproval {
+  turnId?: string;
   requestId: string;
   toolId: string;
   toolName: string;
@@ -33,12 +34,11 @@ export function useToolApproval(userId = 'me'): UseToolApprovalResult {
   const [pending, setPending] = useState<PendingApproval | null>(null);
 
   useBusEvent('tool:requires-approval', (p) => {
-    setPending({
-      requestId: p.requestId,
-      toolId: p.toolId,
-      toolName: p.toolName,
-      argsPreview: p.argsPreview,
-    });
+    setPending(p);
+  });
+
+  useBusEvent('turn:ended', ({ turnId }) => {
+    setPending((current) => (current?.turnId === turnId ? null : current));
   });
 
   const respond = useCallback(

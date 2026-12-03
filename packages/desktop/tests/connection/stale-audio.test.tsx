@@ -83,7 +83,7 @@ describe('audio TTS que sobrevive a una pérdida de conexión', () => {
     vi.unstubAllGlobals();
   });
 
-  it('tras una pérdida de conexión el audio queda cortado y enviar un mensaje no lo reinicia', async () => {
+  function mountConversation() {
     const bus = new EventBus<EventMap>({
       logger: new Logger('error', { module: 'test' }),
       transports: [new InProcessTransport()],
@@ -100,6 +100,97 @@ describe('audio TTS que sobrevive a una pérdida de conexión', () => {
         </ConnectionProvider>
       </BusProvider>,
     );
+    return { bus, source };
+  }
+
+  it.each(['texto', 'teclado'] as const)(
+    'interrumpir por %s antes de la voz cancela solo el audio atrasado',
+    async (input) => {
+      vi.stubGlobal('AudioContext', class {});
+      vi.stubGlobal('navigator', {
+        mediaDevices: { getUserMedia: () => new Promise<MediaStream>(() => undefined) },
+      });
+      const { bus } = mountConversation();
+      const cancel = vi.fn();
+      const ended = vi.fn();
+      const message = vi.fn();
+      bus.on('tts:cancel', cancel);
+      bus.on('tts:audio-ended', ended);
+      bus.on('user:message', message);
+      const user = { userId: 'me', origin: 'user' } as const;
+      const reply = { ...user, text: 'hola', latencyMs: 1, emotion: 'neutral' } as const;
+      const audio = { mimeType: 'audio/mpeg', userId: 'me', url: '/audio/a.mp3' };
+      await act(async () => {
+        await bus.emit('llm:responded', { ...reply, turnId: 'a' });
+      });
+      if (input === 'texto') {
+        const box = screen.getByRole('textbox');
+        fireEvent.change(box, { target: { value: 'otra pregunta' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+        expect(message).toHaveBeenCalledWith({
+          text: 'otra pregunta',
+          userId: 'me',
+          messageId: expect.any(String) as string,
+        });
+      } else {
+        fireEvent.keyDown(window, { code: 'Space' });
+      }
+      await act(async () => {
+        await bus.emit('turn:accepted', { ...user, turnId: 'b' });
+        await bus.emit('tts:audio', { ...audio, turnId: 'a', audioId: 'voz-a' });
+      });
+      expect(FakeAudio.instances).toHaveLength(0);
+      expect(cancel).toHaveBeenCalledWith({ userId: 'me', audioId: 'voz-a' });
+      expect(ended).not.toHaveBeenCalled();
+      expect(screen.getByText('Pensando…')).toBeDefined();
+      if (input === 'teclado') {
+        fireEvent.keyUp(window, { code: 'Space' });
+        expect(
+          screen.getByRole('button', { name: /Espera a que termine/ }).getAttribute('aria-pressed'),
+        ).toBe('false');
+      }
+      await act(async () => {
+        await bus.emit('llm:responded', { ...reply, turnId: 'b' });
+        await bus.emit('tts:audio', { ...audio, turnId: 'b', audioId: 'voz-b' });
+        await bus.emit('tts:audio-ended', { userId: 'me', audioId: 'voz-a' });
+      });
+      expect(FakeAudio.instances[0]?.paused).toBe(false);
+      expect(screen.getByText('Hablando…')).toBeDefined();
+    },
+  );
+
+  it('el fin inmediato de una voz silenciada devuelve el indicador al turno pendiente', async () => {
+    const { bus } = mountConversation();
+    const mute = screen.getByRole('button', { name: /Audio activo/ });
+    fireEvent.click(mute);
+    try {
+      await act(async () => {
+        await bus.emit('llm:responded', {
+          userId: 'me',
+          origin: 'system',
+          turnId: 'a',
+          text: 'aviso',
+          emotion: 'neutral',
+          latencyMs: 0,
+        });
+        await bus.emit('turn:accepted', { userId: 'me', origin: 'user', turnId: 'b' });
+        await bus.emit('tts:audio', {
+          userId: 'me',
+          turnId: 'a',
+          audioId: 'voz-a',
+          url: '/audio/a.mp3',
+          mimeType: 'audio/mpeg',
+        });
+      });
+      expect(screen.queryByText('Hablando…')).toBeNull();
+      expect(screen.getByText('Pensando…')).toBeDefined();
+    } finally {
+      fireEvent.click(mute);
+    }
+  });
+
+  it('tras una pérdida de conexión el audio queda cortado y enviar un mensaje no lo reinicia', async () => {
+    const { bus, source } = mountConversation();
 
     await act(async () => {
       await bus.emit('tts:audio', {
