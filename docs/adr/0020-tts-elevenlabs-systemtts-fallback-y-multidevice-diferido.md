@@ -256,3 +256,11 @@ Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propi
 - Vale para los turnos del dueño y para los avisos del sistema.
 - **Lo que no cambia:** una voz que ya se emitió la corta el cliente con `tts:cancel`, como hasta ahora.
 - **Límite conocido:** un turno que todavía esperaba en la cola cuando llegó el mensaje no cuenta como dejado atrás. Con tres mensajes seguidos, la respuesta al segundo sale con su voz.
+
+## Nota 2026-12-03 — la señal de corte llega a quien sintetiza
+
+`TTSRequest` gana un campo opcional, `signal`. Quien pide la voz lo pasa cuando esa voz puede dejar de hacer falta: el turno se canceló ([ADR 0036](0036-turnos-propios-e-iniciativa.md) §2) o el dueño lo dejó atrás (§1).
+
+- **La cadena de voz no prueba otro proveedor** con la señal disparada. Antes, si el primero fallaba después del corte, se sintetizaba con el siguiente un texto que ya nadie iba a oír.
+- **`ElevenLabsTTS` corta su petición** al dispararse la señal. Y su tope de tiempo cubre ahora la llamada entera: antes solo llegaba hasta las cabeceras, y una descarga del audio a medias no acababa nunca.
+- **Mirar la señal es opcional.** `GeminiTTS` y `SystemTTS` no la miran todavía: su síntesis sigue hasta acabar o hasta su propio tope, y el audio se tira. El turno no las espera en ningún caso.
