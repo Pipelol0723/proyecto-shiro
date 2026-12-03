@@ -40,6 +40,10 @@ function setup(overrides: Partial<LoadedModules>) {
   const ended: EventMap['turn:ended'][] = [];
   const audios: EventMap['tts:audio'][] = [];
   const audioEnded: EventMap['tts:audio-ended'][] = [];
+  const measured: EventMap['turn:measured'][] = [];
+  bus.on('turn:measured', (p) => {
+    measured.push(p);
+  });
   bus.on('llm:responded', (p) => {
     responded.push(p);
   });
@@ -67,7 +71,7 @@ function setup(overrides: Partial<LoadedModules>) {
   );
   const say = (text: string): Promise<void> => bus.emit('user:message', { text, userId: 'u1' });
   const roles = (): string[] => memory.saved.map((entry) => entry.role);
-  return { responded, accepted, ended, audios, audioEnded, say, roles };
+  return { responded, accepted, ended, audios, audioEnded, measured, say, roles };
 }
 
 describe('la voz de un turno que el dueño dejó atrás', () => {
@@ -102,6 +106,8 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
     expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
     // El primero contestó: su texto se entregó.
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied']);
+    // Sin voz no hay tiempo «hasta la voz»: solo se mide el segundo.
+    expect(ctx.measured.map((turn) => turn.turnId)).toEqual([ctx.accepted[1]?.turnId]);
   });
 
   it('si llega mientras el modelo piensa, el texto del primero se entrega y su voz no sale', async () => {
@@ -129,6 +135,37 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
     expect(ctx.audios.map((audio) => audio.turnId)).toEqual([ctx.accepted[1]?.turnId]);
     expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied']);
+    expect(ctx.measured.map((turn) => turn.turnId)).toEqual([ctx.accepted[1]?.turnId]);
+  });
+
+  it('de tres mensajes seguidos solo la respuesta al último sale con voz', async () => {
+    const thinking = deferred();
+    const llmGate = deferred();
+    let calls = 0;
+    const llmLocal = makeFakeLLM('llm:local-fake', {
+      hold: async () => {
+        calls += 1;
+        if (calls === 1) {
+          thinking.resolve();
+          await llmGate.promise;
+        }
+      },
+    });
+    const ctx = setup({ llmLocal });
+
+    const first = ctx.say('uno');
+    await thinking.promise;
+    // Los dos llegan con el primero en marcha. El segundo empieza con el
+    // tercero ya esperando: también queda atrás.
+    const second = ctx.say('dos');
+    const third = ctx.say('tres');
+    llmGate.resolve();
+    await Promise.all([first, second, third]);
+
+    expect(ctx.responded).toHaveLength(3);
+    expect(ctx.audios.map((audio) => audio.turnId)).toEqual([ctx.accepted[2]?.turnId]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }, { userId: 'u1' }]);
+    expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied', 'replied']);
   });
 
   it('un turno al que no le sigue ningún mensaje saca su voz', async () => {
@@ -141,5 +178,6 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
       ctx.accepted.map((turn) => turn.turnId),
     );
     expect(ctx.audioEnded).toEqual([]);
+    expect(ctx.measured).toHaveLength(2);
   });
 });
