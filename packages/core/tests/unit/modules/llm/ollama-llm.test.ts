@@ -586,6 +586,7 @@ describe('OllamaLLM — cortar la llamada (ADR 0036 §2)', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -623,8 +624,77 @@ describe('OllamaLLM — cortar la llamada (ADR 0036 §2)', () => {
 
     expect(err).toBeInstanceOf(OllamaLLMError);
     expect((err as Error).message).toMatch(/cancelada/);
-    expect(classifyTurnFailure(err)).not.toBe('timeout');
+    expect(classifyTurnFailure(err)).toBe('unknown');
   });
+
+  it('si vence el tope y luego llega la señal antes del rechazo, cuenta como tiempo agotado', async () => {
+    vi.useFakeTimers();
+    const cancel = new AbortController();
+    fetchSpy.mockImplementationOnce(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            cancel.abort();
+            reject(new DOMException('Petición abortada', 'AbortError'));
+          });
+        }),
+    );
+    fetchSpy.mockResolvedValue(mockResponse({ done: true }));
+    const llm = new OllamaLLM({ model: 'x', timeoutMs: 5 }, makeDeps());
+
+    const call = llm.generate({ text: 'hola', signal: cancel.signal }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(5);
+
+    const err: unknown = await call;
+    expect(err).toBeInstanceOf(OllamaLLMError);
+    expect((err as Error).message).toMatch(/sin respuesta/);
+    expect(classifyTurnFailure(err)).toBe('timeout');
+  });
+
+  it.each([
+    { reader: 'json', cut: 'la señal', message: /cancelada/, reason: 'unknown' },
+    { reader: 'json', cut: 'el tope', message: /sin respuesta/, reason: 'timeout' },
+    { reader: 'text', cut: 'la señal', message: /cancelada/, reason: 'unknown' },
+    { reader: 'text', cut: 'el tope', message: /sin respuesta/, reason: 'timeout' },
+  ] as const)(
+    '$cut interrumpe la lectura del cuerpo con $reader',
+    async ({ reader, cut, message, reason }) => {
+      vi.useFakeTimers();
+      const cancel = new AbortController();
+      const response = mockResponse(null, {
+        ok: reader === 'json',
+        status: reader === 'json' ? 200 : 503,
+      });
+      const read = vi.spyOn(response, reader);
+      const aborted = vi.fn();
+      fetchSpy.mockImplementationOnce((_input, init) => {
+        read.mockImplementation(
+          () =>
+            new Promise<never>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                aborted();
+                reject(new DOMException('Lectura abortada', 'AbortError'));
+              });
+            }),
+        );
+        return Promise.resolve(response);
+      });
+      fetchSpy.mockResolvedValue(mockResponse({ done: true }));
+      const llm = new OllamaLLM({ model: 'x', timeoutMs: 5 }, makeDeps());
+      const call = llm.generate({ text: 'hola', signal: cancel.signal }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      if (cut === 'la señal') cancel.abort();
+      else await vi.advanceTimersByTimeAsync(5);
+
+      expect(aborted).toHaveBeenCalledTimes(1);
+      const err: unknown = await call;
+      expect(err).toBeInstanceOf(OllamaLLMError);
+      expect((err as Error).message).toMatch(message);
+      expect(classifyTurnFailure(err)).toBe(reason);
+    },
+  );
 
   it('cortarla también cancela la carga del modelo, así que se vuelve a pedir', async () => {
     fetchSpy.mockImplementationOnce(hangUntilAborted);
@@ -665,5 +735,6 @@ describe('OllamaLLM — cortar la llamada (ADR 0036 §2)', () => {
 
     expect(add).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]?.[1]);
   });
 });
