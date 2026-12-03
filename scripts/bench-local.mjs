@@ -6,12 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const HELP = `Uso: npm run bench:local -- --models a,b,c [opciones]
+  --models a@N,b Fija N capas en la GPU para ese modelo (0 a 999)
   --reps N       Repeticiones por mensaje (3)
   --host URL     Servidor Ollama (http://localhost:11434)
   --out DIR      Directorio de resultados (bench/results)
   --label TEXTO  Etiqueta de los archivos (local)
   --timeout S    Segundos de espera por petición (300)
-  --no-context   Omite el mensaje de memoria`;
+  --no-context   Omite el mensaje de memoria
+  --vary-context Rota las líneas de memoria en cada turno medido`;
 const SUMMARY_COLUMNS =
   'Modelo | Carga en frío (s) | Tokens del prompt (mediana) | Tokens/s (mediana) | Turno en ms (mediana) | Turno en ms (p90) | Tokens de respuesta (mediana) | JSON válidos | VRAM en uso, toda la GPU (MB) | SIZE | PROCESSOR';
 const NS_PER_SECOND = 1_000_000_000;
@@ -38,11 +40,24 @@ export function parseArguments(args) {
       label: { type: 'string', default: 'local' },
       timeout: { type: 'string', default: '300' },
       'no-context': { type: 'boolean', default: false },
+      'vary-context': { type: 'boolean', default: false },
     },
   });
-  const models = values.models?.split(',').map((name) => name.trim());
-  if (!models?.length || models.some((name) => !name))
+  const entries = values.models?.split(',').map((entry) => entry.trim());
+  if (!entries?.length || entries.some((entry) => !entry))
     throw new Error('--models requiere una lista de modelos');
+  const models = entries.map((entry) => {
+    const separator = entry.indexOf('@');
+    if (separator === -1) return { name: entry, numGpu: null };
+    const name = entry.slice(0, separator).trimEnd();
+    const suffix = entry.slice(separator + 1);
+    const numGpu = Number(suffix);
+    if (!name || !/^\d+$/.test(suffix) || numGpu > 999)
+      throw new Error('--models requiere un nombre antes de @ y un entero de 0 a 999 después');
+    return { name, numGpu };
+  });
+  if (values['vary-context'] && values['no-context'])
+    throw new Error('--vary-context y --no-context son incompatibles');
   const reps = Number(values.reps);
   if (!/^\d+$/.test(values.reps) || !Number.isSafeInteger(reps) || reps < 1)
     throw new Error('--reps requiere un entero positivo');
@@ -60,14 +75,22 @@ export function parseArguments(args) {
   )
     throw new Error('--host requiere una URL HTTP(S) sin credenciales, consulta ni fragmento');
   return {
-    models,
+    models: models.map(({ name }) => name),
+    numGpu: models.map(({ numGpu }) => numGpu),
     reps,
     host: host.href.replace(/\/+$/, ''),
     out: values.out,
     label: values.label,
     timeoutS,
     noContext: values['no-context'],
+    varyContext: values['vary-context'],
   };
+}
+
+/** @param {readonly string[]} lines @param {number} turn */
+export function rotateContext(lines, turn) {
+  const offset = lines.length ? turn % lines.length : 0;
+  return [...lines.slice(offset), ...lines.slice(0, offset)];
 }
 
 /** @param {number[]} values */
@@ -134,7 +157,7 @@ export function describeLoadedModel({ size = 0, size_vram: vram = 0 }) {
 /** @typedef {Record<(typeof METRICS)[number], number | null> & { message?: { content?: string }, done_reason?: string }} ChatResponse */
 /** @typedef {{ promptIndex: number, repetition: number } & Awaited<ReturnType<typeof measureChat>>} Sample */
 /**
- * @typedef {{ model: string, cold: Awaited<ReturnType<typeof measureChat>> | null,
+ * @typedef {{ model: string, numGpu: number | null, cold: Awaited<ReturnType<typeof measureChat>> | null,
  * samples: Sample[], ollamaPs: ReturnType<typeof describeLoadedModel> | null,
  * vram: { used: number, total: number }[] | null, error: string | null,
  * failed?: number, unloaded?: boolean }} ModelResult
@@ -144,11 +167,14 @@ export function describeLoadedModel({ size = 0, size_vram: vram = 0 }) {
 const display = (value) => (value === null ? '—' : String(Number(value.toFixed(2))));
 /** @param {string} text */
 const escapeCell = (text) => text.replaceAll('|', '\\|').replace(/\r?\n/g, ' ');
+/** @param {Pick<ModelResult, 'model' | 'numGpu'>} result */
+const modelLabel = ({ model, numGpu }) => (numGpu == null ? model : `${model} (num_gpu ${numGpu})`);
 
 /** @param {ModelResult[]} models */
 function buildSummary(models) {
   const columns = SUMMARY_COLUMNS.split(' | ');
-  const rows = models.map(({ model, cold, samples, ollamaPs, vram, error, failed = 0 }) => {
+  const rows = models.map((result) => {
+    const { cold, samples, ollamaPs, vram, error, failed = 0 } = result;
     const rates = samples.flatMap(({ eval_count, eval_duration }) =>
       eval_count !== null && eval_duration && eval_duration > 0
         ? [(eval_count * NS_PER_SECOND) / eval_duration]
@@ -157,7 +183,7 @@ function buildSummary(models) {
     const wall = samples.map((sample) => sample.wallMs);
     const coldLoad = cold?.load_duration;
     return [
-      escapeCell(model) + (error ? ' (error)' : ''),
+      escapeCell(modelLabel(result)) + (error ? ' (error)' : ''),
       display(coldLoad == null ? null : coldLoad / NS_PER_SECOND),
       display(median(samples.flatMap(({ prompt_eval_count }) => prompt_eval_count ?? []))),
       display(median(rates)),
@@ -178,16 +204,16 @@ function buildSummary(models) {
 /** @param {{ prompts: string[], models: ModelResult[] }} result */
 export function buildMarkdown({ prompts, models }) {
   const lines = ['# Comparativa local de Ollama', '', buildSummary(models), ''];
-  for (const { model, error } of models) {
-    if (error) lines.push(`- **${model}**. ${error}`);
+  for (const result of models) {
+    if (result.error) lines.push(`- **${modelLabel(result)}**. ${result.error}`);
   }
   for (const [index, prompt] of prompts.entries()) {
     lines.push('', `## ${prompt}`, '');
-    for (const { model, samples } of models) {
-      const sample = samples.find(
+    for (const result of models) {
+      const sample = result.samples.find(
         ({ promptIndex, repetition }) => promptIndex === index && repetition === 1,
       );
-      lines.push(`**${model}**`, '');
+      lines.push(`**${modelLabel(result)}**`, '');
       if (sample?.valid && sample.text) {
         lines.push(
           `Emoción: ${sample.emotion}`,
@@ -320,11 +346,10 @@ export async function main(argv) {
     );
     const systemPrompt = buildSystemPrompt(loader.loadFromFile(fileURLToPath(characterPath)));
     const prompts = readFixture('prompts-es.json');
-    const context = args.noContext
-      ? null
-      : 'Conversación reciente:\n- ' + readFixture('context-es.json').join('\n- ');
-    const systemMessages = [{ role: 'system', content: systemPrompt }];
-    if (context) systemMessages.push({ role: 'system', content: context });
+    const contextLines = args.noContext ? null : readFixture('context-es.json');
+    /** @param {readonly string[]} lines */
+    const formatContext = (lines) => 'Conversación reciente:\n- ' + lines.join('\n- ');
+    const context = contextLines === null ? null : formatContext(contextLines);
     const format = {
       type: 'object',
       properties: { text: { type: 'string' }, emotion: { type: 'string', enum: [...EMOTIONS] } },
@@ -333,25 +358,47 @@ export async function main(argv) {
     };
     /** @type {ModelResult[]} */
     const models = [];
-    for (const model of args.models) {
+    let measuredTurn = 0;
+    for (const [index, model] of args.models.entries()) {
+      const numGpu = args.numGpu[index];
       /** @type {ModelResult} */
-      const result = { model, cold: null, samples: [], ollamaPs: null, vram: null, error: null };
+      const result = {
+        model,
+        numGpu,
+        cold: null,
+        samples: [],
+        ollamaPs: null,
+        vram: null,
+        error: null,
+      };
       models.push(result);
-      const chat = (/** @type {string} */ prompt, repetition = 0) =>
-        measureChat(
+      const chat = (/** @type {string} */ prompt, repetition = 0) => {
+        const turnContext =
+          args.varyContext && contextLines && repetition > 0
+            ? formatContext(rotateContext(contextLines, ++measuredTurn))
+            : context;
+        const messages = [{ role: 'system', content: systemPrompt }];
+        if (turnContext !== null) messages.push({ role: 'system', content: turnContext });
+        messages.push({ role: 'user', content: prompt });
+        return measureChat(
           args.host,
           {
             model,
-            messages: [...systemMessages, { role: 'user', content: prompt }],
+            messages,
             stream: false,
             format,
             think: false,
-            options: { ...OPTIONS, seed: OPTIONS.seed + repetition },
+            options: {
+              ...OPTIONS,
+              seed: OPTIONS.seed + repetition,
+              ...(numGpu === null ? {} : { num_gpu: numGpu }),
+            },
             keep_alive: '10m',
           },
           EMOTIONS,
           args.timeoutS,
         );
+      };
       let phase = 'Descarga de modelos cargados';
       try {
         result.unloaded = await unloadModels(args.host);

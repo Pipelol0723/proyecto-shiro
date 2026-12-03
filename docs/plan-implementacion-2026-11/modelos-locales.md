@@ -71,12 +71,30 @@ Es código del repo, así que va en su propio PR (`feat: banco de pruebas local 
 
 Whisper: un subcomando `--whisper` envía el clip 1 vez de calentamiento + 5 veces y da `ms p50`, `x tiempo real` y `WER`. El clip: unos 10 s de voz de Pipe en español, con «Shiro» dentro, PCM s16le 16 kHz mono, guardado fuera del repo. En el repo solo va su hash SHA-256 y la transcripción de referencia.
 
-**Primera versión (2026-12-03).** Existe `scripts/bench-local.mjs` (`npm run bench:local -- --models a,b,c`), pensado para comparar varios cerebros en la misma pasada. Hace menos que lo descrito arriba:
+**Primera versión (2026-12-03).** Existe `scripts/bench-local.mjs` (`npm run bench:local -- --models a,b,c`), pensado para comparar varios cerebros en la misma pasada. El sufijo `@N` en `--models` fija de 0 a 999 capas en la GPU para ese modelo. `--vary-context` rota las líneas de memoria en cada turno medido y es incompatible con `--no-context`. Hace menos que lo descrito arriba:
 
 - Manda la misma petición que `OllamaLLM` (prompt real del personaje, un contexto de memoria fijo de `bench/context-es.json` con el formato de la app, el esquema `{text, emotion}` y las opciones por defecto: temperatura 0,7, `num_ctx` 4096 y `num_predict` 1024), más `think: false` —que la app todavía no manda y los modelos que razonan necesitan— y una semilla distinta por repetición.
 - Por modelo: descarga lo que haya cargado, mide la carga en frío una vez, descarta una petición de calentamiento y lanza los 10 mensajes por `--reps` repeticiones (3 por defecto).
 - Deja en `bench/results/` un JSON con todo y un Markdown con la tabla (carga, tokens del prompt, tokens por segundo, turno en ms con mediana y p90, JSON válidos, VRAM y reparto CPU/GPU) y, debajo, la respuesta de cada modelo a cada mensaje, una bajo otra, para juzgar a oído cuál suena a Shiro.
 - **No hace todavía:** los escenarios A a D (mide solo, sin Whisper ni Letta cargados), el clasificador, el TTFT (pide la respuesta entera, como la app), `bench/config.json`, el subcomando `--whisper` ni el `--eval` de la Parte 2.
+
+**Primera medición (2026-12-03).** En el portátil de desarrollo (GTX 1650 de 4 GB, Ollama 0.40.19), sin Whisper en la GPU y con unos 6 GB de RAM libres. Son tiempos de la respuesta completa, que es lo que la app espera antes de hablar: 10 mensajes × 3 repeticiones, mediana y p90. La primera pasada dejó a Ollama repartir las capas y usó el contexto fijo; la segunda fijó las capas con `@N` y usó `--vary-context`.
+
+| Modelo              | Capas en la GPU por defecto | Turno por defecto | Capas fijadas | Turno con capas fijadas y contexto cambiante |
+| ------------------- | --------------------------- | ----------------- | ------------- | -------------------------------------------- |
+| `qwen2.5:3b`        | 37 de 37                    | 0,9 s / 1,1 s     | —             | 1,7 s / 2,0 s                                |
+| `gemma4:e4b-it-qat` | 14 de 43                    | 6,0 s / 10,1 s    | 41            | 2,8 s / 3,8 s                                |
+| `gemma4:e4b-it-qat` | 14 de 43                    | 6,0 s / 10,1 s    | 43            | 2,4 s / 3,3 s (llena la tarjeta: 3,9 GB)     |
+| `qwen2.5:7b`        | 12 de 29                    | 6,0 s / 10,1 s    | 22            | 4,8 s / 6,2 s                                |
+| `qwen3.5:4b-q4_K_M` | 15 de 33                    | 8,5 s / 14,6 s    | sin probar    | —                                            |
+| `qwen3.5:9b-q4_K_M` | 4 de 33                     | 12,0 s / 21,3 s   | 19            | 11,9 s / 14,7 s                              |
+| `qwen2.5:14b`       | 9 de 49                     | 13,2 s / 19,9 s   | 17            | 15,6 s / 25,4 s                              |
+
+- Ollama solo cuenta con 2,8 GB de los 4 GB de la tarjeta y reparte las capas con ese tope: en todos los modelos que no caben quedaron entre 1,4 y 1,7 GB sin usar. Con las capas fijadas, `gemma4:e4b-it-qat` pasa de 9 a 34 tokens por segundo y `qwen2.5:7b` de 8 a 16.
+- Pasarse desborda la tarjeta: `qwen2.5:7b` cae de 16,6 a 10,4 tokens por segundo con 28 capas y `qwen3.5:9b-q4_K_M` falla con «CUDA error: out of memory» con 21.
+- Con el contexto fijo Ollama casi no relee el prompt. Con el contexto cambiante cada turno paga la relectura antes de generar: unos 0,9 s en `gemma4:e4b-it-qat`, 2,3 s en `qwen2.5:7b`, 5,6 s en `qwen2.5:14b` y 6,7 s en `qwen3.5:9b-q4_K_M`.
+- Todas las respuestas llegaron con el JSON válido. El primer mensaje tras cargar el modelo tarda entre 12 s (`qwen2.5:3b`) y 53 s (`qwen2.5:14b`); `gemma4:e4b-it-qat` con las capas fijadas, unos 21 s.
+- Pendiente en la app: `OllamaLLM` no deja fijar `num_gpu` ni manda `think: false`.
 
 #### 6.2.3 Los 10 mensajes de conversación (español, tipo Shiro)
 
