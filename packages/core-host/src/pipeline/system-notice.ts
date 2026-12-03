@@ -62,7 +62,8 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
         } catch (err) {
           logger.warn('no se pudo guardar el aviso del sistema — sigue con su voz', { err });
         }
-        // Cancelado con el texto ya entregado: la voz no sale.
+        // Cancelado o dejado atrás por el dueño con el texto ya entregado: la
+        // voz no sale. Solo cancelado deja de contar como dicho.
         const muted = await dispatchTTS(
           bus,
           tts,
@@ -74,9 +75,9 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
           simulationSpeed,
           logger,
           undefined,
-          signals.cancelled,
+          AbortSignal.any([signals.cancelled, signals.ownerMovedOn]),
         );
-        return muted ? 'cancelled' : 'replied';
+        return muted && signals.cancelled.aborted ? 'cancelled' : 'replied';
       },
     });
   };
