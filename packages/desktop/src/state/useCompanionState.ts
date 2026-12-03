@@ -14,7 +14,9 @@
  *                        conversacional por el MISMO camino que un
  *                        turno tipeado. Ver "Por qué…" abajo.
  *   user:message     → USER_SAID (añade el mensaje del usuario al historial)
- *   router:routed    → THINK_START
+ *   turn:accepted    → TURN_ACCEPTED (solo turnos del dueño)
+ *   turn:ended       → TURN_ENDED
+ *   router:routed    → ROUTED
  *   llm:responded    → SHIRO_REPLY
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar)
@@ -75,16 +77,28 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
     // por un PTT en blanco.
     const trimmed = p.text.trim();
     if (trimmed.length > 0) {
-      void bus.emit('user:message', { text: trimmed, userId: p.userId });
+      void bus.emit('user:message', {
+        text: trimmed,
+        userId: p.userId,
+        messageId: crypto.randomUUID(),
+      });
     }
   });
 
   useBusEvent('user:message', (p) => {
-    dispatch({ type: 'USER_SAID', text: p.text, userId: p.userId });
+    dispatch({ ...p, type: 'USER_SAID' });
+  });
+
+  useBusEvent('turn:accepted', (p) => {
+    if (p.origin === 'user') dispatch({ ...p, type: 'TURN_ACCEPTED' });
+  });
+
+  useBusEvent('turn:ended', (p) => {
+    if (p.origin === 'user') dispatch({ type: 'TURN_ENDED', turnId: p.turnId });
   });
 
   useBusEvent('router:routed', (p) => {
-    dispatch({ type: 'THINK_START', tier: p.tier });
+    dispatch({ type: 'ROUTED', tier: p.tier });
   });
 
   useBusEvent('llm:responded', (p) => {
@@ -110,8 +124,12 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
     dispatch({ type: 'TURN_FAILED', reason, tier: p.tier === 'cloud' ? 'cloud' : 'local' });
   });
 
-  useBusEvent('tts:audio-ended', () => {
-    dispatch({ type: 'SPEAK_END' });
+  useBusEvent('tts:audio', (p) => {
+    dispatch({ type: 'AUDIO_READY', turnId: p.turnId, audioId: p.audioId });
+  });
+
+  useBusEvent('tts:audio-ended', (p) => {
+    dispatch({ ...p, type: 'SPEAK_END' });
   });
 
   useBusEvent('memory:snapshot', (p) => {

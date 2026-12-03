@@ -25,7 +25,9 @@ export interface CompanionMessage {
   /** Solo en mensajes de Shiro. */
   emotion?: Emotion;
   tier?: LLMTier;
-  /** Id del turno al que responde, si se conoce: enlaza con `turn:measured`. */
+  /** Enlaza el mensaje del dueño con su aceptación. */
+  messageId?: string;
+  /** Compartido por el mensaje aceptado y su respuesta. */
   turnId?: string;
   /** ms hasta que llegó el texto de la respuesta. */
   latencyMs?: number;
@@ -53,6 +55,11 @@ export interface CompanionState {
   listening: boolean;
   /** ¿El router/LLM está procesando? */
   thinking: boolean;
+  pendingTurnIds: string[];
+  speakingTurnId: string | null;
+  speakingAudioId: string | null;
+  /** Un cliente silenciado puede anunciar el fin dentro de la entrega de `tts:audio`. */
+  earlyAudioEndId: string | null;
   /** Tier elegido para el procesamiento en curso. */
   routedTo: LLMTier | null;
   /** Texto en vivo del STT mientras el usuario habla. */
@@ -93,6 +100,10 @@ export const INITIAL_STATE: CompanionState = {
   speaking: false,
   listening: false,
   thinking: false,
+  pendingTurnIds: [],
+  speakingTurnId: null,
+  speakingAudioId: null,
+  earlyAudioEndId: null,
   routedTo: null,
   sttLive: '',
   subtitle: '',
@@ -107,8 +118,10 @@ export type CompanionAction =
   | { type: 'LISTEN_START' }
   | { type: 'STT_PARTIAL'; text: string }
   | { type: 'STT_FINAL'; text: string; userId: string }
-  | { type: 'USER_SAID'; text: string; userId: string }
-  | { type: 'THINK_START'; tier: LLMTier }
+  | { type: 'USER_SAID'; text: string; userId: string; messageId?: string }
+  | { type: 'TURN_ACCEPTED'; turnId: string; messageId?: string }
+  | { type: 'TURN_ENDED'; turnId: string }
+  | { type: 'ROUTED'; tier: LLMTier }
   | {
       type: 'SHIRO_REPLY';
       text: string;
@@ -120,7 +133,8 @@ export type CompanionAction =
     }
   | { type: 'TURN_MEASURED'; turnId: string; stages: TurnStages; totalMs: number }
   | { type: 'TURN_FAILED'; reason: TurnFailureReason; tier: LLMTier }
-  | { type: 'SPEAK_END' }
+  | { type: 'AUDIO_READY'; turnId: string; audioId: string }
+  | { type: 'SPEAK_END'; audioId?: string }
   | { type: 'LISTEN_END' }
   | { type: 'CONNECTION_LOST' }
   | { type: 'VOICE_CUT' }
@@ -164,6 +178,18 @@ function entryToMessage(entry: MemoryEntry): CompanionMessage {
   return message;
 }
 
+function endSpeech(state: CompanionState): CompanionState {
+  return {
+    ...state,
+    speaking: false,
+    speakingTurnId: null,
+    speakingAudioId: null,
+    earlyAudioEndId: null,
+    subtitle: '',
+    thinking: state.pendingTurnIds.length > 0,
+  };
+}
+
 export function companionReducer(state: CompanionState, action: CompanionAction): CompanionState {
   switch (action.type) {
     case 'LISTEN_START':
@@ -196,18 +222,56 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         turnFailuresAnswered: false,
         history: [
           ...state.history,
-          { role: 'user', text: action.text, timestamp: new Date().toISOString() },
+          {
+            role: 'user',
+            text: action.text,
+            timestamp: new Date().toISOString(),
+            ...(action.messageId !== undefined && { messageId: action.messageId }),
+          },
         ],
       };
 
-    case 'THINK_START':
-      return { ...state, thinking: true, routedTo: action.tier };
+    case 'TURN_ACCEPTED':
+      if (state.pendingTurnIds.includes(action.turnId)) return state;
+      return {
+        ...state,
+        pendingTurnIds: [...state.pendingTurnIds, action.turnId],
+        thinking: !state.speaking,
+        routedTo: state.pendingTurnIds.length === 0 ? null : state.routedTo,
+        history:
+          action.messageId === undefined
+            ? state.history
+            : state.history.map((message) =>
+                message.messageId === action.messageId
+                  ? { ...message, turnId: action.turnId }
+                  : message,
+              ),
+      };
+
+    case 'TURN_ENDED': {
+      if (!state.pendingTurnIds.includes(action.turnId)) return state;
+      const pendingTurnIds = state.pendingTurnIds.filter((id) => id !== action.turnId);
+      return {
+        ...state,
+        pendingTurnIds,
+        thinking: !state.speaking && pendingTurnIds.length > 0,
+        routedTo: state.pendingTurnIds[0] === action.turnId ? null : state.routedTo,
+      };
+    }
+
+    case 'ROUTED':
+      return { ...state, routedTo: action.tier };
 
     case 'SHIRO_REPLY':
       return {
         ...state,
         thinking: false,
         speaking: true,
+        pendingTurnIds: state.pendingTurnIds.filter((id) => id !== action.turnId),
+        speakingTurnId: action.turnId ?? null,
+        speakingAudioId: null,
+        earlyAudioEndId: null,
+        routedTo: null,
         voiceCutByConnection: false,
         // La primera respuesta tras un fallo es la de ese turno: el aviso se
         // queda. La siguiente ya es de otra cosa: se borra.
@@ -234,7 +298,11 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       // turnos solapados la última puede ser de otro, y un cliente que
       // conecta a mitad de turno recibe medidas de respuestas que no vio.
       let index = state.history.length - 1;
-      while (index >= 0 && state.history[index]?.turnId !== action.turnId) index -= 1;
+      while (
+        index >= 0 &&
+        (state.history[index]?.role !== 'shiro' || state.history[index]?.turnId !== action.turnId)
+      )
+        index -= 1;
       const reply = state.history[index];
       if (reply === undefined) return state;
       const history = [...state.history];
@@ -256,8 +324,18 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       return { ...state, turnFailures: [...state.turnFailures, failure] };
     }
 
+    case 'AUDIO_READY':
+      if (action.turnId !== state.speakingTurnId) return state;
+      if (action.audioId === state.earlyAudioEndId) return endSpeech(state);
+      return { ...state, speakingAudioId: action.audioId, earlyAudioEndId: null };
+
     case 'SPEAK_END':
-      return { ...state, speaking: false, subtitle: '' };
+      if (action.audioId !== undefined && action.audioId !== state.speakingAudioId) {
+        return state.speaking && state.speakingAudioId === null
+          ? { ...state, earlyAudioEndId: action.audioId }
+          : state;
+      }
+      return endSpeech(state);
 
     case 'LISTEN_END':
       // El micro falló (p. ej. permiso denegado) tras `stt:listening`: sin
@@ -270,6 +348,11 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       return {
         ...state,
         thinking: false,
+        pendingTurnIds: [],
+        speakingTurnId: null,
+        speakingAudioId: null,
+        earlyAudioEndId: null,
+        routedTo: null,
         listening: false,
         speaking: false,
         sttLive: '',

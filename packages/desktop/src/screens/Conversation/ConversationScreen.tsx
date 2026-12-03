@@ -85,9 +85,21 @@ export function ConversationScreen(): JSX.Element {
   // hasta que la frase obsoleta terminara.
   const thinking = state.thinking;
   const sending = thinking; // alias semántico para los disables
-  const ptt = useMicrophonePTT({ bus, userId: LOCAL_USER_ID, enabled: !thinking && connected });
+  function beginInput(): boolean {
+    if (!connected || thinking) return false;
+    ttsPlayback.cancel(state.speakingTurnId);
+    if (state.speaking) dispatch({ type: 'SPEAK_END' });
+    return true;
+  }
+  const ptt = useMicrophonePTT({
+    bus,
+    userId: LOCAL_USER_ID,
+    // Un turno aceptado durante la captura aún debe dejar pasar el keyup.
+    enabled: connected,
+    beforeStart: beginInput,
+  });
   const micActive = ptt.state === 'recording' || ptt.state === 'requesting';
-  const micDisabled = ptt.state === 'unsupported' || thinking || !connected;
+  const micDisabled = ptt.state === 'unsupported' || (thinking && !micActive) || !connected;
 
   // Si se pierde la conexión con la captura en curso, `enabled` desmonta los
   // listeners de teclado (se pierde el keyup) y el botón queda deshabilitado
@@ -105,11 +117,6 @@ export function ConversationScreen(): JSX.Element {
     }
   }, [connected, pttState, pttCancel, dispatch]);
 
-  // Tras una pérdida de conexión `speaking` se apaga, pero un audio ya recibido
-  // puede seguir sonando: se corta también si el elemento suena de verdad.
-  const audioIsPlaying =
-    state.speaking || (ttsPlayback.audioElement !== null && !ttsPlayback.audioElement.paused);
-
   // Si el micro falla tras `stt:listening` (permiso denegado, sin dispositivo),
   // nadie emitiría `stt:transcribed` y «Escuchando…» quedaría fijo (R-118).
   useEffect(() => {
@@ -117,9 +124,12 @@ export function ConversationScreen(): JSX.Element {
   }, [ptt.state, state.listening, dispatch]);
 
   async function sendMessage(text: string): Promise<void> {
-    if (!connected || thinking || !text.trim()) return;
-    if (audioIsPlaying) ttsPlayback.cancel();
-    await bus.emit('user:message', { text: text.trim(), userId: LOCAL_USER_ID });
+    if (!text.trim() || !beginInput()) return;
+    await bus.emit('user:message', {
+      text: text.trim(),
+      userId: LOCAL_USER_ID,
+      messageId: crypto.randomUUID(),
+    });
   }
 
   function onSubmitText(e: React.FormEvent): void {
@@ -137,20 +147,17 @@ export function ConversationScreen(): JSX.Element {
     if (micDisabled) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    // Si Shiro está hablando, interrumpir antes de empezar a capturar
-    // (cancelable mid-speech, ADR 0020 decisión 4).
-    if (audioIsPlaying) ttsPlayback.cancel();
     void ptt.start();
   }
   function onMicPointerUp(): void {
-    if (ptt.state === 'recording') void ptt.stop();
+    if (micActive) void ptt.stop();
   }
 
   const micTitle = (() => {
     if (ptt.state === 'unsupported') return 'Tu navegador no soporta captura de audio';
     if (!connected) return 'Sin conexión con Shiro';
-    if (sending) return 'Espera a que termine el turno actual';
     if (micActive) return 'Soltando para terminar…';
+    if (sending) return 'Espera a que termine el turno actual';
     if (state.speaking) return 'Interrumpir y hablar';
     return 'Mantén pulsado (o Space) para hablar';
   })();
@@ -175,7 +182,9 @@ export function ConversationScreen(): JSX.Element {
           {state.listening && <span className={styles.status}>Escuchando…</span>}
           {state.thinking && (
             <span className={styles.status}>
-              Pensando con {state.routedTo === 'cloud' ? 'Claude' : 'Qwen'}…
+              {state.routedTo === null
+                ? 'Pensando…'
+                : `Pensando con ${state.routedTo === 'cloud' ? 'Claude' : 'Qwen'}…`}
             </span>
           )}
           {state.speaking && <span className={styles.status}>Hablando…</span>}

@@ -50,11 +50,9 @@ export interface UseTtsPlaybackResult {
   muted: boolean;
   setMuted: (next: boolean) => void;
   /**
-   * Si hay un audio sonando, emite `tts:cancel` al bus con su audioId.
-   * Sin efecto si no hay nada sonando. Útil para que la UI permita
-   * "interrumpir a Shiro" al iniciar un nuevo turno de voz/texto.
+   * Corta la voz actual. Si la del turno aún no llegó, la cancela al recibirla.
    */
-  cancel: () => void;
+  cancel: (turnId?: string | null) => void;
   /**
    * Corta en local el audio que suena, sin pasar por el bus: no emite
    * `tts:cancel` ni `tts:audio-ended`. Es el corte para cuando no hay
@@ -120,6 +118,7 @@ export function useTtsPlayback(options: UseTtsPlaybackOptions): UseTtsPlaybackRe
   // Refs estables para que los effects no se re-suscriban en cada render.
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const currentAudioIdRef = useRef<string | null>(null);
+  const interruptedTurnRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
@@ -163,6 +162,11 @@ export function useTtsPlayback(options: UseTtsPlaybackOptions): UseTtsPlaybackRe
 
   useEffect(() => {
     const unsubAudio = bus.on('tts:audio', (payload) => {
+      if (payload.turnId === interruptedTurnRef.current) {
+        interruptedTurnRef.current = null;
+        void bus.emit('tts:cancel', { audioId: payload.audioId, userId: payload.userId });
+        return;
+      }
       // Si llega un audio nuevo y aún suena el anterior, lo cortamos
       // (el server normalmente cancela primero, pero por robustez).
       stopCurrent();
@@ -281,14 +285,19 @@ export function useTtsPlayback(options: UseTtsPlaybackOptions): UseTtsPlaybackRe
     };
   }, [bus, hostUrl, stopCurrent]);
 
-  const cancel = useCallback(() => {
-    const audioId = currentAudioIdRef.current;
-    if (audioId === null) return;
-    const userId = currentUserIdRef.current ?? '';
-    void bus.emit('tts:cancel', { audioId, userId });
-  }, [bus]);
+  const cancel = useCallback(
+    (turnId?: string | null) => {
+      if (turnId != null) interruptedTurnRef.current = turnId;
+      const audioId = currentAudioIdRef.current;
+      if (audioId === null) return;
+      const userId = currentUserIdRef.current ?? '';
+      void bus.emit('tts:cancel', { audioId, userId });
+    },
+    [bus],
+  );
 
   const cutLocal = useCallback((): boolean => {
+    interruptedTurnRef.current = null;
     if (audioRef.current === null) return false;
     stopCurrent();
     return true;
