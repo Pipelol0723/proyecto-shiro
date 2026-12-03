@@ -576,3 +576,94 @@ describe('OllamaLLM — arranque en frío', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('OllamaLLM — cortar la llamada (ADR 0036 §2)', () => {
+  let fetchSpy: ReturnType<typeof vi.fn<typeof fetch>>;
+
+  beforeEach(() => {
+    fetchSpy = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetchSpy);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Un fetch que no contesta y falla cuando le cortan, como el de verdad. */
+  const hangUntilAborted: typeof fetch = (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
+      });
+    });
+
+  it('con la señal ya disparada no llega a llamar a Ollama', async () => {
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+
+    const err: unknown = await llm
+      .generate({ text: 'hola', signal: AbortSignal.abort() })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(OllamaLLMError);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('si la señal se dispara con la llamada en marcha, la corta, y no cuenta como tiempo agotado', async () => {
+    fetchSpy.mockImplementationOnce(hangUntilAborted);
+    fetchSpy.mockResolvedValue(mockResponse({ done: true, done_reason: 'load' }));
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+    const cancel = new AbortController();
+
+    const call = llm.generate({ text: 'hola', signal: cancel.signal }).catch((e: unknown) => e);
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+    cancel.abort();
+    const err: unknown = await call;
+
+    expect(err).toBeInstanceOf(OllamaLLMError);
+    expect((err as Error).message).toMatch(/cancelada/);
+    expect(classifyTurnFailure(err)).not.toBe('timeout');
+  });
+
+  it('cortarla también cancela la carga del modelo, así que se vuelve a pedir', async () => {
+    fetchSpy.mockImplementationOnce(hangUntilAborted);
+    fetchSpy.mockResolvedValue(mockResponse({ done: true, done_reason: 'load' }));
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+    const cancel = new AbortController();
+
+    const call = llm.generate({ text: 'hola', signal: cancel.signal }).catch((e: unknown) => e);
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+    cancel.abort();
+    await call;
+
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+    const init = fetchSpy.mock.calls[1]?.[1];
+    expect(JSON.parse(init?.body as string)).toMatchObject({ messages: [] });
+  });
+
+  it('una llamada que contesta deja de escuchar la señal', async () => {
+    fetchSpy.mockResolvedValue(
+      mockResponse({
+        message: {
+          role: 'assistant',
+          content: JSON.stringify({ text: 'hola', emotion: 'neutral' }),
+        },
+        done: true,
+      }),
+    );
+    const llm = new OllamaLLM({ model: 'x' }, makeDeps());
+    const cancel = new AbortController();
+    const add = vi.spyOn(cancel.signal, 'addEventListener');
+    const remove = vi.spyOn(cancel.signal, 'removeEventListener');
+
+    await llm.generate({ text: 'hola', signal: cancel.signal });
+
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+});
