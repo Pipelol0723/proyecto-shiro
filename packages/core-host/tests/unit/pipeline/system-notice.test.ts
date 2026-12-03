@@ -171,3 +171,18 @@ describe('aviso del sistema', () => {
     expect(ended.at(-1)).toMatchObject({ origin: 'system', outcome: 'cancelled' });
   });
 });
+
+describe('aviso del sistema — cancelado (ADR 0036 §2)', () => {
+  it('cancelado con el texto ya entregado, no saca la voz y acaba como cancelado', async () => {
+    // Se cancela justo después de entregar el texto, antes de la voz.
+    const ctx = setup(new AudioCache(), () => {
+      ctx.turns.cancel(ctx.accepted[0]?.turnId ?? '');
+    });
+
+    await ctx.notice('Terminé la propuesta.', 'feliz');
+
+    expect(ctx.responded).toHaveLength(1);
+    expect(ctx.audios).toEqual([]);
+    expect(ctx.ended).toMatchObject([{ origin: 'system', outcome: 'cancelled' }]);
+  });
+});

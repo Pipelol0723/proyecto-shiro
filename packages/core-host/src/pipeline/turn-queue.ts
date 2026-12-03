@@ -12,6 +12,9 @@
  * La cola no sabe qué hace un turno: le da dos señales y espera a que diga
  * cómo acabó.
  *
+ * `turn:cancel`, con el que un cliente pide parar un turno, lo escucha la
+ * cola: equivale a `cancel(turnId)`.
+ *
  * Los dos anuncios se esperan: un turno no empieza hasta que su
  * `turn:accepted` ha salido, ni el siguiente hasta que ha salido el
  * `turn:ended` del anterior. Por eso ni un `run` ni un manejador de esos dos
@@ -136,6 +139,24 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
     }
   };
 
+  const cancel = (turnId: string): boolean => {
+    const entry =
+      running?.request.turnId === turnId
+        ? running
+        : waiting.find((other) => other.request.turnId === turnId);
+    if (entry === undefined || entry.cancel.signal.aborted) return false;
+    entry.cancel.abort();
+    return true;
+  };
+
+  // `turn:cancel` lo manda un cliente (ADR 0036 §2): el tipo de lo que trae
+  // no está garantizado.
+  const stopListening = bus.on('turn:cancel', (payload) => {
+    const turnId: unknown = payload.turnId;
+    if (typeof turnId !== 'string') return;
+    if (cancel(turnId)) logger.info(`turno ${turnId} cancelado a petición de un cliente`);
+  });
+
   return {
     enqueue(request: TurnRequest): Promise<TurnOutcome> {
       if (disposed) return Promise.resolve('cancelled');
@@ -166,18 +187,11 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
       });
     },
 
-    cancel(turnId: string): boolean {
-      const entry =
-        running?.request.turnId === turnId
-          ? running
-          : waiting.find((other) => other.request.turnId === turnId);
-      if (entry === undefined || entry.cancel.signal.aborted) return false;
-      entry.cancel.abort();
-      return true;
-    },
+    cancel,
 
     dispose(): void {
       disposed = true;
+      stopListening();
       running?.cancel.abort();
       for (const entry of waiting.splice(0)) entry.settle('cancelled');
     },

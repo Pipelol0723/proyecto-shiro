@@ -41,8 +41,21 @@ export interface ToolTurn {
   id: string;
   /** Si se dispara, llegó otro mensaje del dueño: los permisos se retiran. */
   ownerMovedOn?: AbortSignal;
+  /**
+   * Si se dispara, el turno se canceló (ADR 0036 §2): los permisos se retiran
+   * y no empieza ninguna herramienta más. La que ya corre termina.
+   */
+  cancelled?: AbortSignal;
 }
 
+/** La señal que retira un permiso: se dispara con cualquiera de las dos. */
+function eitherSignal(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return AbortSignal.any([a, b]);
+}
+
+const RESULT_CANCELADO = 'El turno se canceló antes de empezar esta acción. No se ejecutó.';
 const RESULT_NO_APROBADO = 'El usuario no aprobó esta acción. No se ejecutó.';
 const RESULT_RETIRADO =
   'Llegó otro mensaje del usuario antes de que hubiera permiso para esta acción. No se ejecutó.';
@@ -115,8 +128,10 @@ export function buildToolDefs(registry: IToolsRegistry): LLMToolDefinition[] {
  *
  * `turn` es el turno que usa las herramientas. Su `ownerMovedOn` retira los
  * permisos: si se dispara con uno pendiente, o ya lo estaba al pedirlo, la
- * acción no se ejecuta (ADR 0036 §1: llegó otro mensaje del dueño). Self-dev
- * no es un turno y no lo pasa.
+ * acción no se ejecuta (ADR 0036 §1: llegó otro mensaje del dueño). Su
+ * `cancelled` los retira igual y, además, no deja empezar ninguna herramienta
+ * más ni deja nota en la memoria: no llegó a intentarse nada (ADR 0036 §2).
+ * Self-dev no es un turno y no lo pasa.
  */
 export function makeToolExecutor(
   registry: IToolsRegistry,
@@ -126,7 +141,11 @@ export function makeToolExecutor(
   recordTurn?: ToolTurnRecorder,
   turn?: ToolTurn,
 ): LLMToolExecutor {
-  const withdrawApprovals = turn?.ownerMovedOn;
+  const ownerMovedOn = turn?.ownerMovedOn;
+  const withdrawApprovals = eitherSignal(ownerMovedOn, turn?.cancelled);
+  // Una función, no una lectura directa: tras la primera comprobación
+  // TypeScript daría por hecho que la señal sigue sin dispararse.
+  const cancelled = (): boolean => turn?.cancelled?.aborted === true;
   const byName = new Map<string, IToolModule>(registry.list().map((t) => [t.name, t]));
   return async (name, args) => {
     const tool = byName.get(name);
@@ -134,6 +153,7 @@ export function makeToolExecutor(
       // Tool inexistente: no es un turno real, no se persiste.
       return { ok: false, output: `tool desconocida: ${name}` };
     }
+    if (cancelled()) return { ok: false, output: RESULT_CANCELADO };
     if (tool.permissionTier === 'confirm') {
       const approved = await gate.requestApproval({
         toolId: tool.id,
@@ -143,8 +163,14 @@ export function makeToolExecutor(
         ...(turn !== undefined ? { turnId: turn.id } : {}),
         ...(withdrawApprovals !== undefined ? { withdrawOn: withdrawApprovals } : {}),
       });
+      // Cancelado mientras esperaba el permiso: la acción no empieza, se
+      // hubiera aprobado o no.
+      if (cancelled()) {
+        logger.info(`tool ${tool.id}: permiso retirado, el turno se canceló`);
+        return { ok: false, output: RESULT_CANCELADO };
+      }
       if (!approved) {
-        const withdrawn = withdrawApprovals?.aborted === true;
+        const withdrawn = ownerMovedOn?.aborted === true;
         logger.info(
           withdrawn
             ? `tool ${tool.id}: permiso retirado, llegó otro mensaje del dueño`

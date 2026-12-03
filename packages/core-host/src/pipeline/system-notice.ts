@@ -62,7 +62,8 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
         } catch (err) {
           logger.warn('no se pudo guardar el aviso del sistema — sigue con su voz', { err });
         }
-        await dispatchTTS(
+        // Cancelado con el texto ya entregado: la voz no sale.
+        const muted = await dispatchTTS(
           bus,
           tts,
           audioCache,
@@ -72,8 +73,10 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
           turnId,
           simulationSpeed,
           logger,
+          undefined,
+          signals.cancelled,
         );
-        return 'replied';
+        return muted ? 'cancelled' : 'replied';
       },
     });
   };

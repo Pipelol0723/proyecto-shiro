@@ -293,3 +293,49 @@ describe('cola de turnos', () => {
     expect(log).not.toContain('accepted c');
   });
 });
+
+describe('cola de turnos — turn:cancel (ADR 0036 §2)', () => {
+  it('un turn:cancel que llega por el bus cancela ese turno', async () => {
+    const { bus, signals, add, started, ended } = setup();
+    const gate = deferred();
+    const turn = add('a', 'user', gate);
+    await started('a');
+
+    await bus.emit('turn:cancel', { turnId: 'a', userId: 'u1' });
+
+    expect(signals.get('a')?.cancelled.aborted).toBe(true);
+    gate.resolve();
+    await expect(turn).resolves.toBe('cancelled');
+    expect(ended).toMatchObject([{ turnId: 'a', outcome: 'cancelled' }]);
+  });
+
+  it('un turn:cancel de un turno que no está, o sin un id de texto, no hace nada', async () => {
+    const { bus, signals, add, started } = setup();
+    const gate = deferred();
+    const turn = add('a', 'user', gate);
+    await started('a');
+
+    await bus.emit('turn:cancel', { turnId: 'otro', userId: 'u1' });
+    // Lo manda un cliente: el tipo de lo que trae no está garantizado.
+    await bus.emit('turn:cancel', {
+      turnId: 7,
+      userId: 'u1',
+    } as unknown as EventMap['turn:cancel']);
+
+    expect(signals.get('a')?.cancelled.aborted).toBe(false);
+    gate.resolve();
+    await expect(turn).resolves.toBe('replied');
+  });
+
+  it('al cerrarse deja de escuchar turn:cancel', () => {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const off = vi.fn();
+    const on = vi.spyOn(bus, 'on').mockReturnValue(off);
+    const queue = createTurnQueue({ bus, logger: makeLogger() });
+    expect(on).toHaveBeenCalledWith('turn:cancel', expect.any(Function));
+
+    queue.dispose();
+
+    expect(off).toHaveBeenCalledOnce();
+  });
+});
