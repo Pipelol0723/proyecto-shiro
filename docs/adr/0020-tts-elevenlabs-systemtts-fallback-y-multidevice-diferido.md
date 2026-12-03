@@ -255,8 +255,8 @@ Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propi
 - **Si llega otro mensaje del dueño mientras un turno está en marcha, la voz de ese turno no se emite.** Da igual que el mensaje llegue con el modelo pensando o con el texto ya entregado. El texto se entrega y se guarda, no hay `tts:audio` y el servidor emite `tts:audio-ended` sin `audioId`, igual que cuando falla toda la cadena de voz. El turno acaba como `replied`.
 - Vale para los turnos del dueño y para los avisos del sistema.
 - **Lo que no cambia:** una voz que ya se emitió la corta el cliente con `tts:cancel`, como hasta ahora.
-- **De varios mensajes seguidos, solo la respuesta al último sale con voz.** Un turno que empieza con otro mensaje del dueño ya esperando nace dejado atrás.
-- **Un turno sin voz no emite `turn:measured`:** esa medición llega hasta que el audio está listo, y aquí no lo hay.
+- **De varios mensajes seguidos, solo la respuesta al último sale con voz.** Un turno que empieza con otro mensaje del dueño ya esperando nace dejado atrás. Un mensaje cancelado mientras esperaba no cuenta: no deja atrás a nadie.
+- **Un turno al que se le calla la voz no emite `turn:measured`**, sea por esto o por `turn:cancel`: esa medición llega hasta que el audio está listo, y aquí no lo hay. Si la voz falta porque falló toda la cadena, el turno sí se mide, como hasta ahora.
 
 ## Nota 2026-12-03 — la señal de corte llega a quien sintetiza
 

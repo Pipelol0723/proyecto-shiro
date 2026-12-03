@@ -168,6 +168,36 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied', 'replied']);
   });
 
+  it('si el modelo falla con otro mensaje ya esperando, la frase de error sale sin voz y el turno acaba como fallido', async () => {
+    const thinking = deferred();
+    const llmGate = deferred();
+    let calls = 0;
+    const llmLocal = makeFakeLLM('llm:local-fake', {
+      hold: async () => {
+        calls += 1;
+        if (calls === 1) {
+          thinking.resolve();
+          await llmGate.promise;
+          throw new Error('modelo caído');
+        }
+      },
+    });
+    const ctx = setup({ llmLocal });
+
+    const first = ctx.say('uno');
+    await thinking.promise;
+    const second = ctx.say('dos');
+    llmGate.resolve();
+    await Promise.all([first, second]);
+
+    // La frase de error se entrega por escrito; la voz, solo la del segundo.
+    expect(ctx.responded).toMatchObject([{ fallback: true }, {}]);
+    expect(ctx.audios.map((audio) => audio.turnId)).toEqual([ctx.accepted[1]?.turnId]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['failed', 'replied']);
+    expect(ctx.measured.map((turn) => turn.turnId)).toEqual([ctx.accepted[1]?.turnId]);
+  });
+
   it('un turno al que no le sigue ningún mensaje saca su voz', async () => {
     const ctx = setup({});
 
