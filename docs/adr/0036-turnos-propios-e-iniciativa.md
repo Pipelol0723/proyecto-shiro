@@ -596,4 +596,5 @@ la vía de iniciativa del plan.
   - Lo que no llegó a intentarse no deja nota en la memoria: ni el permiso retirado ni las herramientas que no empezaron. La herramienta que ya corría termina y queda anotada.
   - Vale para cualquier turno, también para los avisos del sistema.
   - El evento lleva `userId`, como todos, pero no se compara con el del turno: el bus todavía no distingue clientes (§1).
-- **Falta de IN-1:** la voz de un turno que el dueño dejó atrás y, en el cliente, «pensando» desde `turn:accepted` y cerrar la ventana de un permiso retirado.
+- **Hecho:** la voz de un turno que el dueño dejó atrás no se emite (§1; nota del 2026-12-03 en el [ADR 0020](0020-tts-elevenlabs-systemtts-fallback-y-multidevice-diferido.md)). «Dejado atrás» es el turno que estaba en marcha cuando llegó otro mensaje del dueño; uno que esperaba en la cola contesta con su voz.
+- **Hecho:** el cliente de escritorio sigue los turnos (§1 y §11). Muestra «pensando» desde el `turn:accepted` de un turno del dueño, cierra sola la ventana de un permiso cuando acaba el turno que lo pidió y no reproduce la voz de un turno que el dueño interrumpió.
