@@ -49,11 +49,20 @@ export const OllamaKeepAliveSchema = z.union([
 
 export type OllamaKeepAlive = z.infer<typeof OllamaKeepAliveSchema>;
 
+/**
+ * Número de capas del modelo en la GPU. Si se omite, Ollama lo decide.
+ * Si se supera la memoria de la tarjeta, la inferencia se ralentiza o falla
+ * con «out of memory». El LLM y el clasificador deben usar el mismo valor si
+ * comparten modelo, porque Ollama lo recarga al recibir un valor distinto.
+ */
+export const OllamaNumGpuSchema = z.number().int().min(0).max(999);
+
 /** Las mismas opciones, como se llaman en cada módulo: [LLM, clasificador]. */
 const OPTION_NAMES: readonly (readonly [camel: string, snake: string])[] = [
   ['keepAlive', 'keep_alive'],
   ['numCtx', 'num_ctx'],
   ['numPredict', 'num_predict'],
+  ['numGpu', 'num_gpu'],
 ];
 
 /**

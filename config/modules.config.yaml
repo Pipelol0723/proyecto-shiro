@@ -19,6 +19,10 @@ modules:
         model: 'qwen2.5:3b'
         host: 'http://localhost:11434'
         temperature: 0.7
+        # Capas del modelo en la GPU. Sin ponerlo decide Ollama, que en tarjetas
+        # de 4 GB se queda corto. Tiene que coincidir con `num_gpu` del router si
+        # comparten modelo. Ver docs/plan-implementacion-2026-11/modelos-locales.md.
+        # numGpu: 41
     cloud:
       active: AnthropicLLM
       config:
@@ -34,6 +38,8 @@ modules:
     active: HybridRouter
     config:
       classifier_model: 'qwen2.5:3b'
+      # Mismas capas que `llm.local.config.numGpu` si comparten modelo.
+      # num_gpu: 41
       # cloud_threshold se ignora en V1 (clasificación binaria local|cloud).
       # Reservado para V2 cuando llegue scoring real. Ver ADR 0015.
       cloud_threshold: 0.6
