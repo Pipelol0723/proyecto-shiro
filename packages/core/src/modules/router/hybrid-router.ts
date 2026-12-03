@@ -315,6 +315,9 @@ export class HybridRouter implements IRouterModule {
         ],
         format: buildClassifierSchema(),
         stream: false,
+        // Sin razonar: un modelo que razona gastaría en pensar el tope de
+        // tokens y la clasificación no llegaría antes de `timeout_ms`.
+        think: false,
         keep_alive: this.config.keep_alive,
         options: {
           // Con salida estructurada, Ollama recomienda temperatura 0.
