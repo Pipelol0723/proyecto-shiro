@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Logger } from '@proyecto-shiro/core';
 import type { MemoryEntry, ToolContext } from '@proyecto-shiro/core';
 import { buildToolDefs, makeToolExecutor } from '../../../src/pipeline/tool-loop.js';
-import type { ApprovalGate } from '../../../src/pipeline/approval-gate.js';
+import type { ApprovalGate, ApprovalRequest } from '../../../src/pipeline/approval-gate.js';
 import { fakeTool, registryWith } from '../../helpers/pipeline-fakes.js';
 
 function ctx(): ToolContext {
@@ -200,5 +200,71 @@ describe('makeToolExecutor — registro de turnos tool (ADR 0022 §6)', () => {
     await run('no_existe', {});
 
     expect(record).not.toHaveBeenCalled();
+  });
+});
+
+describe('makeToolExecutor — turno cancelado (ADR 0036 §2)', () => {
+  it('con el turno ya cancelado no ejecuta, no pregunta y no deja nota', async () => {
+    const exec = vi.fn(() => Promise.resolve({ ok: true, output: 'x' }));
+    const reg = registryWith([
+      fakeTool({ execute: exec }),
+      fakeTool({ id: 'fs:write', name: 'fs_write', permissionTier: 'confirm', execute: exec }),
+    ]);
+    const gate = gateStub(true);
+    const recorded: MemoryEntry[] = [];
+    const run = makeToolExecutor(
+      reg,
+      ctx(),
+      new Logger('error'),
+      gate,
+      (entry) => recorded.push(entry),
+      { id: 't1', cancelled: AbortSignal.abort() },
+    );
+
+    const read = await run('fs_read', { path: 'a.txt' });
+    const write = await run('fs_write', { path: 'a.txt' });
+
+    expect(exec).not.toHaveBeenCalled();
+    expect(gate.requestApproval).not.toHaveBeenCalled();
+    expect(read.ok).toBe(false);
+    expect(read.output).toContain('cancel');
+    expect(write.output).toContain('cancel');
+    expect(recorded).toEqual([]);
+  });
+
+  it('cancelar el turno retira un permiso pendiente, sin ejecutar ni dejar nota', async () => {
+    const exec = vi.fn(() => Promise.resolve({ ok: true, output: 'x' }));
+    const reg = registryWith([
+      fakeTool({ id: 'fs:write', name: 'fs_write', permissionTier: 'confirm', execute: exec }),
+    ]);
+    const cancel = new AbortController();
+    const movedOn = new AbortController();
+    let withdrawOn: AbortSignal | undefined;
+    const gate: ApprovalGate = {
+      requestApproval: vi.fn((req: ApprovalRequest) => {
+        withdrawOn = req.withdrawOn;
+        cancel.abort();
+        return Promise.resolve(false);
+      }),
+      dispose: vi.fn(),
+    };
+    const recorded: MemoryEntry[] = [];
+    const run = makeToolExecutor(
+      reg,
+      ctx(),
+      new Logger('error'),
+      gate,
+      (entry) => recorded.push(entry),
+      { id: 't1', ownerMovedOn: movedOn.signal, cancelled: cancel.signal },
+    );
+
+    const res = await run('fs_write', { path: 'a.txt' });
+
+    // La señal que retira el permiso atiende a las dos causas.
+    expect(withdrawOn?.aborted).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain('cancel');
+    expect(recorded).toEqual([]);
   });
 });
