@@ -449,3 +449,29 @@ describe('turn:cancel — cuando no hay nada que cancelar', () => {
     expect(ended.map((p) => p.outcome)).toEqual(['replied', 'replied']);
   });
 });
+
+describe('dispatchTTS — la señal llega a quien sintetiza', () => {
+  it('la voz recibe la señal que la calla, para dejar de sintetizar', async () => {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const cancel = new AbortController();
+    const synthesize = vi.fn<ITTSModule['synthesize']>(() =>
+      Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+    );
+
+    await dispatchTTS(
+      bus,
+      { id: 'tts:spy', synthesize },
+      new AudioCache(),
+      'hola',
+      'neutral',
+      'u1',
+      't1',
+      0,
+      makeLogger(),
+      undefined,
+      cancel.signal,
+    );
+
+    expect(synthesize.mock.calls[0]?.[0].signal).toBe(cancel.signal);
+  });
+});

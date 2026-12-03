@@ -76,3 +76,53 @@ describe('TtsWithFallback', () => {
     await expect(tts.synthesize({ text: 'hola' })).rejects.toThrow('solo yo');
   });
 });
+
+describe('TtsWithFallback — señal de corte', () => {
+  it('con la señal ya disparada no llama a ningún proveedor', async () => {
+    const primary = makeTts('p');
+    const fallback = makeTts('f');
+    const tts = new TtsWithFallback({ primary, fallbacks: [fallback], logger: makeLogger() });
+
+    await expect(tts.synthesize({ text: 'hola', signal: AbortSignal.abort() })).rejects.toThrow(
+      /cancelada/,
+    );
+    expect(primary.synthesize).not.toHaveBeenCalled();
+    expect(fallback.synthesize).not.toHaveBeenCalled();
+  });
+
+  it('si la señal se dispara mientras falla un proveedor, no prueba el siguiente', async () => {
+    const cancel = new AbortController();
+    const primary: ITTSModule = {
+      id: 'p',
+      synthesize: vi.fn<(req: TTSRequest) => Promise<TTSResponse>>(() => {
+        cancel.abort();
+        return Promise.reject(new Error('cuota'));
+      }),
+    };
+    const fallback = makeTts('f');
+    const logger = makeLogger();
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const tts = new TtsWithFallback({ primary, fallbacks: [fallback], logger });
+
+    try {
+      await expect(tts.synthesize({ text: 'hola', signal: cancel.signal })).rejects.toThrow(
+        'cuota',
+      );
+      expect(fallback.synthesize).not.toHaveBeenCalled();
+      // Tampoco anuncia que va a probar otro.
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('pasa la señal al proveedor, para que corte su petición', async () => {
+    const cancel = new AbortController();
+    const primary = makeTts('p');
+    const tts = new TtsWithFallback({ primary, fallbacks: [], logger: makeLogger() });
+
+    await tts.synthesize({ text: 'hola', signal: cancel.signal });
+
+    expect(primary.synthesize).toHaveBeenCalledWith({ text: 'hola', signal: cancel.signal });
+  });
+});

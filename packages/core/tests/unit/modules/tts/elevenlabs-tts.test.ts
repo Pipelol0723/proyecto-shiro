@@ -267,6 +267,71 @@ describe('ElevenLabsTTS', () => {
       await expect(tts.synthesize({ text: 'hola' })).rejects.toBeInstanceOf(ElevenLabsTTSError);
     });
 
+    it('el tope cubre también la descarga del audio, no solo las cabeceras', async () => {
+      vi.useFakeTimers();
+      try {
+        const aborted = vi.fn();
+        fetchSpy.mockImplementation((_input, init) => {
+          const response = mockResponse(makeAudioBuffer());
+          // Las cabeceras llegan; el cuerpo se queda a medias hasta que lo cortan.
+          vi.spyOn(response, 'arrayBuffer').mockImplementation(
+            () =>
+              new Promise<ArrayBuffer>((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => {
+                  aborted();
+                  reject(new DOMException('Descarga abortada', 'AbortError'));
+                });
+              }),
+          );
+          return Promise.resolve(response);
+        });
+        const tts = new ElevenLabsTTS({ voice_id: 'v', timeout_ms: 50 }, makeDeps(), {
+          apiKey: 'fake',
+        });
+
+        const call = tts.synthesize({ text: 'hola' }).catch((err: unknown) => err);
+        await vi.advanceTimersByTimeAsync(50);
+
+        expect(aborted).toHaveBeenCalledTimes(1);
+        expect(await call).toBeInstanceOf(ElevenLabsTTSError);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('con la señal ya disparada no llama a ElevenLabs', async () => {
+      const tts = new ElevenLabsTTS({ voice_id: 'v' }, makeDeps(), { apiKey: 'fake' });
+
+      await expect(
+        tts.synthesize({ text: 'hola', signal: AbortSignal.abort() }),
+      ).rejects.toBeInstanceOf(ElevenLabsTTSError);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('la señal corta la petición en marcha y después se deja de escuchar', async () => {
+      const cancel = new AbortController();
+      const remove = vi.spyOn(cancel.signal, 'removeEventListener');
+      fetchSpy.mockImplementation(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('Petición abortada', 'AbortError'));
+            });
+          }),
+      );
+      const tts = new ElevenLabsTTS({ voice_id: 'v' }, makeDeps(), { apiKey: 'fake' });
+
+      const call = tts
+        .synthesize({ text: 'hola', signal: cancel.signal })
+        .catch((err: unknown) => err);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      cancel.abort();
+
+      expect(await call).toBeInstanceOf(ElevenLabsTTSError);
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
     it('lanza si la respuesta tiene 0 bytes', async () => {
       fetchSpy.mockResolvedValue(mockResponse(new ArrayBuffer(0)));
       const tts = new ElevenLabsTTS({ voice_id: 'v' }, makeDeps(), { apiKey: 'fake' });
