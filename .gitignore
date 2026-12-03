@@ -84,6 +84,7 @@ packages/desktop/public/avatar/models/
 # Tests
 coverage/
 .nyc_output/
+/bench/results/
 
 # Modelos pesados (Whisper, etc.)
 *.bin

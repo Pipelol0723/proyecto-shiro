@@ -71,6 +71,13 @@ Es código del repo, así que va en su propio PR (`feat: banco de pruebas local 
 
 Whisper: un subcomando `--whisper` envía el clip 1 vez de calentamiento + 5 veces y da `ms p50`, `x tiempo real` y `WER`. El clip: unos 10 s de voz de Pipe en español, con «Shiro» dentro, PCM s16le 16 kHz mono, guardado fuera del repo. En el repo solo va su hash SHA-256 y la transcripción de referencia.
 
+**Primera versión (2026-12-03).** Existe `scripts/bench-local.mjs` (`npm run bench:local -- --models a,b,c`), pensado para comparar varios cerebros en la misma pasada. Hace menos que lo descrito arriba:
+
+- Manda la misma petición que `OllamaLLM` (prompt real del personaje, un contexto de memoria fijo de `bench/context-es.json` con el formato de la app, el esquema `{text, emotion}` y las opciones por defecto: temperatura 0,7, `num_ctx` 4096 y `num_predict` 1024), más `think: false` —que la app todavía no manda y los modelos que razonan necesitan— y una semilla distinta por repetición.
+- Por modelo: descarga lo que haya cargado, mide la carga en frío una vez, descarta una petición de calentamiento y lanza los 10 mensajes por `--reps` repeticiones (3 por defecto).
+- Deja en `bench/results/` un JSON con todo y un Markdown con la tabla (carga, tokens del prompt, tokens por segundo, turno en ms con mediana y p90, JSON válidos, VRAM y reparto CPU/GPU) y, debajo, la respuesta de cada modelo a cada mensaje, una bajo otra, para juzgar a oído cuál suena a Shiro.
+- **No hace todavía:** los escenarios A a D (mide solo, sin Whisper ni Letta cargados), el clasificador, el TTFT (pide la respuesta entera, como la app), `bench/config.json`, el subcomando `--whisper` ni el `--eval` de la Parte 2.
+
 #### 6.2.3 Los 10 mensajes de conversación (español, tipo Shiro)
 
 1. «Buenas, ¿qué tal llevas el día?»
