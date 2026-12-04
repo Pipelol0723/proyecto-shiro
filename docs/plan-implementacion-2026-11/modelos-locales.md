@@ -73,7 +73,7 @@ Whisper: un subcomando `--whisper` envía el clip 1 vez de calentamiento + 5 vec
 
 **Primera versión (2026-12-03).** Existe `scripts/bench-local.mjs` (`npm run bench:local -- --models a,b,c`), pensado para comparar varios cerebros en la misma pasada. El sufijo `@N` en `--models` fija de 0 a 999 capas en la GPU para ese modelo. `--vary-context` rota las líneas de memoria en cada turno medido y es incompatible con `--no-context`. Hace menos que lo descrito arriba:
 
-- Manda la misma petición que `OllamaLLM` (prompt real del personaje, un contexto de memoria fijo de `bench/context-es.json` con el formato de la app, el esquema `{text, emotion}` y las opciones por defecto: temperatura 0,7, `num_ctx` 4096 y `num_predict` 1024), más `think: false` —que la app todavía no manda y los modelos que razonan necesitan— y una semilla distinta por repetición.
+- Manda la misma petición que `OllamaLLM` (prompt real del personaje, un contexto de memoria fijo de `bench/context-es.json` con el formato de la app, el esquema `{text, emotion}` y las opciones por defecto: temperatura 0,7, `num_ctx` 4096 y `num_predict` 1024), más `think: false` —que los modelos que razonan necesitan y la app también manda desde el 2026-12-03— y una semilla distinta por repetición.
 - Por modelo: descarga lo que haya cargado, mide la carga en frío una vez, descarta una petición de calentamiento y lanza los 10 mensajes por `--reps` repeticiones (3 por defecto).
 - Deja en `bench/results/` un JSON con todo y un Markdown con la tabla (carga, tokens del prompt, tokens por segundo, turno en ms con mediana y p90, JSON válidos, VRAM y reparto CPU/GPU) y, debajo, la respuesta de cada modelo a cada mensaje, una bajo otra, para juzgar a oído cuál suena a Shiro.
 - **No hace todavía:** los escenarios A a D (mide solo, sin Whisper ni Letta cargados), el clasificador, el TTFT (pide la respuesta entera, como la app), `bench/config.json`, el subcomando `--whisper` ni el `--eval` de la Parte 2.
@@ -94,7 +94,20 @@ Whisper: un subcomando `--whisper` envía el clip 1 vez de calentamiento + 5 vec
 - Pasarse desborda la tarjeta: `qwen2.5:7b` cae de 16,6 a 10,4 tokens por segundo con 28 capas y `qwen3.5:9b-q4_K_M` falla con «CUDA error: out of memory» con 21.
 - Con el contexto fijo Ollama casi no relee el prompt. Con el contexto cambiante cada turno paga la relectura antes de generar: unos 0,9 s en `gemma4:e4b-it-qat`, 2,3 s en `qwen2.5:7b`, 5,6 s en `qwen2.5:14b` y 6,7 s en `qwen3.5:9b-q4_K_M`.
 - Todas las respuestas llegaron con el JSON válido. El primer mensaje tras cargar el modelo tarda entre 12 s (`qwen2.5:3b`) y 53 s (`qwen2.5:14b`); `gemma4:e4b-it-qat` con las capas fijadas, unos 21 s.
-- Pendiente en la app: `OllamaLLM` no deja fijar `num_gpu` ni manda `think: false`.
+
+**Del banco a la app (2026-12-03).** `OllamaLLM` y el clasificador ya pueden fijar las capas (`numGpu` y `num_gpu`) y piden la respuesta sin razonamiento (`think: false`: en `OllamaLLM` es el valor por defecto y `think: true` lo cambia; el clasificador lo manda siempre). Hacía falta: `gemma4:e4b-it-qat` anuncia `thinking` y, si la petición no dice nada, gasta de 300 a 650 tokens en pensar y tarda de 13 a 25 s por turno. Como el banco no cuenta el clasificador, se simuló el turno entero con las clases de core (clasificador y después respuesta, 12 turnos, contexto cambiante). Mediana / máximo:
+
+| Responde                      | Clasifica                             | Turno         | De ello, clasificar | Relectura del prompt    |
+| ----------------------------- | ------------------------------------- | ------------- | ------------------- | ----------------------- |
+| `qwen2.5:3b`                  | `qwen2.5:3b`                          | 2,4 s / 2,6 s | 0,7 s               | 1,0 s                   |
+| `gemma4:e4b-it-qat`, 41 capas | el mismo modelo, 41 capas             | 5,6 s / 7,5 s | 1,8 s               | 2,4 s                   |
+| `gemma4:e4b-it-qat`, 41 capas | el mismo, con `OLLAMA_NUM_PARALLEL=2` | 5,0 s / 7,8 s | 1,6 s               | 0,9 s y 2,4 s, alternos |
+| `gemma4:e4b-it-qat`, 41 capas | `qwen2.5:3b` en la CPU (`num_gpu: 0`) | 4,2 s / 5,7 s | 1,5 s               | 1,1 s                   |
+
+- Con un solo modelo para las dos cosas, clasificador y respuesta se pisan la caché del prompt y cada turno lo relee entero. `OLLAMA_NUM_PARALLEL=2` no lo arregla de forma fiable.
+- Los dos modelos no caben a la vez en la tarjeta (3,8 GB de 4). Con `num_gpu: 0` el clasificador va a la CPU: tarda de 1,2 a 1,9 s, cerca del tope de 2 s del router, y el primer turno tras arrancar cae a la heurística mientras se carga.
+- De ocho mensajes de prueba, cuatro eran para la nube: `qwen2.5:3b` mandó a la nube 2 (en la GPU) y 3 (en la CPU); `gemma4:e4b-it-qat`, solo 1. Es una muestra pequeña: el criterio de §6.3.3 pide 60 mensajes etiquetados.
+- Para probarlo: `model: 'gemma4:e4b-it-qat'` y `numGpu: 41` en `llm.local.config`; `classifier_model: 'qwen2.5:3b'` y `num_gpu: 0` en `router.config`. El modelo por defecto del repo no cambia hasta que el dueño lo decida.
 
 #### 6.2.3 Los 10 mensajes de conversación (español, tipo Shiro)
 

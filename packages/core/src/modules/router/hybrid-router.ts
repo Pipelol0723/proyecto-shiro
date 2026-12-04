@@ -39,6 +39,7 @@ import {
   DEFAULT_OLLAMA_KEEP_ALIVE,
   DEFAULT_OLLAMA_NUM_CTX,
   OllamaKeepAliveSchema,
+  OllamaNumGpuSchema,
   misnamedOllamaOption,
 } from '../llm/ollama-options.js';
 
@@ -68,6 +69,8 @@ export const HybridRouterConfigSchema = z.object({
   num_ctx: z.number().int().positive().default(DEFAULT_OLLAMA_NUM_CTX),
   /** Tope de tokens de la clasificación: es un JSON de dos campos. */
   num_predict: z.number().int().positive().default(48),
+  /** Capas en la GPU. Deben coincidir con las del LLM si comparten modelo. */
+  num_gpu: OllamaNumGpuSchema.optional(),
   /**
    * **Deprecated en V1.** Asumía clasificación con score 0-1 con
    * threshold de corte; V1 usa clasificación binaria, así que el
@@ -312,12 +315,16 @@ export class HybridRouter implements IRouterModule {
         ],
         format: buildClassifierSchema(),
         stream: false,
+        // Sin razonar: un modelo que razona gastaría en pensar el tope de
+        // tokens y la clasificación no llegaría antes de `timeout_ms`.
+        think: false,
         keep_alive: this.config.keep_alive,
         options: {
           // Con salida estructurada, Ollama recomienda temperatura 0.
           temperature: 0,
           num_ctx: this.config.num_ctx,
           num_predict: this.config.num_predict,
+          num_gpu: this.config.num_gpu,
         },
       }),
       signal,

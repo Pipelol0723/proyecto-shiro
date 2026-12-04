@@ -34,6 +34,7 @@ import {
   DEFAULT_OLLAMA_KEEP_ALIVE,
   DEFAULT_OLLAMA_NUM_CTX,
   OllamaKeepAliveSchema,
+  OllamaNumGpuSchema,
   misnamedOllamaOption,
   salvageTruncatedText,
 } from './ollama-options.js';
@@ -72,6 +73,16 @@ export const OllamaLLMConfigSchema = z.object({
    * fin. Si se alcanza, se entrega el texto que llegó (ver `generate`).
    */
   numPredict: z.number().int().positive().default(1024),
+  /** Capas del modelo en la GPU. Si se omite, Ollama decide. */
+  numGpu: OllamaNumGpuSchema.optional(),
+  /**
+   * Deja que el modelo razone antes de contestar. Apagado: un modelo que
+   * razona lo hace por defecto si no se le dice nada, y en un turno de
+   * conversación la espera pasa de unos 3 s a más de 20 (medido con
+   * `gemma4:e4b-it-qat`). A uno que no razona, `false` no le cambia nada;
+   * `true` le hace devolver un error.
+   */
+  think: z.boolean().default(false),
 });
 
 export type OllamaLLMConfig = z.infer<typeof OllamaLLMConfigSchema>;
@@ -160,12 +171,14 @@ export class OllamaLLM implements ILLMModule {
       model: this.config.model,
       messages,
       stream: false,
+      think: this.config.think,
       format: buildOutputSchema(),
       keep_alive: this.config.keepAlive,
       options: {
         temperature: this.config.temperature,
         num_ctx: this.config.numCtx,
         num_predict: this.config.numPredict,
+        num_gpu: this.config.numGpu,
       },
     };
 
@@ -259,7 +272,7 @@ export class OllamaLLM implements ILLMModule {
 
   /**
    * Pide a Ollama que cargue el modelo, sin generar nada, con el mismo
-   * `keep_alive` y el mismo contexto que un turno (con otros, lo recargaría).
+   * `keep_alive`, contexto y capas en GPU que un turno para evitar recargas.
    * Así el primer mensaje no paga la carga, que en un equipo justo de memoria
    * tarda más de lo que espera un turno.
    *
@@ -289,7 +302,7 @@ export class OllamaLLM implements ILLMModule {
           messages: [],
           stream: false,
           keep_alive: this.config.keepAlive,
-          options: { num_ctx: this.config.numCtx },
+          options: { num_ctx: this.config.numCtx, num_gpu: this.config.numGpu },
         }),
         signal: controller.signal,
       });

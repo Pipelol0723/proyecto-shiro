@@ -51,6 +51,10 @@ describe('OllamaLLMConfigSchema', () => {
   it('rechaza host que no es URL válida', () => {
     expect(() => OllamaLLMConfigSchema.parse({ model: 'x', host: 'no-url' })).toThrow();
   });
+
+  it.each([-1, 1.5, 1000, null])('rechaza numGpu con valor %s', (numGpu) => {
+    expect(() => OllamaLLMConfigSchema.parse({ model: 'x', numGpu })).toThrow();
+  });
 });
 
 describe('OllamaLLM', () => {
@@ -262,7 +266,8 @@ describe('OllamaLLM — opciones de Ollama (P-16)', () => {
 
   interface SentBody {
     keep_alive?: unknown;
-    options: { temperature?: number; num_ctx?: number; num_predict?: number };
+    think?: unknown;
+    options: { temperature?: number; num_ctx?: number; num_predict?: number; num_gpu?: number };
   }
 
   async function sentBody(config: Record<string, unknown>): Promise<SentBody> {
@@ -277,6 +282,14 @@ describe('OllamaLLM — opciones de Ollama (P-16)', () => {
     return JSON.parse(init?.body as string) as SentBody;
   }
 
+  it('pide la respuesta sin razonamiento previo, salvo que la config lo active', async () => {
+    // Un modelo que razona lo hace por defecto si no se le dice nada, y el
+    // turno pasa de unos 3 s a más de 20.
+    expect((await sentBody({})).think).toBe(false);
+    fetchSpy.mockClear();
+    expect((await sentBody({ think: true })).think).toBe(true);
+  });
+
   it('pide a Ollama que mantenga el modelo cargado y fija contexto y longitud', async () => {
     const body = await sentBody({});
 
@@ -284,6 +297,12 @@ describe('OllamaLLM — opciones de Ollama (P-16)', () => {
     expect(body.options.num_ctx).toBe(DEFAULT_OLLAMA_NUM_CTX);
     expect(body.options.num_predict).toBe(1024);
     expect(body.options.temperature).toBe(0.7);
+    expect(body.options).not.toHaveProperty('num_gpu');
+  });
+
+  it.each([0, 41])('pide %i capas en la GPU durante un turno', async (numGpu) => {
+    const body = await sentBody({ numGpu });
+    expect(body.options.num_gpu).toBe(numGpu);
   });
 
   it('las tres se pueden cambiar por configuración', async () => {
@@ -369,6 +388,9 @@ describe('OllamaLLM — opciones de Ollama (revisión de P-16)', () => {
 
   it('una opción escrita como en el clasificador se rechaza diciendo cómo va aquí', () => {
     expect(() => new OllamaLLM({ model: 'm', num_ctx: 8192 }, makeDeps())).toThrow(/numCtx/);
+    expect(() => new OllamaLLM({ model: 'm', num_gpu: 41 }, makeDeps())).toThrow(
+      '`num_gpu` no es una opción de este módulo: aquí se escribe `numGpu`',
+    );
   });
 
   it('si se cortó después del texto, el texto sale entero y sin puntos suspensivos', async () => {
@@ -466,6 +488,16 @@ describe('OllamaLLM — arranque en frío', () => {
       options: { num_ctx: DEFAULT_OLLAMA_NUM_CTX },
     });
     expect(body).not.toHaveProperty('format');
+    expect(body.options).not.toHaveProperty('num_gpu');
+  });
+
+  it.each([0, 41])('warmUp pide %i capas en la GPU', async (numGpu) => {
+    fetchSpy.mockResolvedValue(mockResponse({ done: true, done_reason: 'load' }));
+    const llm = new OllamaLLM({ model: 'x', numGpu }, makeDeps());
+
+    await llm.warmUp();
+
+    expect(bodyOf(0)).toMatchObject({ options: { num_gpu: numGpu } });
   });
 
   it('warmUp no lanza si Ollama no está o le falta el modelo: lo dirá el turno', async () => {
