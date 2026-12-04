@@ -599,3 +599,13 @@ la vía de iniciativa del plan.
 - **Hecho:** la voz de un turno que el dueño dejó atrás no se emite (§1; nota del 2026-12-03 en el [ADR 0020](0020-tts-elevenlabs-systemtts-fallback-y-multidevice-diferido.md)). «Dejado atrás» es el turno que estaba en marcha cuando llegó otro mensaje del dueño, o que empezó con otro ya esperando: de varios mensajes seguidos, solo la respuesta al último sale con voz (un mensaje cancelado mientras esperaba no cuenta).
 - **Hecho:** el cliente de escritorio sigue los turnos (§1 y §11). Muestra «pensando» desde el `turn:accepted` de un turno del dueño, cierra sola la ventana de un permiso cuando acaba el turno que lo pidió y no reproduce la voz de un turno que el dueño interrumpió.
 - **IN-1 queda hecho (2026-12-03).** Sin probar con la app en marcha: el detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+## Nota 2026-12-04 — IN-2 queda hecho
+
+Cumple el §4 y la parte de contexto del §7. El detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+- **Los datos del momento van al final del contexto de cada turno que llega al modelo**, detrás de lo que aporta la memoria: es lo que cambia en cada turno. Si la memoria no aporta nada, por vacía o por lenta, el contexto es solo ese bloque. Los avisos del sistema no llaman al modelo y no lo llevan.
+- **«Cuánto hace del último mensaje»** se cuenta desde que empezó el turno anterior del dueño, que el servidor recuerda mientras sigue en marcha, y, en el primer turno tras arrancar, desde el mensaje del dueño más reciente entre los que ya lee de la memoria. No hay lecturas nuevas. Sin una fecha válida, esa línea no sale.
+- **`visible` es la visibilidad de la página** que da el navegador (`document.visibilityState`): lo normal es que una ventana minimizada no cuente y que una tapada por otra sí, pero lo decide él. Es la «señal floja» que ya describe el §4.
+- **El mensaje a medias deja de contar a los dos minutos de empezar**, aunque otro informe lo repita, y vuelve a contar si pasa por «no».
+- **La presencia todavía no la usa nadie**: el servidor guarda el último informe, calcula «conectado» y «delante» cuando se le pregunta y lo expone en el arranque para IN-4 e IN-5. La nota que pedía la tabla de enmiendas para el [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md) va en este mismo PR.

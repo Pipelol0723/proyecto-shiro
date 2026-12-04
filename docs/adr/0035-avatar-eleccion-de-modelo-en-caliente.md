@@ -360,3 +360,11 @@ recibido; distinguir clientes llega con el protocolo multicliente.
 - Prototipo de la chibi: [`docs/design/chibi-prototype/`](../design/chibi-prototype/README.md).
   De su sesión salen la cabecera de coste y capacidades, `dispose()`, la carga
   cancelable y el traspaso de estado.
+
+## Nota 2026-12-04 — la primera señal de presencia llega antes de AV-4
+
+Enmienda que pide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su tabla de enmiendas, cumplida con el paso IN-2 del [plan de mejora](../plan-mejora-2026-11.md). No cambia la decisión de este ADR.
+
+- **El módulo de presencia recibe su primera señal, `presence:reported`, antes de AV-4.** El cliente cuenta si su ventana está a la vista, si tiene la voz silenciada y si el dueño tiene un mensaje a medias (ADR 0036, §4).
+- **Hoy solo se guarda.** Vive en `packages/core-host/src/presence/presence-tracker.ts` y nadie lo consume todavía. El tiempo de inactividad, el horario, la forma dormida y los eventos de este ADR siguen sin implementar: llegan con AV-4.
+- **Sigue habiendo una sola presencia.** AV-4 parte de ese mismo módulo; no crea otro.
