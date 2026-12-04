@@ -248,7 +248,15 @@ Mismo `scripts/bench-local.mjs` con un subcomando `--eval`, en el escenario C (o
 
 Si dos modelos pasan, gana el de mayor fidelidad. Cambiar el modelo por defecto es un cambio de YAML (reversible en minutos, sin ADR), pero **también hay que cambiar `classifier_model` y el `model` de Letta** (`modules.config.yaml:36` y `:91`). El de Letta tiene el mismo problema que R-162 (solo se aplica al provisionar).
 
-**Primera versión (2026-12-03).** `npm run bench:eval` puntúa las preguntas, comprueba el JSON, mide tiempos y VRAM y recoge las respuestas de conversación. El juez del bloque b queda pendiente. Los candidatos de la tabla 6.3.2 se sustituyeron por los que eligió el dueño tras la medición de la Parte 1: `gemma4:e4b-it-qat`, `qwen3.5:9b-q4_K_M` y, de referencia, `qwen2.5:3b`. Las preguntas falladas salen en el informe con su respuesta, para repasar a mano los fallos del criterio automático.
+**Primera versión (2026-12-03).** `npm run bench:eval` puntúa las preguntas, comprueba el JSON, mide tiempos y VRAM y recoge las respuestas de conversación. El juez del bloque b va aparte (párrafo siguiente). Los candidatos de la tabla 6.3.2 se sustituyeron por los que eligió el dueño tras la medición de la Parte 1: `gemma4:e4b-it-qat`, `qwen3.5:9b-q4_K_M` y, de referencia, `qwen2.5:3b`. Las preguntas falladas salen en el informe con su respuesta, para repasar a mano los fallos del criterio automático.
+
+**Juez (2026-12-03).** `npm run bench:judge -- <informe>-eval.json` manda a Claude (`claude-opus-5-5`; `--model` elige otro) las respuestas de conversación que dieron todos los candidatos a un mismo mensaje y recoge, de cada una, una nota de 0 a 5 con su razón. Escribe `<informe>-eval-judge.json` y `.md`.
+
+- **A ciegas:** el juez no recibe el nombre de ningún modelo. El orden de las respuestas cambia en cada mensaje: cada candidato pasa las mismas veces por cada posición y no va siempre junto al mismo. Los datos viajan en JSON, para que el texto de una respuesta no pueda hacerse pasar por otra etiqueta ni por una instrucción.
+- **De pago y fuera del CI:** usa `ANTHROPIC_API_KEY`, del entorno o del `.env` de la raíz. Los tests cubren solo las funciones que no llaman a la API.
+- **Sin modelo de reserva, a propósito:** un juez que cambia de modelo a mitad de pasada no da notas comparables. Un mensaje que la API rechaza o corta queda sin nota; el informe lo avisa, cuenta esas respuestas en una columna y el comando acaba con error, porque una tabla a medias no sirve para comparar.
+- Las respuestas sin JSON válido no se enseñan al juez: salen en su columna y cuentan como 0 en la segunda media.
+- Para juzgar juntos los modelos de varios informes (por ejemplo, un modelo con y sin los ejemplos de §6.4.1) se pasan todos los informes en la misma orden, hasta ocho modelos en total. Tienen que traer los mismos mensajes y los mismos recuerdos; el resultado se escribe junto al primero.
 
 #### 6.3.6 Lo que habría que descargar (Ollama y los 5 candidatos, aprobados; los opcionales, pedir permiso antes)
 

@@ -25,6 +25,7 @@
     "voices": "node scripts/gemini-voices.mjs",
     "bench:local": "node scripts/bench-local.mjs",
     "bench:eval": "node scripts/bench-eval.mjs",
+    "bench:judge": "node --env-file-if-exists=.env scripts/bench-judge.mjs",
     "reindex-memory": "npm run reindex-memory -w @proyecto-shiro/core-host --",
     "backup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-homelab.ps1",
     "backup:check": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restore-check.ps1",
