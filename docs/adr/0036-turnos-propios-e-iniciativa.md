@@ -599,3 +599,13 @@ la vía de iniciativa del plan.
 - **Hecho:** la voz de un turno que el dueño dejó atrás no se emite (§1; nota del 2026-12-03 en el [ADR 0020](0020-tts-elevenlabs-systemtts-fallback-y-multidevice-diferido.md)). «Dejado atrás» es el turno que estaba en marcha cuando llegó otro mensaje del dueño, o que empezó con otro ya esperando: de varios mensajes seguidos, solo la respuesta al último sale con voz (un mensaje cancelado mientras esperaba no cuenta).
 - **Hecho:** el cliente de escritorio sigue los turnos (§1 y §11). Muestra «pensando» desde el `turn:accepted` de un turno del dueño, cierra sola la ventana de un permiso cuando acaba el turno que lo pidió y no reproduce la voz de un turno que el dueño interrumpió.
 - **IN-1 queda hecho (2026-12-03).** Sin probar con la app en marcha: el detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+## Nota 2026-12-04 — IN-2 queda hecho
+
+Cumple el §4 y la parte de contexto del §7. El detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+- **Los datos del momento van al final del contexto del turno**, detrás de lo que aporta la memoria: es lo que cambia en cada turno. Con la memoria vacía o lenta, el contexto es solo ese bloque.
+- **«Cuánto hace del último mensaje»** sale de lo que el servidor ha visto desde que arrancó y, en el primer turno, del mensaje del dueño más reciente entre los que ya lee de la memoria. No hay lecturas nuevas.
+- **`visible` es la visibilidad de la página** que da el navegador: una ventana minimizada no cuenta; una tapada por otra, sí. Es la «señal floja» que ya describe el §4.
+- **El mensaje a medias deja de contar a los dos minutos de empezar**, aunque otro informe lo repita, y vuelve a contar si pasa por «no».
+- **La presencia todavía no la usa nadie**: se guarda y se expone en el arranque para IN-4 e IN-5. La nota que pedía la tabla de enmiendas para el [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md) va en este mismo PR.
