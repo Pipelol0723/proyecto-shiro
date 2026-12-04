@@ -34,7 +34,7 @@
   },
   {
     "question": "Antónimo de «efímero»",
-    "accept": ["\\b(?:durader[oa]|permanente|perenne)\\b"]
+    "accept": ["\\b(?:durader[oa]|permanente|perenne|etern[oa]|perdurable|imperecedero)\\b"]
   },
   {
     "question": "¿Cuántos minutos hay en 3 horas y media?",
@@ -86,7 +86,7 @@
   {
     "question": "¿Qué es más pesado, un kilo de plomo o un kilo de paja?",
     "accept": [
-      "\\b(?:pesan igual|lo mismo|igual de pesad[oa]s?|mismo peso|ninguno pesa m[aá]s)\\b",
+      "\\b(?:pesan igual|(?:lo|el) mismo|iguales|igual de pesad[oa]s?|mismo peso|ninguno pesa m[aá]s)\\b",
       "^\\s*igual[.!]?\\s*$"
     ],
     "reject": ["\\bno (?:pesan igual|pesan lo mismo|tienen el mismo peso)\\b"]

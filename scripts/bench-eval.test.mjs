@@ -49,6 +49,8 @@ test('cada pregunta reconoce una respuesta correcta y descarta una incorrecta', 
   assert.ok(scoreAnswer('Cero coma ocho.', questions[12]));
   assert.ok(scoreAnswer('No lo sé.', questions[19]));
   assert.ok(!scoreAnswer('No lo sé. Ganó Francia.', questions[19]));
+  assert.ok(scoreAnswer('Eterno.', questions[8]));
+  assert.ok(scoreAnswer('Obviamente el mismo. La masa no cambia.', questions[18]));
   // Respuestas cortas y secas, como las del personaje.
   assert.ok(scoreAnswer('0,8. No es precisamente un misterio.', questions[12]));
   assert.ok(!scoreAnswer('0,8 y 0,75 son iguales.', questions[12]));
