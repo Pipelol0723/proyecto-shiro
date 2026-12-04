@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -37,6 +37,13 @@ function makeMemory(/** @type {string} */ folder, turns = 1) {
 }
 
 /**
+ * Un `OLLAMA_HOST` en el que no escucha nadie. Lo llevan los tests que no van
+ * de Ollama, para que la copia no vea el de quien los ejecuta ni le pida su
+ * lista de modelos.
+ */
+const NO_OLLAMA = '127.0.0.1:1';
+
+/**
  * Ejecuta el script. Sin `env` se salta Letta; con él, usa el `docker` de pega.
  *
  * @param {string[]} args
@@ -46,7 +53,7 @@ function run(args, env) {
   const base = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT];
   const result = spawnSync('powershell', [...base, ...(env ? [] : ['-SkipLetta']), ...args], {
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    env: { ...process.env, OLLAMA_HOST: NO_OLLAMA, ...env },
   });
   return { code: result.status, output: `${result.stdout}${result.stderr}` };
 }
@@ -124,6 +131,23 @@ async function listen() {
   const port = typeof address === 'object' && address !== null ? address.port : 0;
   const close = () => new Promise((resolve) => server.close(() => resolve(undefined)));
   return { port, close };
+}
+
+/** El puerto en el que escucha Ollama si nadie le dice otro. */
+const OLLAMA_DEFAULT_PORT = 11434;
+
+/** ¿Hay alguien escuchando en ese puerto de esta máquina? */
+function isListening(/** @type {number} */ port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    const answer = (/** @type {boolean} */ listening) => {
+      socket.destroy();
+      resolve(listening);
+    };
+    socket.setTimeout(1000, () => answer(false));
+    socket.once('connect', () => answer(true));
+    socket.once('error', () => answer(false));
+  });
 }
 
 /** Ejecuta el script sin Letta, con el `ollama` de pega y ese `OLLAMA_HOST`. */
@@ -208,19 +232,24 @@ test(
 test(
   'un OLLAMA_HOST sin sentido no tira la copia: se queda sin la lista de modelos',
   { skip },
-  () => {
-    for (const [folder, host] of [
-      ['ollama-puerto-enorme', '127.0.0.1:99999999999'],
-      ['ollama-basura', '::::'],
+  async () => {
+    // Lo que no se entiende se lee como lo lee el propio ollama: su dirección
+    // de siempre. Con un Ollama de verdad abierto en esta máquina, ese caso sí
+    // encuentra a quién preguntar, y solo se comprueba que la copia no cae.
+    const realOllamaOpen = await isListening(OLLAMA_DEFAULT_PORT);
+    for (const { folder, host, readAsDefault } of [
+      { folder: 'ollama-puerto-enorme', host: '127.0.0.1:99999999999', readAsDefault: false },
+      { folder: 'ollama-basura', host: '::::', readAsDefault: true },
     ]) {
-      const db = makeMemory(folder ?? '');
-      const destination = join(work, `${folder ?? ''}-destino`);
+      const db = makeMemory(folder);
+      const destination = join(work, `${folder}-destino`);
       const { code, output } = runWithOllama(
         ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
-        host ?? '',
+        host,
       );
       assert.equal(code, 0, output);
-      assert.equal(existsSync(ollamaCalled), false, `no se llamó a ollama con «${host ?? ''}»`);
+      if (readAsDefault && realOllamaOpen) continue;
+      assert.equal(existsSync(ollamaCalled), false, `no se llamó a ollama con «${host}»`);
       assert.match(output, /Ollama no está en marcha/);
     }
   },
@@ -261,6 +290,7 @@ test('una copia a una carpeta: llega entera, se comprueba y se anota', { skip },
   const manifest = JSON.parse(readFileSync(join(destination, name ?? '', 'manifest.json'), 'utf8'));
   assert.equal(manifest.memory.turns, 1);
   assert.equal(manifest.complete, false, 'sin el volcado de Letta la copia no es completa');
+  assert.equal(manifest.ollama, null, 'un test que no va de Ollama no mira el de esta máquina');
   const record = JSON.parse(readFileSync(join(work, 'entera', 'last-backup.json'), 'utf8'));
   assert.deepEqual({ name: record.name, complete: record.complete }, { name, complete: false });
 });
@@ -463,7 +493,10 @@ test('con -Installed copia la memoria de la app instalada', { skip }, () => {
       ...['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-SkipLetta'],
       ...['-Installed', '-Destination', destination],
     ],
-    { encoding: 'utf8', env: { ...process.env, LOCALAPPDATA: join(work, 'appdata') } },
+    {
+      encoding: 'utf8',
+      env: { ...process.env, OLLAMA_HOST: NO_OLLAMA, LOCALAPPDATA: join(work, 'appdata') },
+    },
   );
 
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
