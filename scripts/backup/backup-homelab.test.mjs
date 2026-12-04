@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -126,6 +126,23 @@ async function listen() {
   return { port, close };
 }
 
+/** El puerto en el que escucha Ollama si nadie le dice otro. */
+const OLLAMA_DEFAULT_PORT = 11434;
+
+/** ¿Hay alguien escuchando en ese puerto de esta máquina? */
+function isListening(/** @type {number} */ port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    const answer = (/** @type {boolean} */ listening) => {
+      socket.destroy();
+      resolve(listening);
+    };
+    socket.setTimeout(1000, () => answer(false));
+    socket.once('connect', () => answer(true));
+    socket.once('error', () => answer(false));
+  });
+}
+
 /** Ejecuta el script sin Letta, con el `ollama` de pega y ese `OLLAMA_HOST`. */
 function runWithOllama(/** @type {string[]} */ args, /** @type {string} */ host) {
   rmSync(ollamaCalled, { force: true });
@@ -208,19 +225,24 @@ test(
 test(
   'un OLLAMA_HOST sin sentido no tira la copia: se queda sin la lista de modelos',
   { skip },
-  () => {
-    for (const [folder, host] of [
-      ['ollama-puerto-enorme', '127.0.0.1:99999999999'],
-      ['ollama-basura', '::::'],
+  async () => {
+    // Lo que no se entiende se lee como lo lee el propio ollama: su dirección
+    // de siempre. Con un Ollama de verdad abierto en esta máquina, ese caso sí
+    // encuentra a quién preguntar, y solo se comprueba que la copia no cae.
+    const realOllamaOpen = await isListening(OLLAMA_DEFAULT_PORT);
+    for (const { folder, host, readAsDefault } of [
+      { folder: 'ollama-puerto-enorme', host: '127.0.0.1:99999999999', readAsDefault: false },
+      { folder: 'ollama-basura', host: '::::', readAsDefault: true },
     ]) {
-      const db = makeMemory(folder ?? '');
-      const destination = join(work, `${folder ?? ''}-destino`);
+      const db = makeMemory(folder);
+      const destination = join(work, `${folder}-destino`);
       const { code, output } = runWithOllama(
         ['-MemoryDb', db, '-Destination', destination, '-CreateDestination'],
-        host ?? '',
+        host,
       );
       assert.equal(code, 0, output);
-      assert.equal(existsSync(ollamaCalled), false, `no se llamó a ollama con «${host ?? ''}»`);
+      if (readAsDefault && realOllamaOpen) continue;
+      assert.equal(existsSync(ollamaCalled), false, `no se llamó a ollama con «${host}»`);
       assert.match(output, /Ollama no está en marcha/);
     }
   },
