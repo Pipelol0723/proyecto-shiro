@@ -4,9 +4,16 @@
 // al modelo, y no pueden repetir un mensaje del examen de `bench/`. No hablan
 // con Ollama. Se ejecutan con `npm run test:scripts`.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { EMOTIONS } from '@proyecto-shiro/core';
+
+// Las emociones salen de core, que se lee compilado. `npm run verify` lo
+// compila antes; ejecutado a mano sin compilar, el import falla sin decir qué
+// falta.
+if (!existsSync(new URL('../packages/core/dist/index.js', import.meta.url))) {
+  throw new Error('Falta compilar core. Ejecuta npm run build -w @proyecto-shiro/core.');
+}
+const { EMOTIONS } = await import('@proyecto-shiro/core');
 
 const MODELFILE = new URL('../config/ollama/shiro.Modelfile', import.meta.url);
 /** Los mensajes con los que se examina a un modelo (`npm run bench:eval`). */
@@ -65,6 +72,7 @@ test('parte de un modelo base y solo le añade ejemplos', () => {
   const { from, others } = readModelfile();
 
   assert.equal(from.length, 1, 'un solo FROM');
+  assert.notEqual(from[0], '', 'el FROM nombra el modelo base');
   // El prompt de sistema y la temperatura los manda la app en cada turno: lo
   // que se midió fue el modelo base con ejemplos y nada más.
   assert.deepEqual(others, [], 'sin SYSTEM, PARAMETER ni otras instrucciones');
