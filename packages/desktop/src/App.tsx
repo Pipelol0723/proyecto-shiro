@@ -24,6 +24,7 @@ import { BusProvider } from './bus-context';
 import { ConnectionProvider, type ConnectionSource } from './connection/connection-context';
 import { ConnectionBanner } from './connection/ConnectionBanner';
 import { CompanionProvider } from './state/companion-context';
+import { usePresenceReporter } from './state/use-presence-reporter';
 import { AudioProvider } from './audio/audio-context';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar, Header, type ScreenId } from './layout';
@@ -59,13 +60,27 @@ export function App({ bus, connection, hostUrl }: AppProps = {}): JSX.Element {
             error (diagnosticable) en vez de una pantalla muerta. El Avatar
             tiene además su propio boundary que cae al Orbe sin molestar. */}
           <AudioProvider hostUrl={hostUrl}>
-            <ErrorBoundary fallback={(error) => <AppCrashFallback error={error} />}>
-              <AppShell />
-            </ErrorBoundary>
+            <AppSession />
           </AudioProvider>
         </CompanionProvider>
       </ConnectionProvider>
     </BusProvider>
+  );
+}
+
+/**
+ * Lo que dura toda la sesión de la app, por encima del límite de errores de
+ * la interfaz: el informe de presencia (ADR 0036, §4). La pantalla de
+ * conversación le dice si hay un mensaje a medias.
+ */
+function AppSession(): JSX.Element {
+  const [composing, setComposing] = useState(false);
+  usePresenceReporter(composing);
+
+  return (
+    <ErrorBoundary fallback={(error) => <AppCrashFallback error={error} />}>
+      <AppShell onComposingChange={setComposing} />
+    </ErrorBoundary>
   );
 }
 
@@ -121,7 +136,11 @@ function AppCrashFallback({ error }: { error: Error }): JSX.Element {
  * pantalla activa, y renderiza el layout. Estado puramente de UI — el state
  * del companion lo lee cada pantalla con `useCompanion()`.
  */
-function AppShell(): JSX.Element {
+function AppShell({
+  onComposingChange,
+}: {
+  onComposingChange: (value: boolean) => void;
+}): JSX.Element {
   const [theme, setTheme] = useState<ThemeName>('kawaii');
   const [screen, setScreen] = useState<ScreenId>('chat');
 
@@ -142,7 +161,7 @@ function AppShell(): JSX.Element {
       <main className={styles.main}>
         <Header screen={screen} theme={theme} onThemeChange={setTheme} />
         <div className={styles.content}>
-          {screen === 'chat' && <ConversationScreen />}
+          {screen === 'chat' && <ConversationScreen onComposingChange={onComposingChange} />}
           {screen === 'modules' && <ModulesScreen />}
           {screen === 'character' && <CharacterScreen />}
           {screen === 'avatar' && <AvatarScreen />}
