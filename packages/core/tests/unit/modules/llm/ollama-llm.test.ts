@@ -52,7 +52,7 @@ describe('OllamaLLMConfigSchema', () => {
     expect(() => OllamaLLMConfigSchema.parse({ model: 'x', host: 'no-url' })).toThrow();
   });
 
-  it.each([-1, 1.5, 1000])('rechaza numGpu con valor %s', (numGpu) => {
+  it.each([-1, 1.5, 1000, null])('rechaza numGpu con valor %s', (numGpu) => {
     expect(() => OllamaLLMConfigSchema.parse({ model: 'x', numGpu })).toThrow();
   });
 });

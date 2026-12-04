@@ -61,7 +61,7 @@ describe('HybridRouterConfigSchema', () => {
     expect(() => HybridRouterConfigSchema.parse({ timeout_ms: -100 })).toThrow();
   });
 
-  it.each([-1, 1.5, 1000])('rechaza num_gpu con valor %s', (num_gpu) => {
+  it.each([-1, 1.5, 1000, null])('rechaza num_gpu con valor %s', (num_gpu) => {
     expect(() => HybridRouterConfigSchema.parse({ num_gpu })).toThrow();
   });
 });
