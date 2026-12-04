@@ -283,6 +283,7 @@ test('una copia a una carpeta: llega entera, se comprueba y se anota', { skip },
   const manifest = JSON.parse(readFileSync(join(destination, name ?? '', 'manifest.json'), 'utf8'));
   assert.equal(manifest.memory.turns, 1);
   assert.equal(manifest.complete, false, 'sin el volcado de Letta la copia no es completa');
+  assert.equal(manifest.ollama, null, 'un test que no va de Ollama no mira el de esta máquina');
   const record = JSON.parse(readFileSync(join(work, 'entera', 'last-backup.json'), 'utf8'));
   assert.deepEqual({ name: record.name, complete: record.complete }, { name, complete: false });
 });
