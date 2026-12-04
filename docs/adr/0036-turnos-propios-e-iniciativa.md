@@ -604,8 +604,8 @@ la vía de iniciativa del plan.
 
 Cumple el §4 y la parte de contexto del §7. El detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 
-- **Los datos del momento van al final del contexto del turno**, detrás de lo que aporta la memoria: es lo que cambia en cada turno. Con la memoria vacía o lenta, el contexto es solo ese bloque.
-- **«Cuánto hace del último mensaje»** sale de lo que el servidor ha visto desde que arrancó y, en el primer turno, del mensaje del dueño más reciente entre los que ya lee de la memoria. No hay lecturas nuevas.
-- **`visible` es la visibilidad de la página** que da el navegador: una ventana minimizada no cuenta; una tapada por otra, sí. Es la «señal floja» que ya describe el §4.
+- **Los datos del momento van al final del contexto de cada turno que llega al modelo**, detrás de lo que aporta la memoria: es lo que cambia en cada turno. Si la memoria no aporta nada, por vacía o por lenta, el contexto es solo ese bloque. Los avisos del sistema no llaman al modelo y no lo llevan.
+- **«Cuánto hace del último mensaje»** se cuenta desde que empezó el turno anterior del dueño, que el servidor recuerda mientras sigue en marcha, y, en el primer turno tras arrancar, desde el mensaje del dueño más reciente entre los que ya lee de la memoria. No hay lecturas nuevas. Sin una fecha válida, esa línea no sale.
+- **`visible` es la visibilidad de la página** que da el navegador (`document.visibilityState`): lo normal es que una ventana minimizada no cuente y que una tapada por otra sí, pero lo decide él. Es la «señal floja» que ya describe el §4.
 - **El mensaje a medias deja de contar a los dos minutos de empezar**, aunque otro informe lo repita, y vuelve a contar si pasa por «no».
-- **La presencia todavía no la usa nadie**: se guarda y se expone en el arranque para IN-4 e IN-5. La nota que pedía la tabla de enmiendas para el [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md) va en este mismo PR.
+- **La presencia todavía no la usa nadie**: el servidor guarda el último informe, calcula «conectado» y «delante» cuando se le pregunta y lo expone en el arranque para IN-4 e IN-5. La nota que pedía la tabla de enmiendas para el [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md) va en este mismo PR.

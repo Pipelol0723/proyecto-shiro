@@ -329,13 +329,14 @@ parar con `turn:cancel`, esté en la cola o en marcha: corta la llamada al
 modelo, retira su permiso pendiente y no saca la voz. La voz de un turno
 tampoco sale si el dueño manda otro mensaje mientras ese turno está en marcha.
 
-Cada turno lleva además, al final de su contexto, la fecha y la hora locales
-y cuánto hace del último mensaje del dueño (`moment-context.ts`): son datos
-que monta el servidor, no parte del prompt del personaje. Y el cliente cuenta
-de sí mismo, con `presence:reported`, si su ventana está a la vista, si tiene
-la voz silenciada y si hay un mensaje a medias (un sí o un no, nunca el
-texto); el servidor guarda lo último que oyó en `presence/presence-tracker.ts`
-y todavía no lo usa.
+Cada turno que llega al modelo lleva además, al final de su contexto, la
+fecha y la hora locales y cuánto hace del último mensaje del dueño
+(`packages/core-host/src/pipeline/moment-context.ts`): son datos que monta el
+servidor, no parte del prompt del personaje. Y el cliente cuenta de sí mismo,
+con `presence:reported`, si su ventana está a la vista, si tiene la voz
+silenciada y si hay un mensaje a medias (un sí o un no, nunca el texto); el
+servidor guarda lo último que oyó
+(`packages/core-host/src/presence/presence-tracker.ts`) y todavía no lo usa.
 
 Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md)
 (pasos IN-1 e IN-2, hechos). Falta el módulo de iniciativa, que abrirá turnos
