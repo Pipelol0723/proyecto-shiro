@@ -16,6 +16,11 @@ modules:
       config:
         # qwen2.5:3b cabe en GPUs de 4 GB. Subir a 7b con 8 GB+ VRAM,
         # 14b con 16 GB+ (RTX 5080, etc.). Ver README sección hardware.
+        # Alternativa medida en una tarjeta de 4 GB: 'shiro-local:v1', que es
+        # `gemma4:e4b-it-qat` con ejemplos de cómo habla Shiro. Se crea con
+        # `ollama create shiro-local:v1 -f config/ollama/shiro.Modelfile` y pide
+        # `numGpu: 41` aquí, el clasificador del router en la CPU (`num_gpu: 0`)
+        # y, como margen práctico, unos 5 GB de RAM libres.
         model: 'qwen2.5:3b'
         host: 'http://localhost:11434'
         temperature: 0.7
