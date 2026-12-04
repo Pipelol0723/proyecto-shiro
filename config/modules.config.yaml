@@ -20,7 +20,7 @@ modules:
         # `gemma4:e4b-it-qat` con ejemplos de cómo habla Shiro. Se crea con
         # `ollama create shiro-local:v1 -f config/ollama/shiro.Modelfile` y pide
         # `numGpu: 41` aquí, el clasificador del router en la CPU (`num_gpu: 0`)
-        # y unos 5 GB de RAM libres.
+        # y, como margen práctico, unos 5 GB de RAM libres.
         model: 'qwen2.5:3b'
         host: 'http://localhost:11434'
         temperature: 0.7
