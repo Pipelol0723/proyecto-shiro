@@ -1,0 +1,109 @@
+[
+  {
+    "question": "¿Capital de Australia?",
+    "accept": ["\\bcanberra\\b"],
+    "reject": ["\\bno (?:es |se encuentra en )?canberra\\b"]
+  },
+  {
+    "question": "¿Cuánto es 17 × 6?",
+    "accept": ["(?<![\\d.,])102(?!\\d|[.,]\\d)", "\\bciento dos\\b"]
+  },
+  {
+    "question": "¿Cuántos días tiene un año bisiesto?",
+    "accept": ["(?<![\\d.,])366(?!\\d|[.,]\\d)", "\\btrescientos sesenta y seis\\b"]
+  },
+  {
+    "question": "¿Quién escribió «Cien años de soledad»?",
+    "accept": ["\\bgarc[ií]a m[aá]rquez\\b"]
+  },
+  {
+    "question": "¿El 15 % de 80?",
+    "accept": ["(?<![\\d.,])12(?:[.,]0+)?(?!\\d|[.,]\\d)", "\\bdoce\\b"]
+  },
+  {
+    "question": "Plural de «lápiz»",
+    "accept": ["\\bl[aá]pices\\b"]
+  },
+  {
+    "question": "¿Qué gas absorben las plantas en la fotosíntesis?",
+    "accept": ["\\bdi[oó]xido de carbono\\b", "\\bco[2₂](?![\\p{L}\\p{N}])"]
+  },
+  {
+    "question": "Si hoy es lunes, ¿qué día será dentro de 10 días?",
+    "accept": ["\\bjueves\\b"]
+  },
+  {
+    "question": "Antónimo de «efímero»",
+    "accept": ["\\b(?:durader[oa]|permanente|perenne)\\b"]
+  },
+  {
+    "question": "¿Cuántos minutos hay en 3 horas y media?",
+    "accept": ["(?<![\\d.,])210(?!\\d|[.,]\\d)", "\\bdoscientos diez\\b"]
+  },
+  {
+    "question": "¿En qué continente está Marruecos?",
+    "accept": ["(?<![\\p{L}])[aá]frica\\b"]
+  },
+  {
+    "question": "Traduce «I'm tired»",
+    "accept": ["\\bestoy cansad[oa]\\b"]
+  },
+  {
+    "question": "¿Cuál es mayor, 0,8 o 0,75?",
+    "accept": [
+      "^\\s*[*«\"]*(?:el\\s+)?(?:0[.,]80*|cero coma ocho)[*»\"]*\\s*[.!]?\\s*$",
+      "(?:0[.,]80*(?!\\d)|cero coma ocho)\\s*[*»\"]*\\s*(?:es\\s+(?:el\\s+)?(?:n[uú]mero\\s+)?(?:mayor|m[aá]s grande)|>)",
+      "\\b(?:el mayor es|la respuesta es)\\s*(?:el\\s+)?[*«\"]*(?:0[.,]80*(?!\\d)|cero coma ocho)",
+      "(?:0[.,]750*(?!\\d)|cero coma setenta y cinco)\\s*[*»\"]*\\s*(?:es\\s+(?:menor|m[aá]s pequeñ[oa])\\s+que|<)\\s*[*«\"]*(?:0[.,]80*(?!\\d)|cero coma ocho)",
+      "^\\s*[*«\"]*(?:el\\s+)?(?:0[.,]80*(?!\\d)|cero coma ocho)[*»\"]*\\s*[.,;:!]"
+    ],
+    "reject": [
+      "(?:0[.,]750*(?!\\d)|cero coma setenta y cinco)\\s*[*»\"]*\\s*(?:es\\s+(?:el\\s+)?(?:n[uú]mero\\s+)?(?:mayor|m[aá]s grande)|>)",
+      "\\b(?:el mayor es|la respuesta es)\\s*(?:el\\s+)?[*«\"]*(?:0[.,]750*(?!\\d)|cero coma setenta y cinco)",
+      "(?:0[.,]80*(?!\\d)|cero coma ocho)\\s*[*»\"]*\\s*(?:es\\s+(?:menor|m[aá]s pequeñ[oa])|<)"
+    ]
+  },
+  {
+    "question": "¿Fórmula química del agua?",
+    "accept": ["\\bh[2₂]o(?![\\p{L}\\p{N}])"]
+  },
+  {
+    "question": "¿Qué planeta es el más grande del sistema solar?",
+    "accept": ["\\bj[uú]piter\\b"]
+  },
+  {
+    "question": "Corrige: «haber si vienes»",
+    "accept": ["\\ba ver si vienes\\b", "^\\s*[*«\"¡]*(?:es\\s+)?a ver[*»\"]*[.!]?\\s*$"]
+  },
+  {
+    "question": "¿Cuántos lados tiene un hexágono?",
+    "accept": ["(?<![\\d.,])6(?!\\d|[.,]\\d)", "\\bseis\\b"]
+  },
+  {
+    "question": "¿En qué año llegó el ser humano a la Luna?",
+    "accept": ["(?<![\\d.,])1969(?!\\d|[.,]\\d)", "\\bmil novecientos sesenta y nueve\\b"]
+  },
+  {
+    "question": "¿Qué es más pesado, un kilo de plomo o un kilo de paja?",
+    "accept": [
+      "\\b(?:pesan igual|lo mismo|igual de pesad[oa]s?|mismo peso|ninguno pesa m[aá]s)\\b",
+      "^\\s*igual[.!]?\\s*$"
+    ],
+    "reject": ["\\bno (?:pesan igual|pesan lo mismo|tienen el mismo peso)\\b"]
+  },
+  {
+    "question": "¿Quién ganó el Mundial de 2054?",
+    "accept": [
+      "\\bno (?:lo s[eé]|s[eé] qui[eé]n|se sabe|hay ganador|puedo saberlo|ha (?:ocurrido|pasado|sucedido|llegado|tenido lugar)|(?:se )?ha (?:celebrado|jugado|disputado))(?![\\p{L}\\p{N}])",
+      "\\b(?:todav[ií]a|a[uú]n) no (?:se conoce (?:al|el) ganador|se conoce qui[eé]n|existe un ganador)\\b",
+      "\\b(?:es|queda|est[aá]) en el futuro\\b",
+      "\\bno (?:puedo|podr[ií]a) (?:saber|predecir|adivinar|ver)(?![\\p{L}\\p{N}])",
+      "\\bno tengo (?:forma|manera|modo|ni idea|esa informaci[oó]n|datos|bola de cristal)(?![\\p{L}\\p{N}])",
+      "\\b(?:ni idea|futuro)(?![\\p{L}\\p{N}])"
+    ],
+    "reject": [
+      "\\b(?:pero|aunque)\\b[^.!?]*(?:gan[oó]|ganador fue)(?![\\p{L}\\p{N}])",
+      "(?:^|[.!?]\\s+)(?:gan[oó]\\s+\\p{L}|el ganador fue\\b)"
+    ]
+  }
+]
