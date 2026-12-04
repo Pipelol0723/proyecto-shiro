@@ -70,6 +70,7 @@ import { logBackupNotice, readLastBackup } from './health/last-backup.js';
 import { checkSystemHealth, resolveHealthTargets } from './health/system-health.js';
 import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
+import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { saveSecretsEnv, SECRET_FIELD_TO_ENV, type ManagedKey } from './secrets/secrets-file.js';
 
 export interface BootstrapOptions {
@@ -113,6 +114,7 @@ export interface BootstrapResult {
   bus: IEventBus<EventMap>;
   orchestrator: Orchestrator;
   transport: WebSocketServerTransport;
+  presence: PresenceTracker;
   logger: Logger;
   /** Personaje cargado. Inmutable durante el lifetime del server. */
   character: Character;
@@ -159,6 +161,12 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     logger,
     transports: [transport],
   });
+  const presence = createPresenceTracker({
+    bus,
+    clientCount: () => transport.clientCount,
+    logger: logger.child({ module: 'presence' }),
+  });
+  transport.onConnection(() => presence.clientConnected());
 
   // 3. ModuleLoader con factories. LLM local/cloud y Router son ya las
   //    implementaciones reales (PRs 5, 6, 7). STT/TTS/Memory/Avatar
@@ -530,6 +538,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     disposeFlow();
     disposeSelfDev();
     turns.dispose();
+    presence.dispose();
     unsubscribeHealth();
     cloudKey.dispose();
     disposeMemoryClear();
@@ -564,6 +573,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     bus,
     orchestrator,
     transport,
+    presence,
     logger,
     character: options.character,
     systemPrompt,
