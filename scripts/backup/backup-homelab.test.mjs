@@ -37,6 +37,13 @@ function makeMemory(/** @type {string} */ folder, turns = 1) {
 }
 
 /**
+ * Un `OLLAMA_HOST` en el que no escucha nadie. Lo llevan los tests que no van
+ * de Ollama, para que la copia no vea el de quien los ejecuta ni le pida su
+ * lista de modelos.
+ */
+const NO_OLLAMA = '127.0.0.1:1';
+
+/**
  * Ejecuta el script. Sin `env` se salta Letta; con él, usa el `docker` de pega.
  *
  * @param {string[]} args
@@ -46,7 +53,7 @@ function run(args, env) {
   const base = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT];
   const result = spawnSync('powershell', [...base, ...(env ? [] : ['-SkipLetta']), ...args], {
     encoding: 'utf8',
-    env: { ...process.env, ...env },
+    env: { ...process.env, OLLAMA_HOST: NO_OLLAMA, ...env },
   });
   return { code: result.status, output: `${result.stdout}${result.stderr}` };
 }
@@ -486,7 +493,10 @@ test('con -Installed copia la memoria de la app instalada', { skip }, () => {
       ...['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-SkipLetta'],
       ...['-Installed', '-Destination', destination],
     ],
-    { encoding: 'utf8', env: { ...process.env, LOCALAPPDATA: join(work, 'appdata') } },
+    {
+      encoding: 'utf8',
+      env: { ...process.env, OLLAMA_HOST: NO_OLLAMA, LOCALAPPDATA: join(work, 'appdata') },
+    },
   );
 
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
