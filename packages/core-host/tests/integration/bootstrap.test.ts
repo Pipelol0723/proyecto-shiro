@@ -146,6 +146,51 @@ describe('core-host bootstrap end-to-end', () => {
     expect(result.transport.address).toBe('127.0.0.1');
   });
 
+  it('reinicia la presencia al conectar otro cliente por WebSocket', async () => {
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+    });
+    const { presence, transport } = result;
+    const connect = () =>
+      new WebSocketTransport({
+        url: `ws://127.0.0.1:${transport.port}/bus`,
+        logger: makeLogger(),
+        webSocketCtor: WebSocket as unknown as WebSocketCtor,
+      });
+    const first = connect();
+    const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [first] });
+
+    try {
+      await waitFor(() => first.getState() === 'open');
+      await clientBus.emit('presence:reported', {
+        visible: true,
+        muted: true,
+        composing: true,
+        userId: 'me',
+      });
+      await waitFor(() => presence.get().inFront);
+
+      const second = connect();
+      try {
+        await waitFor(() => second.getState() === 'open');
+        expect(presence.get()).toEqual({
+          connected: true,
+          inFront: false,
+          muted: false,
+          composing: false,
+        });
+      } finally {
+        await second.close();
+      }
+    } finally {
+      await first.close();
+    }
+  });
+
   // P-11a: `npm run backup` anota cada copia al lado de la memoria.
   it('el informe de salud lleva la fecha de la última copia de la memoria', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-backup-'));

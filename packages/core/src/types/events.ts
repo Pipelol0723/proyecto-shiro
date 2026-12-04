@@ -276,6 +276,14 @@ export interface EventMap {
    */
   'turn:cancel': { turnId: string; userId: string };
 
+  /**
+   * Lo que el cliente cuenta de sí mismo, al conectar y cuando cambia algo
+   * (ADR 0036, §4): si su ventana está a la vista, si tiene la voz silenciada
+   * y si el dueño tiene un mensaje a medias. De ese mensaje viaja un sí o un
+   * no, nunca el texto. Es de cliente a servidor.
+   */
+  'presence:reported': { visible: boolean; muted: boolean; composing: boolean; userId: string };
+
   // ─── Tiempos del turno ──────────────────────────────────────────────
   /**
    * Cuánto tardó cada etapa de un turno, en milisegundos. Lo emite el
