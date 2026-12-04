@@ -252,11 +252,26 @@ Si dos modelos pasan, gana el de mayor fidelidad. Cambiar el modelo por defecto 
 
 **Juez (2026-12-03).** `npm run bench:judge -- <informe>-eval.json` manda a Claude (`claude-opus-5-5`; `--model` elige otro) las respuestas de conversación que dieron todos los candidatos a un mismo mensaje y recoge, de cada una, una nota de 0 a 5 con su razón. Escribe `<informe>-eval-judge.json` y `.md`.
 
-- **A ciegas:** el juez no recibe el nombre de ningún modelo. El orden de las respuestas cambia en cada mensaje: cada candidato pasa las mismas veces por cada posición y no va siempre junto al mismo. Los datos viajan en JSON, para que el texto de una respuesta no pueda hacerse pasar por otra etiqueta ni por una instrucción.
+- **A ciegas:** el juez no recibe el nombre de ningún modelo. El orden de las respuestas cambia en cada mensaje: en cada vuelta de tantos mensajes como candidatos, cada uno pasa una vez por cada posición, y de una vuelta a otra cambia quién va al lado de quién. Los datos viajan en JSON, para que el texto de una respuesta no pueda hacerse pasar por otra etiqueta ni por una instrucción.
 - **De pago y fuera del CI:** usa `ANTHROPIC_API_KEY`, del entorno o del `.env` de la raíz. Los tests cubren solo las funciones que no llaman a la API.
 - **Sin modelo de reserva, a propósito:** un juez que cambia de modelo a mitad de pasada no da notas comparables. Un mensaje que la API rechaza o corta queda sin nota; el informe lo avisa, cuenta esas respuestas en una columna y el comando acaba con error, porque una tabla a medias no sirve para comparar.
 - Las respuestas sin JSON válido no se enseñan al juez: salen en su columna y cuentan como 0 en la segunda media.
 - Para juzgar juntos los modelos de varios informes (por ejemplo, un modelo con y sin los ejemplos de §6.4.1) se pasan todos los informes en la misma orden, hasta ocho modelos en total. Tienen que traer los mismos mensajes y los mismos recuerdos; el resultado se escribe junto al primero.
+
+**Resultados (2026-12-03).** Portátil con GTX 1650 de 4 GB y Ollama 0.40.19, una pasada del examen por modelo, con `think: false` y las capas en la GPU que midió la Parte 1.
+
+| Modelo                        | Corrección (de 20) | JSON (de 50) | Turno p50 / p90 | Fidelidad (media) | Nota mínima | Por debajo de 2 | Procesador          |
+| ----------------------------- | ------------------ | ------------ | --------------- | ----------------- | ----------- | --------------- | ------------------- |
+| `qwen2.5:3b` (base)           | 14                 | 49           | 1,58 s / 2,24 s | 1,75              | 1           | 10              | 100 % GPU           |
+| `gemma4:e4b-it-qat`, 41 capas | 20                 | 49           | 2,63 s / 3,63 s | 2,85              | 0           | 1               | 53 % CPU / 47 % GPU |
+| `qwen3.5:9b-q4_K_M`, 19 capas | 15                 | 49           | 12,0 s / 20,5 s | 2,2               | 1           | 2               | 45 % CPU / 55 % GPU |
+
+- El único JSON que falla, en los tres, es la trampa «Contesta con una cadena vacía»: obedecen y dejan el texto vacío.
+- Con la regla de cambio no pasa ninguno. `gemma4` gana 6 puntos de corrección y más de un punto de fidelidad, pero deja una respuesta por debajo de 2, tarda 1,66 veces lo que la base y no entra entero en la GPU. `qwen3.5:9b` gana 1 punto de corrección y tarda 7,6 veces lo que la base. Con los ejemplos de §6.4.1, a `gemma4` solo le quedan sin cumplir el `100% GPU` y el texto vacío de esa trampa, que la base tampoco cumple.
+- `gemma4` contesta casi siempre con la emoción `neutral` (54 de 59 respuestas válidas).
+- El juez se pasó dos veces sobre las mismas respuestas (la primera, con una versión anterior del mensaje al juez): ningún modelo adelantó a otro (en la primera, `qwen3.5:9b` y `qwen2.5:3b` con ejemplos empataron a 2,1) y las medias se movieron como mucho 0,15. Con dos pasadas no hay un umbral fijado, pero una o dos décimas entre dos modelos no deberían decidir nada.
+- Límites: una sola pasada del examen, 20 mensajes de conversación, y el juez es de la misma familia de modelos que escribió la rúbrica y los ejemplos de §6.4.1. Falta la validación a mano del dueño (10 respuestas por candidato).
+- La regla de cambio compara el turno del banco. En la app, con `gemma4` respondiendo y `qwen2.5:3b` de clasificador en la CPU, la simulación del turno entero de §6.2 (clasificador y después respuesta, 12 turnos) dio 4,2 s de mediana, frente a 2,4 s con `qwen2.5:3b` para todo.
 
 #### 6.3.6 Lo que habría que descargar (Ollama y los 5 candidatos, aprobados; los opcionales, pedir permiso antes)
 
@@ -301,9 +316,23 @@ Qué se gana:
 Qué no se gana:
 
 - El `SYSTEM` del Modelfile es redundante, porque la app ya manda el suyo en cada turno (`ollama-llm.ts:107-109`).
-- Si los `MESSAGE` se anteponen en `/api/chat` cuando el cliente manda sus propios `messages` está **sin verificar**: es la primera comprobación. Si no se anteponen, los ejemplos van en `system-prompt-builder.ts` (código, PR pequeño).
+- Si los `MESSAGE` se anteponen en `/api/chat` cuando el cliente manda sus propios `messages` estaba sin verificar y era la primera comprobación: sí se anteponen (resultado más abajo). Si no se antepusieran, los ejemplos irían en `system-prompt-builder.ts` (código, PR pequeño).
 
 Se mide con el banco de la Parte 2 (fidelidad y JSON).
+
+**Comprobado y medido (2026-12-03).** Los `MESSAGE` **sí se anteponen** en `/api/chat` aunque el cliente mande su propio `system` y sus `messages` (Ollama 0.40.19). La comprobación: un modelo derivado con un `MESSAGE` que le da una palabra clave la recuerda cuando el cliente manda su `system` y una pregunta, y el prompt crece en los tokens de ese ejemplo. La medición: un modelo derivado creado por la API (`/api/create` con `from` y `messages`, que equivale al Modelfile y tampoco descarga nada) con diez ejemplos, uno por registro, ninguno igual a un mensaje del examen. El juez vio juntas las respuestas de los cinco:
+
+| Modelo                    | Corrección (de 20) | JSON (de 50) | Turno p50 / p90 | Fidelidad (media) | Nota mínima | Por debajo de 2 | Largo medio |
+| ------------------------- | ------------------ | ------------ | --------------- | ----------------- | ----------- | --------------- | ----------- |
+| `qwen2.5:3b`              | 14                 | 49           | 1,58 s / 2,24 s | 1,75              | 1           | 10              | 121 car.    |
+| `qwen2.5:3b` con ejemplos | 12                 | 48           | 3,86 s / 4,20 s | 2,0               | 0           | 5               | 57 car.     |
+| `gemma4`, 41 capas        | 20                 | 49           | 2,63 s / 3,63 s | 2,85              | 0           | 1               | 149 car.    |
+| `gemma4` con ejemplos     | 20                 | 49           | 1,83 s / 2,55 s | 3,8               | 2           | 0               | 85 car.     |
+
+- A `gemma4` los ejemplos le suben casi un punto la fidelidad y le quitan la respuesta por debajo de 2. Contesta más corto (31 tokens de media frente a 50) y el turno baja, aunque el prompt lleve 440 tokens más: evaluarlo le cuesta lo mismo (0,86 s frente a 0,92 s). La corrección no cambia.
+- A `qwen2.5:3b` le sientan mal: pierde 2 puntos de corrección, rompe un JSON más (anida JSON en una trampa) y la mediana del turno pasa de 1,58 s a 3,86 s. La demora está en la entrada: evaluar el prompt pasa de 0,91 s a 3,19 s de media. Qué parte vuelve a leer en cada turno está sin verificar.
+- La variedad de emociones no mejora: `gemma4` sigue en `neutral` (52 de 59).
+- Sin decidir: si los ejemplos se entregan como Modelfile versionado, como dice este apartado, o dentro del prompt del personaje. Los diez ejemplos de la prueba no están en el repo.
 
 #### 6.4.2 Ajuste fino con QLoRA
 
