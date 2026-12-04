@@ -38,7 +38,9 @@ modules:
     active: HybridRouter
     config:
       classifier_model: 'qwen2.5:3b'
-      # Mismas capas que `llm.local.config.numGpu` si comparten modelo.
+      # Capas del clasificador en la GPU. Si comparte modelo con el LLM, las
+      # mismas que `llm.local.config.numGpu`. Si es otro modelo y los dos no
+      # caben en la tarjeta, `0` lo deja en la CPU.
       # num_gpu: 41
       # cloud_threshold se ignora en V1 (clasificación binaria local|cloud).
       # Reservado para V2 cuando llegue scoring real. Ver ADR 0015.
