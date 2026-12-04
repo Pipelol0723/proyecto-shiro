@@ -26,7 +26,7 @@
  * Errores de memoria nunca rompen el turno — el WAL del MemoryManager
  * garantiza que el user msg ya quedó en SQLite incluso si Letta hace
  * timeout. Si los reads de memoria tardan más del timeout, el turno
- * procede sin contexto (Shiro responde "ciego" ese turno).
+ * procede con los datos del momento aunque falten los recuerdos.
  *
  * Cuando llegue el TTS real (hito posterior), el simulado de
  * `tts:audio-ended` se elimina — el módulo TTS lo emitirá cuando
@@ -53,6 +53,7 @@ import type { AudioCache } from '../audio/audio-cache.js';
 import { buildToolDefs, makeToolExecutor } from './tool-loop.js';
 import { TurnTiming, formatTurnTiming } from './turn-timing.js';
 import { createApprovalGate } from './approval-gate.js';
+import { formatMoment } from './moment-context.js';
 import { createTurnQueue, type TurnQueue, type TurnSignals } from './turn-queue.js';
 
 export interface MemoryReadsConfig {
@@ -74,6 +75,12 @@ export interface WireConversationFlowOptions {
    */
   systemPrompt: string;
   logger: Logger;
+  /**
+   * Reloj del servidor: de él salen la hora del mensaje del dueño y los datos
+   * del momento que lleva el contexto. Existe para los tests; por defecto, la
+   * hora del sistema.
+   */
+  now?: () => Date;
   /**
    * Escala los timers internos del TTS simulado (solo cuando NO hay
    * `audioCache` configurado, es decir, en tests legacy sin TTS real).
@@ -129,11 +136,15 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     modules,
     systemPrompt,
     logger,
+    now = () => new Date(),
     simulationSpeed = 1,
     memoryReads = DEFAULT_MEMORY_READS,
     audioCache,
   } = options;
   const child = logger.child({ module: 'ConversationFlow' });
+  // Cuándo empezó el turno anterior de cada dueño, para decirle al modelo
+  // cuánto hace de su último mensaje sin leer la memoria otra vez.
+  const lastOwnerMessageByUser = new Map<string, Date>();
   // Suscripción al `tts:cancel` del cliente: invalida el audioId en el
   // cache para que cualquier fetch en vuelo desde otro cliente reciba 410.
   // Esta lista se usa para limpiar al disposer.
@@ -208,6 +219,12 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     timing: TurnTiming,
     signals: TurnSignals,
   ): Promise<TurnOutcome> => {
+    // Una copia: el turno conserva su hora aunque el reloj devuelva siempre
+    // el mismo objeto y lo mueva.
+    const turnStartedAt = new Date(now().getTime());
+    const previousOwnerMessageAt = lastOwnerMessageByUser.get(payload.userId);
+    lastOwnerMessageByUser.set(payload.userId, turnStartedAt);
+
     // El audio se apunta antes de emitirse: así cuenta también el aviso de
     // un cliente que empiece a sonar al instante.
     const onAudio = (audioId: string): void => {
@@ -244,7 +261,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       id: userEntryId,
       role: 'user',
       text: payload.text,
-      timestamp: new Date().toISOString(),
+      timestamp: turnStartedAt.toISOString(),
       userId: payload.userId,
     });
     // Cancelado mientras esperaba en la cola: su mensaje queda guardado y
@@ -262,12 +279,17 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       if (cancelled()) return endCancelled();
       await bus.emit('router:routed', { tier, userId: payload.userId, turnId: userEntryId });
 
-      // 2. Lectura de memoria con timeout. Si tarda demasiado o devuelve
-      //    vacío, procedemos sin contexto.
-      const context = await timing.measure('context', () =>
+      // 2. Lectura de memoria con timeout. El bloque que cambia en cada turno
+      //    va al final para que la memoria pueda aprovechar la caché del prompt.
+      const { memoryContext, lastOwnerMessageAt } = await timing.measure('context', () =>
         fetchContext(modules.memory, payload.text, payload.userId, userEntryId, memoryReads, child),
       );
       if (cancelled()) return endCancelled();
+      const moment = formatMoment({
+        now: turnStartedAt,
+        lastOwnerMessageAt: previousOwnerMessageAt ?? lastOwnerMessageAt,
+      });
+      const context = memoryContext === '' ? moment : `${memoryContext}\n\n${moment}`;
 
       // 3. LLM correspondiente responde. Si el tier es cloud y el slot cloud
       //    falla (típico: sin ANTHROPIC_API_KEY, rate limit o red), caemos a
@@ -277,7 +299,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         text: payload.text,
         systemPrompt,
         userId: payload.userId,
-        ...(context !== undefined ? { context } : {}),
+        context,
         // Cancelar el turno corta la llamada al modelo.
         signal: signals.cancelled,
       };
@@ -557,8 +579,8 @@ async function persistEntry(
  * timeout (`timeoutMs`): una lenta resuelve a `[]` sin tumbar a la otra,
  * así un `searchSemantic` frío no nos deja sin el `getRecent` barato.
  *
- * Devuelve `undefined` solo cuando **ambas** lecturas aportan 0 entradas
- * (por vacío, timeout individual o error — todo se degrada a `[]`).
+ * El texto de memoria queda vacío si ambas lecturas aportan 0 entradas.
+ * El último mensaje del dueño solo se recupera de los recientes.
  *
  * `currentEntryId` es el mensaje que se está contestando: no entra en su
  * propio contexto, ni como reciente ni como parecido (era el primer resultado
@@ -571,7 +593,7 @@ async function fetchContext(
   currentEntryId: string,
   config: MemoryReadsConfig,
   logger: Logger,
-): Promise<string | undefined> {
+): Promise<{ memoryContext: string; lastOwnerMessageAt?: Date }> {
   // getRecent (cronológico, barato) y searchSemantic (requiere embeber la
   // query — puede ser lento por cold-start de embeddings) corren en paralelo
   // con timeout INDIVIDUAL: así un searchSemantic lento no arrastra al
@@ -607,11 +629,16 @@ async function fetchContext(
   const semantic = similar
     .filter((entry) => entry.id !== currentEntryId && !recentIds.has(entry.id))
     .slice(0, config.semanticLimit);
-  if (recent.length === 0 && semantic.length === 0) return undefined;
+  if (recent.length === 0 && semantic.length === 0) return { memoryContext: '' };
   logger.info(
     `contexto recuperado: ${String(recent.length)} recientes + ${String(semantic.length)} semánticos`,
   );
-  return formatContext(recent, semantic);
+  const lastOwnerMessage = recent.filter((entry) => entry.role === 'user').at(-1);
+  return {
+    memoryContext: formatContext(recent, semantic),
+    lastOwnerMessageAt:
+      lastOwnerMessage === undefined ? undefined : new Date(lastOwnerMessage.timestamp),
+  };
 }
 
 /**
