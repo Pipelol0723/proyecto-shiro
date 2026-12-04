@@ -248,6 +248,8 @@ Mismo `scripts/bench-local.mjs` con un subcomando `--eval`, en el escenario C (o
 
 Si dos modelos pasan, gana el de mayor fidelidad. Cambiar el modelo por defecto es un cambio de YAML (reversible en minutos, sin ADR), pero **también hay que cambiar `classifier_model` y el `model` de Letta** (`modules.config.yaml:36` y `:91`). El de Letta tiene el mismo problema que R-162 (solo se aplica al provisionar).
 
+**Primera versión (2026-12-03).** `npm run bench:eval` puntúa las preguntas, comprueba el JSON, mide tiempos y VRAM y recoge las respuestas de conversación. El juez del bloque b queda pendiente. Los candidatos de la tabla 6.3.2 se sustituyeron por los que eligió el dueño tras la medición de la Parte 1: `gemma4:e4b-it-qat`, `qwen3.5:9b-q4_K_M` y, de referencia, `qwen2.5:3b`. Las preguntas falladas salen en el informe con su respuesta, para repasar a mano los fallos del criterio automático.
+
 #### 6.3.6 Lo que habría que descargar (Ollama y los 5 candidatos, aprobados; los opcionales, pedir permiso antes)
 
 | Descarga                                                                                               | Tamaño                           | Para qué                                                                                                                                                     |

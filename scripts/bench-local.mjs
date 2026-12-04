@@ -18,7 +18,7 @@ const SUMMARY_COLUMNS =
   'Modelo | Carga en frío (s) | Tokens del prompt (mediana) | Tokens/s (mediana) | Turno en ms (mediana) | Turno en ms (p90) | Tokens de respuesta (mediana) | JSON válidos | VRAM en uso, toda la GPU (MB) | SIZE | PROCESSOR';
 const NS_PER_SECOND = 1_000_000_000;
 // Los valores por defecto de OllamaLLM en la app, más una semilla para poder repetir la medida.
-const OPTIONS = { temperature: 0.7, num_ctx: 4096, num_predict: 1024, seed: 42 };
+export const OPTIONS = { temperature: 0.7, num_ctx: 4096, num_predict: 1024, seed: 42 };
 const METRICS = /** @type {const} */ ([
   'load_duration',
   'prompt_eval_count',
@@ -28,19 +28,23 @@ const METRICS = /** @type {const} */ ([
   'total_duration',
 ]);
 
-/** @param {string[]} args */
-export function parseArguments(args) {
+/** @param {string[]} args @param {boolean} [evaluation] */
+export function parseArguments(args, evaluation = false) {
   const { values } = parseArgs({
     args,
     options: {
       models: { type: 'string' },
-      reps: { type: 'string', default: '3' },
       host: { type: 'string', default: 'http://localhost:11434' },
       out: { type: 'string', default: 'bench/results' },
       label: { type: 'string', default: 'local' },
       timeout: { type: 'string', default: '300' },
-      'no-context': { type: 'boolean', default: false },
-      'vary-context': { type: 'boolean', default: false },
+      ...(evaluation
+        ? {}
+        : /** @type {const} */ ({
+            reps: { type: 'string', default: '3' },
+            'no-context': { type: 'boolean', default: false },
+            'vary-context': { type: 'boolean', default: false },
+          })),
     },
   });
   const entries = values.models?.split(',').map((entry) => entry.trim());
@@ -58,8 +62,9 @@ export function parseArguments(args) {
   });
   if (values['vary-context'] && values['no-context'])
     throw new Error('--vary-context y --no-context son incompatibles');
-  const reps = Number(values.reps);
-  if (!/^\d+$/.test(values.reps) || !Number.isSafeInteger(reps) || reps < 1)
+  const rawReps = typeof values.reps === 'string' ? values.reps : '3';
+  const reps = Number(rawReps);
+  if (!/^\d+$/.test(rawReps) || !Number.isSafeInteger(reps) || reps < 1)
     throw new Error('--reps requiere un entero positivo');
   const timeoutS = Number(values.timeout);
   if (!/^\d+$/.test(values.timeout) || !Number.isSafeInteger(timeoutS) || timeoutS < 1)
@@ -82,8 +87,8 @@ export function parseArguments(args) {
     out: values.out,
     label: values.label,
     timeoutS,
-    noContext: values['no-context'],
-    varyContext: values['vary-context'],
+    noContext: values['no-context'] === true,
+    varyContext: values['vary-context'] === true,
   };
 }
 
@@ -164,11 +169,12 @@ export function describeLoadedModel({ size = 0, size_vram: vram = 0 }) {
  */
 
 /** @param {number | null} value */
-const display = (value) => (value === null ? '—' : String(Number(value.toFixed(2))));
+export const display = (value) => (value === null ? '—' : String(Number(value.toFixed(2))));
 /** @param {string} text */
-const escapeCell = (text) => text.replaceAll('|', '\\|').replace(/\r?\n/g, ' ');
+export const escapeCell = (text) => text.replaceAll('|', '\\|').replace(/\r?\n/g, ' ');
 /** @param {Pick<ModelResult, 'model' | 'numGpu'>} result */
-const modelLabel = ({ model, numGpu }) => (numGpu == null ? model : `${model} (num_gpu ${numGpu})`);
+export const modelLabel = ({ model, numGpu }) =>
+  numGpu == null ? model : `${model} (num_gpu ${numGpu})`;
 
 /** @param {ModelResult[]} models */
 function buildSummary(models) {
@@ -263,7 +269,7 @@ async function measureChat(host, body, emotions, timeoutS) {
 }
 
 /** @param {string} host */
-async function unloadModels(host) {
+export async function unloadModels(host) {
   const { models } = /** @type {{models: {name: string}[]}} */ (await request(host, '/api/ps'));
   for (const { name } of models) {
     // Un modelo de embeddings no acepta /api/generate: se descarga por /api/embed.
@@ -292,8 +298,8 @@ function canonicalModel(model) {
   return name.split('/').at(-1)?.includes(':') ? name : `${name}:latest`;
 }
 
-/** @param {string} host @param {ModelResult} result */
-async function recordHardware(host, result) {
+/** @param {string} host @param {Pick<ModelResult, 'model' | 'ollamaPs' | 'vram'>} result */
+export async function recordHardware(host, result) {
   const ps =
     /** @type {{ models?: { name: string, size?: number, size_vram?: number }[] } | null} */ (
       await request(host, '/api/ps').catch(() => null)
@@ -313,9 +319,73 @@ async function recordHardware(host, result) {
   result.vram = vram.length ? vram : null;
 }
 
-/** @param {string} file @returns {string[]} */
-function readFixture(file) {
+/** @template [T=string[]] @param {string} file @returns {T} */
+export function readFixture(file) {
   return JSON.parse(readFileSync(new URL(`../bench/${file}`, import.meta.url), 'utf8'));
+}
+
+export async function loadCharacter() {
+  if (
+    ['index.js', 'node.js'].some(
+      (name) => !existsSync(new URL(`../packages/core/dist/${name}`, import.meta.url)),
+    )
+  ) {
+    throw new Error('Falta compilar core. Ejecuta npm run build -w @proyecto-shiro/core.');
+  }
+  const { buildSystemPrompt, EMOTIONS, Logger } = await import('@proyecto-shiro/core');
+  const { CharacterLoader } = await import('@proyecto-shiro/core/node');
+  const loader = new CharacterLoader({ logger: new Logger('warn') });
+  const characterPath = new URL(
+    '../packages/core/src/character/characters/default.yaml',
+    import.meta.url,
+  );
+  const systemPrompt = buildSystemPrompt(loader.loadFromFile(fileURLToPath(characterPath)));
+  const format = {
+    type: 'object',
+    properties: { text: { type: 'string' }, emotion: { type: 'string', enum: [...EMOTIONS] } },
+    required: ['text', 'emotion'],
+    additionalProperties: false,
+  };
+  /** @param {Pick<ReturnType<typeof parseArguments>, 'host' | 'timeoutS'>} args
+   * @param {Pick<ModelResult, 'model' | 'numGpu'>} candidate
+   * @param {string} prompt @param {string | null} context */
+  const chat = (args, { model, numGpu }, prompt, context, seed = OPTIONS.seed) => {
+    const messages = [{ role: 'system', content: systemPrompt }];
+    if (context !== null) messages.push({ role: 'system', content: context });
+    messages.push({ role: 'user', content: prompt });
+    return measureChat(
+      args.host,
+      {
+        model,
+        messages,
+        stream: false,
+        format,
+        think: false,
+        options: { ...OPTIONS, seed, ...(numGpu === null ? {} : { num_gpu: numGpu }) },
+        keep_alive: '10m',
+      },
+      EMOTIONS,
+      args.timeoutS,
+    );
+  };
+  return { systemPrompt, chat };
+}
+
+/** @param {readonly string[]} lines */
+export const formatContext = (lines) => 'Conversación reciente:\n- ' + lines.join('\n- ');
+
+/** @param {{out: string, label: string}} args @param {object & {date: string}} report @param {string} markdown */
+export function writeReport(args, report, markdown, suffix = '') {
+  const label =
+    args.label
+      .trim()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 80) || 'local';
+  const base = join(args.out, `${report.date.replace(/[:.]/g, '-')}-${label}${suffix}`);
+  mkdirSync(args.out, { recursive: true });
+  writeFileSync(`${base}.json`, `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(`${base}.md`, markdown);
 }
 
 /** @param {string[]} argv */
@@ -328,34 +398,11 @@ export async function main(argv) {
     console.error(`${error instanceof Error ? error.message : String(error)}\n\n${HELP}`);
     return 1;
   }
-  if (
-    ['index.js', 'node.js'].some(
-      (name) => !existsSync(new URL(`../packages/core/dist/${name}`, import.meta.url)),
-    )
-  ) {
-    console.error('Falta compilar core. Ejecuta npm run build -w @proyecto-shiro/core.');
-    return 1;
-  }
   try {
-    const { buildSystemPrompt, EMOTIONS, Logger } = await import('@proyecto-shiro/core');
-    const { CharacterLoader } = await import('@proyecto-shiro/core/node');
-    const loader = new CharacterLoader({ logger: new Logger('warn') });
-    const characterPath = new URL(
-      '../packages/core/src/character/characters/default.yaml',
-      import.meta.url,
-    );
-    const systemPrompt = buildSystemPrompt(loader.loadFromFile(fileURLToPath(characterPath)));
+    const { systemPrompt, chat: measure } = await loadCharacter();
     const prompts = readFixture('prompts-es.json');
     const contextLines = args.noContext ? null : readFixture('context-es.json');
-    /** @param {readonly string[]} lines */
-    const formatContext = (lines) => 'Conversación reciente:\n- ' + lines.join('\n- ');
     const context = contextLines === null ? null : formatContext(contextLines);
-    const format = {
-      type: 'object',
-      properties: { text: { type: 'string' }, emotion: { type: 'string', enum: [...EMOTIONS] } },
-      required: ['text', 'emotion'],
-      additionalProperties: false,
-    };
     /** @type {ModelResult[]} */
     const models = [];
     let measuredTurn = 0;
@@ -377,27 +424,7 @@ export async function main(argv) {
           args.varyContext && contextLines && repetition > 0
             ? formatContext(rotateContext(contextLines, ++measuredTurn))
             : context;
-        const messages = [{ role: 'system', content: systemPrompt }];
-        if (turnContext !== null) messages.push({ role: 'system', content: turnContext });
-        messages.push({ role: 'user', content: prompt });
-        return measureChat(
-          args.host,
-          {
-            model,
-            messages,
-            stream: false,
-            format,
-            think: false,
-            options: {
-              ...OPTIONS,
-              seed: OPTIONS.seed + repetition,
-              ...(numGpu === null ? {} : { num_gpu: numGpu }),
-            },
-            keep_alive: '10m',
-          },
-          EMOTIONS,
-          args.timeoutS,
-        );
+        return measure(args, result, prompt, turnContext, OPTIONS.seed + repetition);
       };
       let phase = 'Descarga de modelos cargados';
       try {
@@ -428,16 +455,7 @@ export async function main(argv) {
       await recordHardware(args.host, result);
     }
     const report = { date, ...args, systemPrompt, context, options: OPTIONS, prompts, models };
-    const label =
-      args.label
-        .trim()
-        .replace(/[^\p{L}\p{N}]+/gu, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 80) || 'local';
-    const base = join(args.out, `${date.replace(/[:.]/g, '-')}-${label}`);
-    mkdirSync(args.out, { recursive: true });
-    writeFileSync(`${base}.json`, `${JSON.stringify(report, null, 2)}\n`);
-    writeFileSync(`${base}.md`, buildMarkdown(report));
+    writeReport(args, report, buildMarkdown(report));
     console.log(buildSummary(models));
     return models.some(({ samples }) => samples.length) ? 0 : 1;
   } catch (error) {
@@ -446,14 +464,15 @@ export async function main(argv) {
   }
 }
 
-function isMainModule() {
+/** @param {string} filename */
+export function isMainModule(filename) {
   try {
-    return process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename);
+    return process.argv[1] && realpathSync(process.argv[1]) === realpathSync(filename);
   } catch {
     return false;
   }
 }
 
-if (isMainModule()) {
+if (isMainModule(import.meta.filename)) {
   process.exitCode = await main(process.argv.slice(2));
 }
