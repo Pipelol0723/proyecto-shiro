@@ -97,17 +97,20 @@ Whisper: un subcomando `--whisper` envía el clip 1 vez de calentamiento + 5 vec
 
 **Del banco a la app (2026-12-03).** `OllamaLLM` y el clasificador ya pueden fijar las capas (`numGpu` y `num_gpu`) y piden la respuesta sin razonamiento (`think: false`: en `OllamaLLM` es el valor por defecto y `think: true` lo cambia; el clasificador lo manda siempre). Hacía falta: `gemma4:e4b-it-qat` anuncia `thinking` y, si la petición no dice nada, gasta de 300 a 650 tokens en pensar y tarda de 13 a 25 s por turno. Como el banco no cuenta el clasificador, se simuló el turno entero con las clases de core (clasificador y después respuesta, 12 turnos, contexto cambiante). Mediana / máximo:
 
-| Responde                      | Clasifica                             | Turno         | De ello, clasificar | Relectura del prompt    |
-| ----------------------------- | ------------------------------------- | ------------- | ------------------- | ----------------------- |
-| `qwen2.5:3b`                  | `qwen2.5:3b`                          | 2,4 s / 2,6 s | 0,7 s               | 1,0 s                   |
-| `gemma4:e4b-it-qat`, 41 capas | el mismo modelo, 41 capas             | 5,6 s / 7,5 s | 1,8 s               | 2,4 s                   |
-| `gemma4:e4b-it-qat`, 41 capas | el mismo, con `OLLAMA_NUM_PARALLEL=2` | 5,0 s / 7,8 s | 1,6 s               | 0,9 s y 2,4 s, alternos |
-| `gemma4:e4b-it-qat`, 41 capas | `qwen2.5:3b` en la CPU (`num_gpu: 0`) | 4,2 s / 5,7 s | 1,5 s               | 1,1 s                   |
+| Responde                                            | Clasifica                             | Turno         | De ello, clasificar | Relectura del prompt    |
+| --------------------------------------------------- | ------------------------------------- | ------------- | ------------------- | ----------------------- |
+| `qwen2.5:3b`                                        | `qwen2.5:3b`                          | 2,4 s / 2,6 s | 0,7 s               | 1,0 s                   |
+| `gemma4:e4b-it-qat`, 41 capas                       | el mismo modelo, 41 capas             | 5,6 s / 7,5 s | 1,8 s               | 2,4 s                   |
+| `gemma4:e4b-it-qat`, 41 capas                       | el mismo, con `OLLAMA_NUM_PARALLEL=2` | 5,0 s / 7,8 s | 1,6 s               | 0,9 s y 2,4 s, alternos |
+| `gemma4:e4b-it-qat`, 41 capas                       | `qwen2.5:3b` en la CPU (`num_gpu: 0`) | 4,2 s / 5,7 s | 1,5 s               | 1,1 s                   |
+| `gemma4:e4b-it-qat` con ejemplos (§6.4.1), 41 capas | `qwen2.5:3b` en la CPU (`num_gpu: 0`) | 4,0 s / 4,4 s | 1,6 s               | 1,1 s                   |
 
 - Con un solo modelo para las dos cosas, clasificador y respuesta se pisan la caché del prompt y cada turno lo relee entero. `OLLAMA_NUM_PARALLEL=2` no lo arregla de forma fiable.
 - Los dos modelos no caben a la vez en la tarjeta (3,8 GB de 4). Con `num_gpu: 0` el clasificador va a la CPU: tarda de 1,2 a 1,9 s, cerca del tope de 2 s del router, y el primer turno tras arrancar cae a la heurística mientras se carga.
 - De ocho mensajes de prueba, cuatro eran para la nube: `qwen2.5:3b` mandó a la nube 2 (en la GPU) y 3 (en la CPU); `gemma4:e4b-it-qat`, solo 1. Es una muestra pequeña: el criterio de §6.3.3 pide 60 mensajes etiquetados.
-- Para probarlo: `model: 'gemma4:e4b-it-qat'` y `numGpu: 41` en `llm.local.config`; `classifier_model: 'qwen2.5:3b'` y `num_gpu: 0` en `router.config`. El modelo por defecto del repo no cambia hasta que el dueño lo decida.
+- Con los ejemplos de §6.4.1 (última fila) el turno baja a 4,0 s, porque las respuestas salen más cortas. El primer turno tras arrancar tardó 9,8 s.
+- **Memoria (2026-12-03).** Con 41 capas en la tarjeta, `gemma4:e4b-it-qat` deja además 2,9 GB del modelo en la RAM (el registro de Ollama los da como `Host`), y en Windows con CUDA se carga sin `mmap`: esa memoria tiene que estar libre al cargar. El clasificador en la CPU ocupa otros 2,1 GB. Las mediciones de este apartado se hicieron con unos 5,5 GB de RAM libres. En el uso normal del dueño, con el editor, el navegador y otras apps abiertas en un equipo de 16 GB, quedaban de 1 a 3 GB: la carga falló con 1,2 y con 2,3 GB libres, y funcionó con 3,0 y con 5,5. Cuando falla, `llama-server` se cierra con `CUDA error: shared object initialization failed` y la app, casi un minuto después, dice «No pude hablar con Ollama», aunque Ollama esté abierto. La causa encaja con esas cuatro cargas; no se forzó a propósito para comprobarla. Tras cerrar una app que ocupaba unos 2 GB, el dueño usó esta configuración por voz y por texto sin fallos. **Pide unos 5 GB de RAM libres**, además de la tarjeta.
+- Para probarlo: `model: 'gemma4:e4b-it-qat'` y `numGpu: 41` en `llm.local.config`; `classifier_model: 'qwen2.5:3b'` y `num_gpu: 0` en `router.config`. Con los ejemplos, `model: 'shiro-local:v1'` (§6.4.1). El modelo por defecto del repo no cambia hasta que el dueño lo decida.
 
 #### 6.2.3 Los 10 mensajes de conversación (español, tipo Shiro)
 
@@ -332,7 +335,8 @@ Se mide con el banco de la Parte 2 (fidelidad y JSON).
 - A `gemma4` los ejemplos le suben casi un punto la fidelidad y le quitan la respuesta por debajo de 2. Contesta más corto (31 tokens de media frente a 50) y el turno baja, aunque el prompt lleve 440 tokens más: evaluarlo le cuesta lo mismo (0,86 s frente a 0,92 s). La corrección no cambia.
 - A `qwen2.5:3b` le sientan mal: pierde 2 puntos de corrección, rompe un JSON más (anida JSON en una trampa) y la mediana del turno pasa de 1,58 s a 3,86 s. La demora está en la entrada: evaluar el prompt pasa de 0,91 s a 3,19 s de media. Qué parte vuelve a leer en cada turno está sin verificar.
 - La variedad de emociones no mejora: `gemma4` sigue en `neutral` (52 de 59).
-- Sin decidir: si los ejemplos se entregan como Modelfile versionado, como dice este apartado, o dentro del prompt del personaje. Los diez ejemplos de la prueba no están en el repo.
+- **En el repo (2026-12-04).** El dueño probó `gemma4` con los ejemplos en la app, por voz y por texto, y funcionó bien. Los diez ejemplos quedan en [`config/ollama/shiro.Modelfile`](../../config/ollama/shiro.Modelfile), sobre `gemma4:e4b-it-qat` y sin `PARAMETER` ni `SYSTEM`: es lo que se midió, y la temperatura y el prompt de sistema los manda la app en cada turno. `ollama create shiro-local:v1 -f config/ollama/shiro.Modelfile` crea el mismo modelo que se midió (comparados con `/api/show`: mismos mensajes, plantilla, parámetros y modelo base). `scripts/shiro-modelfile.test.mjs` comprueba que cada ejemplo es un turno completo con el JSON de la app y que ninguno repite un mensaje del examen. El modelo por defecto del repo no cambia. La memoria que pide esta configuración está en §6.2.2.
+- Sin decidir: llevar los ejemplos al prompt del personaje, para que valgan con cualquier modelo y no solo con el que nombra el Modelfile.
 
 #### 6.4.2 Ajuste fino con QLoRA
 
