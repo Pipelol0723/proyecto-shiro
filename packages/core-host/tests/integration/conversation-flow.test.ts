@@ -573,6 +573,11 @@ describe('wireConversationFlow', () => {
   });
 
   describe('integración con memoria', () => {
+    const fixedNow = () => new Date(2026, 11, 4, 0, 12);
+    const moment =
+      'Datos del momento (tenlos en cuenta; no los menciones si no vienen a cuento):\n' +
+      '- Ahora: viernes, 4 de diciembre de 2026, 00:12.';
+
     it('persiste el user msg al recibir user:message', async () => {
       const bus = new EventBus<EventMap>({ logger: makeLogger() });
       const memory = makeMemory();
@@ -584,6 +589,7 @@ describe('wireConversationFlow', () => {
         systemPrompt: 'Eres Shiro.',
         logger: makeLogger(),
         simulationSpeed: 0,
+        now: fixedNow,
       });
 
       await bus.emit('user:message', { text: 'hola Shiro', userId: 'me' });
@@ -593,7 +599,7 @@ describe('wireConversationFlow', () => {
       expect(userEntries[0]?.text).toBe('hola Shiro');
       expect(userEntries[0]?.userId).toBe('me');
       expect(userEntries[0]?.id).toBeTruthy();
-      expect(userEntries[0]?.timestamp).toMatch(/^2/);
+      expect(userEntries[0]?.timestamp).toBe(fixedNow().toISOString());
 
       dispose();
     });
@@ -751,7 +757,7 @@ describe('wireConversationFlow', () => {
       dispose();
     });
 
-    it('pasa el context formateado al LLM cuando hay entradas', async () => {
+    it('pasa la memoria antes del bloque y recupera el último mensaje del dueño al arrancar', async () => {
       const bus = new EventBus<EventMap>({ logger: makeLogger() });
       const generateSpy = vi.fn<(req: LLMRequest) => Promise<LLMResponse>>().mockResolvedValue({
         text: 'ok',
@@ -764,14 +770,14 @@ describe('wireConversationFlow', () => {
             id: 'r1',
             role: 'user',
             text: 'hola',
-            timestamp: '2026-05-29T12:00:00.000Z',
+            timestamp: new Date(fixedNow().getTime() - 2 * 86_400_000).toISOString(),
             userId: 'me',
           },
           {
             id: 'r2',
             role: 'assistant',
             text: 'hola tú',
-            timestamp: '2026-05-29T12:00:05.000Z',
+            timestamp: new Date(fixedNow().getTime() - 86_400_000).toISOString(),
             userId: 'me',
           },
         ],
@@ -796,22 +802,31 @@ describe('wireConversationFlow', () => {
         systemPrompt: 'Eres Shiro.',
         logger: makeLogger(),
         simulationSpeed: 0,
+        now: fixedNow,
       });
 
       await bus.emit('user:message', { text: 'sigue', userId: 'me' });
 
       const req = generateSpy.mock.calls[0]?.[0];
-      expect(req?.context).toBeDefined();
-      expect(req?.context).toContain('Conversación reciente:');
-      expect(req?.context).toContain('Usuario: hola');
-      expect(req?.context).toContain('Shiro: hola tú');
-      expect(req?.context).toContain('Otros momentos relevantes');
-      expect(req?.context).toContain('antes hablamos de X');
+      expect(req?.context).toBe(
+        [
+          'Conversación reciente:',
+          '- Usuario: hola',
+          '- Shiro: hola tú',
+          '',
+          'Otros momentos relevantes de la conversación:',
+          '- Usuario: antes hablamos de X',
+          '',
+          moment,
+          '- Último mensaje del usuario: hace 2 días.',
+        ].join('\n'),
+      );
+      expect(memory.getRecentCalls).toEqual([{ userId: 'me', limit: 5 }]);
 
       dispose();
     });
 
-    it('no pasa context cuando memoria devuelve [] en ambas lecturas', async () => {
+    it('con memoria vacía solo pasa el bloque y el segundo turno recuerda al anterior', async () => {
       const bus = new EventBus<EventMap>({ logger: makeLogger() });
       const generateSpy = vi.fn<(req: LLMRequest) => Promise<LLMResponse>>().mockResolvedValue({
         text: 'ok',
@@ -822,30 +837,49 @@ describe('wireConversationFlow', () => {
         llmLocal: { id: 'llm:spy', generate: generateSpy },
       });
 
+      const current = fixedNow();
       const dispose = wireConversationFlow({
         bus,
         modules,
         systemPrompt: 'Eres Shiro.',
         logger: makeLogger(),
         simulationSpeed: 0,
+        now: () => current,
       });
 
       await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
-      const req = generateSpy.mock.calls[0]?.[0];
-      expect(req?.context).toBeUndefined();
+      expect(generateSpy.mock.calls[0]?.[0]?.context).toBe(moment);
+
+      current.setTime(current.getTime() + 3 * 3_600_000);
+      await bus.emit('user:message', { text: 'hola de nuevo', userId: 'me' });
+
+      expect(generateSpy.mock.calls[1]?.[0]?.context).toBe(
+        `${moment.replace('00:12', '03:12')}\n- Último mensaje del usuario: hace 3 horas.`,
+      );
 
       dispose();
     });
 
-    it('si memory.getRecent supera el timeout, procede sin context', async () => {
+    it('si memory.getRecent supera el timeout, solo pasa el bloque del momento', async () => {
       const bus = new EventBus<EventMap>({ logger: makeLogger() });
       const generateSpy = vi.fn<(req: LLMRequest) => Promise<LLMResponse>>().mockResolvedValue({
         text: 'ok',
         emotion: 'neutral',
       });
       const modules = makeModules({
-        memory: makeMemory({ recentDelayMs: 200 }),
+        memory: makeMemory({
+          recentDelayMs: 200,
+          recent: [
+            {
+              id: 'lento',
+              role: 'user',
+              text: 'recuerdo que llega tarde',
+              timestamp: fixedNow().toISOString(),
+              userId: 'me',
+            },
+          ],
+        }),
         llmLocal: { id: 'llm:spy', generate: generateSpy },
       });
 
@@ -856,12 +890,13 @@ describe('wireConversationFlow', () => {
         logger: makeLogger(),
         simulationSpeed: 0,
         memoryReads: { recentLimit: 5, semanticLimit: 3, timeoutMs: 20 },
+        now: fixedNow,
       });
 
       await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
       const req = generateSpy.mock.calls[0]?.[0];
-      expect(req?.context).toBeUndefined();
+      expect(req?.context).toBe(moment);
 
       dispose();
     });

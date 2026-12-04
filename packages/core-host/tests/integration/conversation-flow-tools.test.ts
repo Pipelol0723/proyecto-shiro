@@ -32,6 +32,10 @@ afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
 });
 
+const firstTurnMoment =
+  'Datos del momento (tenlos en cuenta; no los menciones si no vienen a cuento):\n' +
+  '- Ahora: viernes, 4 de diciembre de 2026, 00:12.';
+
 function setup(overrides: Partial<LoadedModules>) {
   const bus = new EventBus<EventMap>({ logger: makeLogger() });
   const memory = makeFakeMemory();
@@ -67,6 +71,7 @@ function setup(overrides: Partial<LoadedModules>) {
       systemPrompt: 'Eres Shiro.',
       logger: makeLogger(),
       simulationSpeed: 0,
+      now: () => new Date(2026, 11, 4, 0, 12),
     }),
   );
   return { bus, memory, responded, failed, measured, approvalRequests, accepted, ended };
@@ -387,7 +392,7 @@ describe('wireConversationFlow — rama de herramientas', () => {
     await bus.emit('user:message', { text: '¿qué decía?', userId: 'u1' });
 
     expect(llmCloud.toolRequests).toHaveLength(2);
-    expect(llmCloud.toolRequests[0]?.request.context).toBeUndefined();
+    expect(llmCloud.toolRequests[0]?.request.context).toBe(firstTurnMoment);
     const context = llmCloud.toolRequests[1]?.request.context ?? '';
     expect(context).toContain('Usuario: lee a.txt');
     expect(context).toContain('Acción de Shiro: Ejecuté fs:read');
@@ -512,7 +517,7 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
     await Promise.all([first, second]);
     expect(responded.map((p) => p.text)).toEqual(['eco: uno', 'eco: dos']);
     // El primero no vio al segundo, y el segundo sí vio la respuesta del primero.
-    expect(llmLocal.requests[0]?.context).toBeUndefined();
+    expect(llmLocal.requests[0]?.context).toBe(firstTurnMoment);
     expect(llmLocal.requests[1]?.context).toContain('Shiro: eco: uno');
     expect(memory.saved.map((entry) => entry.text)).toEqual(['uno', 'eco: uno', 'dos', 'eco: dos']);
   });
