@@ -20,8 +20,7 @@ const ALWAYS_OPEN: ConnectionSource = {
   onStateChange: () => () => undefined,
 };
 
-// El context se exporta para que `./use-connection.ts` lo consuma. Nadie más
-// debería importarlo directamente — use `useConnectionState()`.
+// Los hooks de `./use-connection.ts` encapsulan el acceso a este contexto.
 // eslint-disable-next-line react-refresh/only-export-components -- el context vive con su Provider por simplicidad (mismo criterio que bus-context.tsx).
 export const ConnectionContext = createContext<ConnectionSource>(ALWAYS_OPEN);
 

@@ -29,6 +29,7 @@ import { IconMic, IconSend } from '../../components/Icons';
 import { useBus } from '../../use-bus';
 import { useConnectionState } from '../../connection/use-connection';
 import { newMessageId } from '../../state/message-id';
+import { LOCAL_USER_ID } from '../../state/local-user';
 import { useCompanion } from '../../state/use-companion';
 import { useMicrophonePTT } from '../../audio/useMicrophonePTT';
 import { useAudio } from '../../audio/use-audio';
@@ -36,7 +37,6 @@ import { ChatPanel } from './ChatPanel';
 import { TurnFailureNotices } from './TurnFailureNotices';
 import styles from './ConversationScreen.module.css';
 
-const LOCAL_USER_ID = 'me';
 const DEFAULT_AVATAR_SIZE = 560;
 const MIN_AVATAR_SIZE = 360;
 const MAX_AVATAR_SIZE = 720;
@@ -45,7 +45,9 @@ function clampAvatarSize(size: number): number {
   return Math.min(MAX_AVATAR_SIZE, Math.max(MIN_AVATAR_SIZE, Math.floor(size)));
 }
 
-export function ConversationScreen(): JSX.Element {
+export function ConversationScreen({
+  onComposingChange,
+}: { onComposingChange?: (value: boolean) => void } = {}): JSX.Element {
   const bus = useBus();
   const [state, dispatch] = useCompanion();
   // Sin conexión abierta no se puede escribir ni hablar (P-07a, R-068).
@@ -54,6 +56,26 @@ export function ConversationScreen(): JSX.Element {
   const [chatOpen, setChatOpen] = useState(true);
   const stageRef = useRef<HTMLElement | null>(null);
   const [avatarSize, setAvatarSize] = useState(DEFAULT_AVATAR_SIZE);
+
+  // Un mensaje a medias, escrito o dictándose: lo lleva el informe de
+  // presencia (ADR 0036, §4) como un sí o un no. Al salir de la pantalla el
+  // borrador se pierde, así que deja de contar.
+  const composing = draft.trim().length > 0 || state.listening;
+  useEffect(() => {
+    onComposingChange?.(composing);
+  }, [composing, onComposingChange]);
+  useEffect(() => {
+    return () => {
+      onComposingChange?.(false);
+    };
+  }, [onComposingChange]);
+  useEffect(() => {
+    return () => {
+      // Al salir se desmonta el micro y su dictado se corta sin transcripción:
+      // sin esto, «Escuchando…» seguía puesto al volver.
+      dispatch({ type: 'LISTEN_END' });
+    };
+  }, [dispatch]);
 
   useEffect(() => {
     const stage = stageRef.current;
