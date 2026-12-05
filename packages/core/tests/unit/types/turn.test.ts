@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTurnTrigger, turnTrigger } from '../../../src/types/turn.js';
+import { isOwnTurnEntry, isTurnTrigger, turnTrigger } from '../../../src/types/turn.js';
 import type { TurnTrigger } from '../../../src/types/turn.js';
 
 const triggers: TurnTrigger[] = [
@@ -31,5 +31,23 @@ describe('isTurnTrigger', () => {
     { kind: 'silence', sense: 'app' },
   ])('rechaza %j', (value) => {
     expect(isTurnTrigger(value)).toBe(false);
+  });
+});
+
+describe('isOwnTurnEntry', () => {
+  it('reconoce una respuesta con origen shiro', () => {
+    expect(isOwnTurnEntry({ role: 'assistant', metadata: { origin: 'shiro' } })).toBe(true);
+  });
+
+  it('no marca una respuesta sin metadatos', () => {
+    expect(isOwnTurnEntry({ role: 'assistant' })).toBe(false);
+  });
+
+  it.each(['user', 'system'])('no marca una respuesta con origen %s', (origin) => {
+    expect(isOwnTurnEntry({ role: 'assistant', metadata: { origin } })).toBe(false);
+  });
+
+  it.each(['user', 'tool'] as const)('no marca una entrada de rol %s', (role) => {
+    expect(isOwnTurnEntry({ role, metadata: { origin: 'shiro' } })).toBe(false);
   });
 });
