@@ -276,15 +276,21 @@ describe('core-host bootstrap end-to-end', () => {
     { timeout: 20_000 },
     async () => {
       let reply: LLMResponse = { text: 'Buenas. ¿Seguimos con lo de ayer?', emotion: 'divertida' };
-      const cloud = makeFakeLLM('llm:cloud-fake', { response: () => reply });
+      // Con `toolScript` el modelo sabe usar herramientas: si el turno propio
+      // se las diera, quedaría anotado.
+      const cloud = makeFakeLLM('llm:cloud-fake', { response: () => reply, toolScript: [] });
       const local = makeFakeLLM('llm:local-fake');
+      const route = vi.fn(() => Promise.resolve<LLMTier>('local'));
       result = await bootstrap({
         port: 0,
         config: loadFixtureConfig(),
         character: FIXTURE_CHARACTER,
         logger: makeLogger(),
         simulationSpeed: 0,
-        registerModules: withFakes({ cloud, local }),
+        registerModules: (loader) => {
+          withFakes({ cloud, local })(loader);
+          loader.register('HybridRouter', () => ({ id: 'router:fake', route }));
+        },
       });
       const { ownTurn } = result;
 
@@ -322,15 +328,20 @@ describe('core-host bootstrap end-to-end', () => {
         await waitFor(() => result?.transport.clientCount === 1);
 
         const spoken = await ownTurn('greeting');
-        expect(spoken).toMatchObject({ opened: true, outcome: 'replied' });
+        if (!spoken.opened) throw new Error(`el turno propio no se abrió: ${spoken.reason}`);
+        expect(spoken.outcome).toBe('replied');
         await waitFor(() => ended.length === 1);
+        // Los tres eventos son del mismo turno, el que devolvió la llamada.
+        const tag = { turnId: spoken.turnId, origin: 'shiro' };
         const trigger = { kind: 'greeting', sense: 'app' };
-        expect(accepted).toMatchObject([{ origin: 'shiro', trigger }]);
+        expect(accepted).toMatchObject([{ ...tag, trigger }]);
         expect(responded).toMatchObject([
-          { text: reply.text, emotion: 'divertida', tier: 'cloud', origin: 'shiro', trigger },
+          { ...tag, text: reply.text, emotion: 'divertida', tier: 'cloud', trigger },
         ]);
-        expect(responded[0]?.turnId).toBe(accepted[0]?.turnId);
+        expect(ended).toMatchObject([{ ...tag, outcome: 'replied' }]);
         // Sin router, sin herramientas y con permiso para callar.
+        expect(route).not.toHaveBeenCalled();
+        expect(cloud.toolRequests).toEqual([]);
         expect(cloud.requests).toMatchObject([{ allowSilent: true }]);
         expect(local.requests).toEqual([]);
         // En la memoria queda lo que dijo, marcado, y ningún mensaje del dueño.
