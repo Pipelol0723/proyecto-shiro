@@ -717,9 +717,10 @@ comprobaron en `checked_on`) y el tope mensual de los turnos que empiece Shiro
 (`initiative.monthly_cap_usd`, 10 USD por defecto). La app enseña en la
 cabecera el gasto estimado del mes y lo que llevan esos turnos frente al tope.
 Los precios se mantienen al día a mano: es una estimación, y la factura del
-proveedor es la que vale. Un modelo de pago que no esté en la tabla se cuenta
-aparte y la etiqueta lo marca con un asterisco. Ver el §9 del
-[ADR 0036](docs/adr/0036-turnos-propios-e-iniciativa.md).
+proveedor es la que vale. El precio de un modelo se busca por su nombre exacto
+y, si no está, por el prefijo más largo de la tabla; una llamada de pago que
+se queda sin precio se cuenta aparte y la etiqueta lo marca con un asterisco.
+Ver el §9 del [ADR 0036](docs/adr/0036-turnos-propios-e-iniciativa.md).
 
 El personaje se define en
 [packages/core/src/character/characters/default.yaml](packages/core/src/character/characters/default.yaml).
