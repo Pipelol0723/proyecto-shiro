@@ -47,6 +47,7 @@ import {
   type ModulesConfig,
 } from '@proyecto-shiro/core';
 import {
+  InitiativeStore,
   MemoryManager,
   parseInitiativeConfig,
   registerFsTools,
@@ -74,6 +75,7 @@ import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
+import { wireInitiative } from './initiative/wire-initiative.js';
 import { saveSecretsEnv, SECRET_FIELD_TO_ENV, type ManagedKey } from './secrets/secrets-file.js';
 
 export interface BootstrapOptions {
@@ -411,6 +413,27 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     void usageMeter?.report();
   });
 
+  // 4d-bis. El nivel de iniciativa (ADR 0036 §8): lo elegido en la app se
+  //     guarda junto a la memoria local y manda sobre el YAML. Sin poder
+  //     abrirlo, este arranque va con la iniciativa apagada.
+  let initiativeStore: InitiativeStore | undefined;
+  try {
+    initiativeStore = new InitiativeStore({ dbPath: memoryDbPath, logger });
+  } catch (err) {
+    child.warn('no se pudo abrir lo que la iniciativa guarda junto a la memoria', { err });
+  }
+  const initiative = wireInitiative({
+    bus,
+    settings: initiativeSettings,
+    ...(initiativeStore !== undefined ? { store: initiativeStore } : {}),
+    capStatus: () => usageMeter?.capStatus() ?? 'unknown',
+    userId: snapshotUserId,
+    logger,
+  });
+  transport.onConnection(() => {
+    void initiative.announce();
+  });
+
   // 4e. Persistencia de API keys desde el wizard (ADR 0024 §6). El cliente
   //     manda `secrets:save` con las keys; las escribimos a `secrets.env`
   //     en el cwd (= app_local_data_dir en el sidecar). Aplican al
@@ -568,6 +591,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     disposeSelfDev();
     turns.dispose();
     presence.dispose();
+    initiative.dispose();
     unsubscribeHealth();
     cloudKey.dispose();
     disposeMemoryClear();
@@ -575,6 +599,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     audioCache?.stop();
     await memoryManager.stop();
     usageLedger?.close();
+    initiativeStore?.close();
     await orchestrator.shutdown();
     await transport.close();
     child.info('core-host apagado');
