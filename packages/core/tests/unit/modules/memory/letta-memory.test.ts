@@ -287,6 +287,37 @@ describe('LettaMemory', () => {
       });
     });
 
+    it('marca con un tag lo que Shiro dijo por su cuenta (ADR 0036 §7)', async () => {
+      mock.pCreate.mockResolvedValueOnce([{ id: 'letta-id-o', text: 'Buenas.' }]);
+      await memory.save(
+        makeEntry({
+          id: 'uuid-o',
+          role: 'assistant',
+          text: 'Buenas.',
+          metadata: { origin: 'shiro', trigger: { sense: 'app', kind: 'greeting' } },
+        }),
+      );
+
+      expect(mock.pCreate).toHaveBeenCalledWith(AGENT, {
+        text: 'Buenas.',
+        created_at: '2026-05-29T12:00:00.000Z',
+        tags: ['shiro:id:uuid-o', 'shiro:role:assistant', 'shiro:origin:shiro'],
+      });
+    });
+
+    it('no marca un mensaje del dueño aunque sus metadatos digan otra cosa', async () => {
+      mock.pCreate.mockResolvedValueOnce([{ id: 'letta-id-u', text: 'hola' }]);
+      await memory.save(
+        makeEntry({ id: 'uuid-u', role: 'user', text: 'hola', metadata: { origin: 'shiro' } }),
+      );
+
+      expect(mock.pCreate).toHaveBeenCalledWith(AGENT, {
+        text: 'hola',
+        created_at: '2026-05-29T12:00:00.000Z',
+        tags: ['shiro:id:uuid-u', 'shiro:role:user'],
+      });
+    });
+
     it('propaga el error del SDK si el insert falla', async () => {
       mock.pCreate.mockRejectedValueOnce(new Error('boom'));
       await expect(memory.save(makeEntry())).rejects.toThrow('boom');
@@ -344,6 +375,37 @@ describe('LettaMemory', () => {
       expect(entry?.role).toBe('tool');
     });
 
+    it('devuelve la marca de un turno propio en los metadatos', async () => {
+      mock.pList.mockResolvedValueOnce([
+        {
+          id: 'p-o',
+          text: 'Buenas.',
+          created_at: '2026-05-29T11:59:00.000Z',
+          tags: ['shiro:id:uuid-o', 'shiro:role:assistant', 'shiro:origin:shiro'],
+        },
+        {
+          id: 'p-n',
+          text: 'Claro.',
+          created_at: '2026-05-29T11:58:00.000Z',
+          tags: ['shiro:id:uuid-n', 'shiro:role:assistant'],
+        },
+        {
+          id: 'p-u',
+          text: 'hola',
+          created_at: '2026-05-29T11:57:00.000Z',
+          tags: ['shiro:id:uuid-u', 'shiro:role:user', 'shiro:origin:shiro'],
+        },
+      ]);
+
+      const entries = await memory.getRecent(USER, 3);
+      const byId = new Map(entries.map((entry) => [entry.id, entry]));
+
+      expect(byId.get('uuid-o')?.metadata).toEqual({ origin: 'shiro' });
+      expect(byId.get('uuid-n')?.metadata).toBeUndefined();
+      // La marca solo vale en lo que dijo Shiro.
+      expect(byId.get('uuid-u')?.metadata).toBeUndefined();
+    });
+
     it('si el passage no tiene tags shiro, usa el id de Letta y role user', async () => {
       mock.pList.mockResolvedValueOnce([
         { id: 'letta-foo', text: 'huérfano', created_at: '2026-05-29T12:00:00.000Z' },
@@ -375,6 +437,25 @@ describe('LettaMemory', () => {
       expect(entries[0]?.id).toBe('uuid-sem');
       expect(entries[0]?.text).toBe('algo semánticamente cercano');
       expect(entries[0]?.role).toBe('assistant');
+      expect(entries[0]?.metadata).toBeUndefined();
+    });
+
+    it('lo que Shiro dijo por su cuenta vuelve marcado de la búsqueda', async () => {
+      mock.pSearch.mockResolvedValueOnce({
+        count: 1,
+        results: [
+          {
+            id: 'p-own',
+            content: 'Llevas un rato callado.',
+            timestamp: '2026-05-29T11:00:00.000Z',
+            tags: ['shiro:id:uuid-own', 'shiro:role:assistant', 'shiro:origin:shiro'],
+          },
+        ],
+      });
+
+      const entries = await memory.searchSemantic('silencio', USER, 3);
+
+      expect(entries[0]?.metadata).toEqual({ origin: 'shiro' });
     });
   });
 
