@@ -49,13 +49,31 @@ export interface UsageMeter {
   forTurn(origin: TurnOrigin): TurnUsage;
   /** Emite `usage:reported` con el mes en curso. No lanza. */
   report(): Promise<void>;
+  /** Cómo van los turnos propios frente a su tope este mes. No lanza. */
+  capStatus(): CapStatus;
 }
+
+/**
+ * `unknown`: el libro no se pudo leer o le falta alguna anotación. La suma se
+ * queda corta y no vale para decidir.
+ */
+export type CapStatus = 'under' | 'reached' | 'unknown';
 
 export function createUsageMeter(options: UsageMeterOptions): UsageMeter {
   const { bus, ledger, prices, capUsd } = options;
   const logger = options.logger.child({ module: 'UsageMeter' });
   // Proveedor y modelo de los que ya se avisó que no tienen precio.
   const warnedUnpriced = new Set<string>();
+  const capReached = (shiroUsd: number): boolean => shiroUsd >= capUsd;
+  let warnedUnknownCap = false;
+  const unknownCap = (err?: unknown): 'unknown' => {
+    // Una vez por medidor: se pregunta antes de cada turno propio.
+    if (!warnedUnknownCap) {
+      warnedUnknownCap = true;
+      logger.warn('no se sabe cuánto llevan gastado los turnos propios este mes', { err });
+    }
+    return 'unknown';
+  };
   const warnUnpriced = (provider: string, model: string | undefined): void => {
     const key = JSON.stringify([provider, model]);
     if (warnedUnpriced.has(key)) return;
@@ -71,7 +89,7 @@ export function createUsageMeter(options: UsageMeterOptions): UsageMeter {
         complete,
         unpricedCalls,
         capUsd,
-        capReached: usd.shiro >= capUsd,
+        capReached: capReached(usd.shiro),
         ...(prices.checked_on !== undefined ? { pricesCheckedOn: prices.checked_on } : {}),
       });
     } catch (err) {
@@ -81,6 +99,15 @@ export function createUsageMeter(options: UsageMeterOptions): UsageMeter {
 
   return {
     report,
+    capStatus() {
+      try {
+        const { usd, complete } = ledger.monthSummary();
+        if (!complete) return unknownCap();
+        return capReached(usd.shiro) ? 'reached' : 'under';
+      } catch (err) {
+        return unknownCap(err);
+      }
+    },
     forTurn(origin) {
       let spent = false;
       let finished = false;
