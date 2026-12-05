@@ -136,6 +136,31 @@ describe('useCompanionState — wiring stt:transcribed → user:message', () => 
   });
 });
 
+it('lleva al historial el origen propio y solo los disparos conocidos', async () => {
+  const bus = makeBus();
+  const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+  const reply = {
+    origin: 'shiro',
+    text: 'hola',
+    emotion: 'neutral',
+    latencyMs: 1,
+    userId: 'me',
+  } as const;
+  const trigger = { sense: 'app', kind: 'return' } as const;
+  await act(async () => {
+    await bus.emit('llm:responded', { ...reply, turnId: 'a', trigger });
+    await bus.emit('llm:responded', {
+      ...reply,
+      turnId: 'b',
+      // @ts-expect-error El servidor puede conocer un tipo nuevo.
+      trigger: { sense: 'app', kind: 'new' },
+    });
+  });
+  expect(result.current[0].history[0]).toMatchObject({ origin: 'shiro', trigger });
+  expect(result.current[0].history[1]).toHaveProperty('origin', 'shiro');
+  expect(result.current[0].history[1]).not.toHaveProperty('trigger');
+});
+
 describe('useCompanionState — flujo conversacional completo voz → respuesta', () => {
   it('voz → user:message → router:routed → llm:responded → tts:audio-ended deja el estado consistente', async () => {
     const bus = makeBus();
