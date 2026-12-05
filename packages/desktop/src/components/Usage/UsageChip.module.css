@@ -1,0 +1,14 @@
+.chip {
+  padding: 2px 8px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-sm);
+  color: var(--ink-mute);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.capReached {
+  border-color: var(--molesta-color);
+}
