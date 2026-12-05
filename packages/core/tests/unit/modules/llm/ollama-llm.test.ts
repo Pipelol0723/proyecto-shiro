@@ -250,6 +250,89 @@ describe('OllamaLLM', () => {
     expect(result.emotion).toBe('neutral');
   });
 
+  describe('callar (ADR 0036 §7)', () => {
+    let llm: OllamaLLM;
+
+    beforeEach(() => {
+      llm = new OllamaLLM({ model: 'qwen2.5:3b' }, makeDeps());
+    });
+
+    function respond(content: string, doneReason = 'stop'): void {
+      fetchSpy.mockResolvedValue(
+        mockResponse({
+          message: { role: 'assistant', content },
+          done: true,
+          done_reason: doneReason,
+        }),
+      );
+    }
+
+    function requestBody(): unknown {
+      const body = fetchSpy.mock.calls[0]?.[1]?.body;
+      if (typeof body !== 'string') throw new Error('Falta el cuerpo JSON de la petición');
+      return JSON.parse(body);
+    }
+
+    it('si la petición no lo pide, no ofrece callar e ignora un silent que llegue', async () => {
+      respond('{"text":"Hola","emotion":"neutral","silent":true}');
+
+      const response = await llm.generate({ text: 'Hola' });
+
+      expect(requestBody()).not.toHaveProperty('format.properties.silent');
+      expect(response).not.toHaveProperty('silent');
+    });
+
+    it('con allowSilent ofrece silent, sin exigirlo', async () => {
+      respond('{"text":"Hola","emotion":"neutral"}');
+
+      await llm.generate({ text: 'Hola', allowSilent: true });
+
+      expect(requestBody()).toHaveProperty('format.properties.silent.type', 'boolean');
+      expect(requestBody()).toHaveProperty('format.required', ['text', 'emotion']);
+    });
+
+    it('con allowSilent, si el modelo elige callar, la respuesta lo dice', async () => {
+      respond('{"text":"","emotion":"neutral","silent":true}');
+
+      expect(await llm.generate({ text: 'Hola', allowSilent: true })).toHaveProperty(
+        'silent',
+        true,
+      );
+    });
+
+    it.each([{}, { silent: false }, { silent: 'true' }, { silent: 1 }])(
+      'con allowSilent, %j no es callar',
+      async (fields) => {
+        respond(JSON.stringify({ text: 'Hola', emotion: 'neutral', ...fields }));
+
+        expect(await llm.generate({ text: 'Hola', allowSilent: true })).not.toHaveProperty(
+          'silent',
+        );
+      },
+    );
+
+    it.each(['Hola', 'null', 'true'])(
+      'un contenido que no es un objeto JSON (%j) nunca es callar',
+      async (content) => {
+        respond(content);
+
+        const response = await llm.generate({ text: 'Hola', allowSilent: true });
+
+        expect(response.text).toBe(content);
+        expect(response).not.toHaveProperty('silent');
+      },
+    );
+
+    it('una respuesta cortada no es callar, aunque el JSON llegue entero', async () => {
+      respond('{"text":"Hola","emotion":"neutral","silent":true}', 'length');
+
+      const response = await llm.generate({ text: 'Hola', allowSilent: true });
+
+      expect(response.text).toBe('Hola');
+      expect(response).not.toHaveProperty('silent');
+    });
+  });
+
   it('generate lanza OllamaLLMError si fetch rechaza', async () => {
     fetchSpy.mockRejectedValue(new Error('ECONNREFUSED'));
     const llm = new OllamaLLM({ model: 'm' }, makeDeps());

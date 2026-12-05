@@ -337,6 +337,86 @@ describe('AnthropicLLM', () => {
     await expect(llm.generate({ text: 'hola' })).rejects.toBeInstanceOf(AnthropicLLMError);
   });
 
+  describe('callar (ADR 0036 §7)', () => {
+    let llm: AnthropicLLM;
+
+    beforeEach(() => {
+      llm = new AnthropicLLM({}, makeDeps(), { client: mockClient });
+    });
+
+    function respond(input: Record<string, unknown>): void {
+      mockCreate.mockResolvedValue(
+        makeMockMessage([{ type: 'tool_use', id: 'toolu_test', name: 'respond', input }]),
+      );
+    }
+
+    it('si la petición no lo pide, no ofrece callar e ignora un silent que llegue', async () => {
+      respond({ text: 'Hola', emotion: 'neutral', silent: true });
+
+      const response = await llm.generate({ text: 'Hola' });
+
+      expect(mockCreate.mock.calls[0]?.[0]).not.toHaveProperty(
+        'tools.0.input_schema.properties.silent',
+      );
+      expect(response).not.toHaveProperty('silent');
+    });
+
+    it('con allowSilent ofrece silent, sin exigirlo', async () => {
+      respond({ text: 'Hola', emotion: 'neutral' });
+
+      await llm.generate({ text: 'Hola', allowSilent: true });
+
+      const request: unknown = mockCreate.mock.calls[0]?.[0];
+      expect(request).toHaveProperty('tools.0.input_schema.properties.silent.type', 'boolean');
+      expect(request).toHaveProperty('tools.0.input_schema.required', ['text', 'emotion']);
+    });
+
+    it('con allowSilent, si el modelo elige callar, la respuesta lo dice', async () => {
+      respond({ text: '', emotion: 'neutral', silent: true });
+
+      expect(await llm.generate({ text: 'Hola', allowSilent: true })).toHaveProperty(
+        'silent',
+        true,
+      );
+    });
+
+    it.each([{}, { silent: false }, { silent: 'true' }, { silent: 1 }])(
+      'con allowSilent, %j no es callar',
+      async (input) => {
+        respond({ text: 'Hola', emotion: 'neutral', ...input });
+
+        expect(await llm.generate({ text: 'Hola', allowSilent: true })).not.toHaveProperty(
+          'silent',
+        );
+      },
+    );
+
+    it('una respuesta sin tool_use válido nunca es callar', async () => {
+      mockCreate.mockResolvedValue(
+        makeMockMessage([{ type: 'text', text: 'Hola', citations: null }]),
+      );
+
+      const response = await llm.generate({ text: 'Hola', allowSilent: true });
+
+      expect(response.text).toBe('Hola');
+      expect(response).not.toHaveProperty('silent');
+    });
+
+    it('el bucle de herramientas no ofrece callar ni atiende a silent', async () => {
+      respond({ text: 'Hola', emotion: 'neutral', silent: true });
+
+      const response = await llm.generateWithTools(
+        { text: 'Hola', allowSilent: true },
+        { tools: [], executeTool: vi.fn() },
+      );
+
+      expect(mockCreate.mock.calls[0]?.[0]).not.toHaveProperty(
+        'tools.0.input_schema.properties.silent',
+      );
+      expect(response).not.toHaveProperty('silent');
+    });
+  });
+
   describe('generateWithTools (loop tool-use)', () => {
     const toolDef = {
       name: 'fs_read',
