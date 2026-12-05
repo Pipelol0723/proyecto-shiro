@@ -782,6 +782,14 @@ describe('wireConversationFlow', () => {
             timestamp: new Date(fixedNow().getTime() - 86_400_000).toISOString(),
             userId: 'me',
           },
+          {
+            id: 'r3',
+            role: 'assistant',
+            text: 'te vi volver',
+            timestamp: fixedNow().toISOString(),
+            userId: 'me',
+            metadata: { origin: 'shiro' },
+          },
         ],
         semantic: [
           {
@@ -790,6 +798,14 @@ describe('wireConversationFlow', () => {
             text: 'antes hablamos de X',
             timestamp: '2026-05-28T00:00:00.000Z',
             userId: 'me',
+          },
+          {
+            id: 's2',
+            role: 'assistant',
+            text: 'qué tranquila está la tarde',
+            timestamp: '2026-05-28T01:00:00.000Z',
+            userId: 'me',
+            metadata: { origin: 'shiro' },
           },
         ],
       });
@@ -815,9 +831,11 @@ describe('wireConversationFlow', () => {
           'Conversación reciente:',
           '- Usuario: hola',
           '- Shiro: hola tú',
+          '- Shiro (por su cuenta): te vi volver',
           '',
           'Otros momentos relevantes de la conversación:',
           '- Usuario: antes hablamos de X',
+          '- Shiro (por su cuenta): qué tranquila está la tarde',
           '',
           moment,
           '- Último mensaje del usuario: hace 2 días.',

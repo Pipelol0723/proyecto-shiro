@@ -2,6 +2,8 @@
  * El turno como unidad (ADR 0036 §1): quién lo abre y cómo acaba.
  */
 
+import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
+
 /**
  * Quién abre un turno: el dueño con un mensaje (`user`), Shiro con un turno
  * propio (`shiro`), o el sistema con un texto que arma el código sin pasar por
@@ -46,4 +48,12 @@ export function isTurnTrigger(value: unknown): value is TurnTrigger {
     Object.hasOwn(TURN_TRIGGERS, kind) &&
     sense === TURN_TRIGGERS[kind as TriggerKind]
   );
+}
+
+/**
+ * ¿Es la respuesta de un turno propio? Lo dice la marca de origen de sus
+ * metadatos (ADR 0036 §7). Solo la memoria local la conserva.
+ */
+export function isOwnTurnEntry(entry: Pick<MemoryEntry, 'role' | 'metadata'>): boolean {
+  return entry.role === 'assistant' && entry.metadata?.origin === 'shiro';
 }

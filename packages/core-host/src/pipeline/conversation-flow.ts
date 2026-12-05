@@ -36,7 +36,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { classifyTurnFailure } from '@proyecto-shiro/core';
+import { classifyTurnFailure, isOwnTurnEntry } from '@proyecto-shiro/core';
 import type {
   EventMap,
   IEventBus,
@@ -597,20 +597,27 @@ async function persistEntry(
  * así un `searchSemantic` frío no nos deja sin el `getRecent` barato.
  *
  * El texto de memoria queda vacío si ambas lecturas aportan 0 entradas.
+ * Devuelve también las entradas recientes tal como llegaron: un turno propio
+ * saca de ahí lo último que Shiro dijo por su cuenta sin leer la memoria dos
+ * veces.
  * El último mensaje del dueño solo se recupera de los recientes.
  *
  * `currentEntryId` es el mensaje que se está contestando: no entra en su
  * propio contexto, ni como reciente ni como parecido (era el primer resultado
  * de su propia búsqueda cuando ya había llegado a Letta).
+ *
+ * Un turno propio no contesta a ningún mensaje: va sin `query` (no hay
+ * búsqueda por parecido, solo lo reciente) y sin `currentEntryId` (no se
+ * excluye nada).
  */
-async function fetchContext(
+export async function fetchContext(
   memory: IMemoryModule,
-  query: string,
+  query: string | undefined,
   userId: string,
-  currentEntryId: string,
+  currentEntryId: string | undefined,
   config: MemoryReadsConfig,
   logger: Logger,
-): Promise<{ memoryContext: string; lastOwnerMessageAt?: Date }> {
+): Promise<{ memoryContext: string; recent: MemoryEntry[]; lastOwnerMessageAt?: Date }> {
   // getRecent (cronológico, barato) y searchSemantic (requiere embeber la
   // query — puede ser lento por cold-start de embeddings) corren en paralelo
   // con timeout INDIVIDUAL: así un searchSemantic lento no arrastra al
@@ -619,14 +626,18 @@ async function fetchContext(
   const recentPromise: Promise<MemoryEntry[]> =
     config.recentLimit > 0
       ? withDeadline(
-          memory.getRecent(userId, config.recentLimit, { excludeId: currentEntryId }),
+          memory.getRecent(
+            userId,
+            config.recentLimit,
+            currentEntryId !== undefined ? { excludeId: currentEntryId } : undefined,
+          ),
           config.timeoutMs,
           () => logger.warn(`memory.getRecent superó ${String(config.timeoutMs)}ms — sin recent`),
         )
       : Promise.resolve([]);
 
   const semanticPromise: Promise<MemoryEntry[]> =
-    config.semanticLimit > 0 && typeof memory.searchSemantic === 'function'
+    query !== undefined && config.semanticLimit > 0 && typeof memory.searchSemantic === 'function'
       ? withDeadline(
           // Uno de más: si el propio mensaje sale entre los parecidos, se
           // quita abajo y no se pierde su hueco.
@@ -646,13 +657,14 @@ async function fetchContext(
   const semantic = similar
     .filter((entry) => entry.id !== currentEntryId && !recentIds.has(entry.id))
     .slice(0, config.semanticLimit);
-  if (recent.length === 0 && semantic.length === 0) return { memoryContext: '' };
+  if (recent.length === 0 && semantic.length === 0) return { memoryContext: '', recent };
   logger.info(
     `contexto recuperado: ${String(recent.length)} recientes + ${String(semantic.length)} semánticos`,
   );
   const lastOwnerMessage = recent.filter((entry) => entry.role === 'user').at(-1);
   return {
     memoryContext: formatContext(recent, semantic),
+    recent,
     lastOwnerMessageAt:
       lastOwnerMessage === undefined ? undefined : new Date(lastOwnerMessage.timestamp),
   };
@@ -688,11 +700,15 @@ function withDeadline(
   });
 }
 
-/** Etiqueta legible del rol de un turno para el contexto del LLM. */
-function roleLabel(role: MemoryEntry['role']): string {
-  if (role === 'user') return 'Usuario';
-  if (role === 'tool') return 'Acción de Shiro';
-  return 'Shiro';
+/**
+ * Etiqueta legible de quién dijo una entrada, para el contexto del LLM. Lo que
+ * Shiro dijo por su cuenta lleva su marca (ADR 0036 §7). La marca vive en los
+ * metadatos, que Letta no guarda: en lo que llega por parecido no sale.
+ */
+function roleLabel(entry: MemoryEntry): string {
+  if (entry.role === 'user') return 'Usuario';
+  if (entry.role === 'tool') return 'Acción de Shiro';
+  return isOwnTurnEntry(entry) ? 'Shiro (por su cuenta)' : 'Shiro';
 }
 
 function formatContext(recent: readonly MemoryEntry[], semantic: readonly MemoryEntry[]): string {
@@ -701,7 +717,7 @@ function formatContext(recent: readonly MemoryEntry[], semantic: readonly Memory
   if (recent.length > 0) {
     lines.push('Conversación reciente:');
     for (const entry of recent) {
-      lines.push(`- ${roleLabel(entry.role)}: ${entry.text}`);
+      lines.push(`- ${roleLabel(entry)}: ${entry.text}`);
     }
   }
 
@@ -709,7 +725,7 @@ function formatContext(recent: readonly MemoryEntry[], semantic: readonly Memory
     if (lines.length > 0) lines.push('');
     lines.push('Otros momentos relevantes de la conversación:');
     for (const entry of semantic) {
-      lines.push(`- ${roleLabel(entry.role)}: ${entry.text}`);
+      lines.push(`- ${roleLabel(entry)}: ${entry.text}`);
     }
   }
 
