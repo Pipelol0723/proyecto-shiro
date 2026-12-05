@@ -240,6 +240,36 @@ describe('core-host bootstrap end-to-end', () => {
     }
   });
 
+  it('anuncia la iniciativa al conectar y al cambiarla desde el cliente', async () => {
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+    });
+    const client = new WebSocketTransport({
+      url: `ws://127.0.0.1:${result.transport.port}/bus`,
+      logger: makeLogger(),
+      webSocketCtor: WebSocket as unknown as WebSocketCtor,
+    });
+    const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+    const changes: EventMap['initiative:changed'][] = [];
+    clientBus.on('initiative:changed', (change) => {
+      changes.push(change);
+    });
+
+    try {
+      await waitFor(() => changes.length > 0);
+      expect(changes[0]).toMatchObject({ level: 'off', capReached: false });
+      await clientBus.emit('initiative:set', { level: 'normal', userId: 'me' });
+      await waitFor(() => changes.length > 1);
+      expect(changes[1]).toMatchObject({ level: 'normal', capReached: false });
+    } finally {
+      await client.close();
+    }
+  });
+
   // P-11a: `npm run backup` anota cada copia al lado de la memoria.
   it('el informe de salud lleva la fecha de la última copia de la memoria', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-backup-'));
