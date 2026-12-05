@@ -9,6 +9,7 @@
  *    un schema al campo `format` que el modelo está obligado a
  *    satisfacer. Pedimos `{ text: string, emotion: <enum> }` para que
  *    el avatar y el TTS reciban siempre una emoción reconocida.
+ *    Con `allowSilent` se ofrece además `silent`.
  *
  * 2. **Fallback `neutral`** — si por la razón que sea el modelo emite
  *    JSON malformado, una emoción desconocida, o el endpoint devuelve
@@ -29,7 +30,7 @@ import { z } from 'zod';
 import type { ILLMModule, LLMRequest, LLMResponse } from '../../interfaces/ILLMModule.js';
 import type { Logger } from '../../core/logger.js';
 import type { ModuleDeps } from '../../core/module-loader.js';
-import { type Emotion, EMOTIONS, isEmotion } from '../../types/emotions.js';
+import { EMOTIONS, isEmotion } from '../../types/emotions.js';
 import {
   DEFAULT_OLLAMA_KEEP_ALIVE,
   DEFAULT_OLLAMA_NUM_CTX,
@@ -124,12 +125,13 @@ const OllamaUsageSchema = z.object({
 });
 
 /** Schema que le pasamos a Ollama para forzar el formato de salida. */
-function buildOutputSchema(): Record<string, unknown> {
+function buildOutputSchema(allowSilent: boolean): Record<string, unknown> {
   return {
     type: 'object',
     properties: {
       text: { type: 'string' },
       emotion: { type: 'string', enum: [...EMOTIONS] },
+      ...(allowSilent ? { silent: { type: 'boolean' } } : {}),
     },
     required: ['text', 'emotion'],
     additionalProperties: false,
@@ -162,6 +164,7 @@ export class OllamaLLM implements ILLMModule {
   }
 
   async generate(request: LLMRequest): Promise<LLMResponse> {
+    const allowSilent = request.allowSilent === true;
     const messages: { role: string; content: string }[] = [];
     if (request.systemPrompt !== undefined && request.systemPrompt.length > 0) {
       messages.push({ role: 'system', content: request.systemPrompt });
@@ -178,7 +181,7 @@ export class OllamaLLM implements ILLMModule {
       messages,
       stream: false,
       think: this.config.think,
-      format: buildOutputSchema(),
+      format: buildOutputSchema(allowSilent),
       keep_alive: this.config.keepAlive,
       options: {
         temperature: this.config.temperature,
@@ -284,14 +287,13 @@ export class OllamaLLM implements ILLMModule {
     this.warnIfContextIsTight(parsed.data.prompt_eval_count);
 
     const content = parsed.data.message.content;
-    const { text, emotion } =
+    const output =
       parsed.data.done_reason === 'length'
         ? this.parseTruncated(content)
-        : this.parseContent(content);
+        : this.parseContent(content, allowSilent);
 
     return {
-      text,
-      emotion,
+      ...output,
       tokensUsed: parsed.data.eval_count,
     };
   }
@@ -367,7 +369,7 @@ export class OllamaLLM implements ILLMModule {
    * texto que llegó; sin esto, lo que se decía y se mostraba era el JSON
    * crudo. Si no llegó texto, el turno falla con su motivo.
    */
-  private parseTruncated(content: string): { text: string; emotion: Emotion } {
+  private parseTruncated(content: string): LLMResponse {
     try {
       JSON.parse(content);
       // Se cortó justo al terminar: el JSON está entero.
@@ -398,7 +400,7 @@ export class OllamaLLM implements ILLMModule {
    * desconocida, degradamos: devolvemos el contenido crudo como `text`
    * y `emotion: 'neutral'`. Loguea el problema a `warn` para diagnóstico.
    */
-  private parseContent(content: string): { text: string; emotion: Emotion } {
+  private parseContent(content: string, allowSilent = false): LLMResponse {
     let parsed: unknown;
     try {
       parsed = JSON.parse(content);
@@ -416,6 +418,6 @@ export class OllamaLLM implements ILLMModule {
     if (!isEmotion(record.emotion)) {
       this.logger.warn(`emoción desconocida "${String(record.emotion)}", usando neutral`);
     }
-    return { text, emotion };
+    return { text, emotion, ...(allowSilent && record.silent === true ? { silent: true } : {}) };
   }
 }

@@ -15,3 +15,35 @@ export type TurnOrigin = 'user' | 'shiro' | 'system';
  * de entregar nada (`cancelled`).
  */
 export type TurnOutcome = 'replied' | 'silent' | 'failed' | 'cancelled';
+
+/**
+ * Los disparos espontáneos del bloque 1 y el sentido del que sale cada uno
+ * (ADR 0036 §3). Listas cerradas: lo que no esté aquí no es un disparo.
+ */
+export const TURN_TRIGGERS = { greeting: 'app', return: 'app', silence: 'clock' } as const;
+export type TriggerKind = keyof typeof TURN_TRIGGERS;
+export type TriggerSense = (typeof TURN_TRIGGERS)[TriggerKind];
+
+/** Qué disparó un turno propio. */
+export interface TurnTrigger {
+  sense: TriggerSense;
+  kind: TriggerKind;
+}
+
+/** El disparo de un tipo, con su sentido. */
+export function turnTrigger(kind: TriggerKind): TurnTrigger {
+  return { kind, sense: TURN_TRIGGERS[kind] };
+}
+
+/** Valida algo que llega de fuera (el bus, los metadatos de la memoria). */
+export function isTurnTrigger(value: unknown): value is TurnTrigger {
+  if (typeof value !== 'object' || value === null || !('kind' in value) || !('sense' in value)) {
+    return false;
+  }
+  const { kind, sense } = value;
+  return (
+    typeof kind === 'string' &&
+    Object.hasOwn(TURN_TRIGGERS, kind) &&
+    sense === TURN_TRIGGERS[kind as TriggerKind]
+  );
+}
