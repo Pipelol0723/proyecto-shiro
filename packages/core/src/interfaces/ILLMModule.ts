@@ -1,4 +1,5 @@
 import type { Emotion } from '../types/emotions.js';
+import type { LLMCallUsage } from '../types/usage.js';
 
 export interface LLMRequest {
   /** Texto del usuario que se envía al modelo. */
@@ -29,6 +30,14 @@ export interface LLMRequest {
    * llegue tarde.
    */
   signal?: AbortSignal;
+  /**
+   * Se llama una vez al recibir cada respuesta del proveedor con cifras de consumo.
+   * En `generateWithTools` se avisa por vuelta, aunque una posterior falle o se
+   * cancele. Si la respuesta no trae cifras, no se llama. Si este callback lanza,
+   * el módulo lo captura y avisa a nivel `warn` si tiene logger. `tokensUsed`
+   * conserva el recuento de siempre.
+   */
+  onUsage?: (usage: LLMCallUsage) => void;
 }
 
 export interface LLMResponse {

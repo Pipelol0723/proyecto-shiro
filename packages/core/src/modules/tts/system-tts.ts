@@ -38,6 +38,7 @@ import sayModule from 'say';
 import type { Logger } from '../../core/logger.js';
 import type { ModuleDeps } from '../../core/module-loader.js';
 import type { ITTSModule, TTSRequest, TTSResponse } from '../../interfaces/ITTSModule.js';
+import { countCodePoints } from './count-code-points.js';
 
 // ─── Tipos del módulo `say` (no hay @types/say oficial) ───────────────
 
@@ -148,7 +149,8 @@ export class SystemTTS implements ITTSModule {
   }
 
   async synthesize(request: TTSRequest): Promise<TTSResponse> {
-    if (request.text.trim().length === 0) {
+    const { text } = request;
+    if (text.trim().length === 0) {
       throw new SystemTTSError('SystemTTS: el texto a sintetizar está vacío.');
     }
     if (request.emotion !== undefined) {
@@ -162,7 +164,7 @@ export class SystemTTS implements ITTSModule {
     const voice = this.config.voice === '' ? null : this.config.voice;
 
     try {
-      await this.exportToFile(request.text, voice, this.config.speed, filePath);
+      await this.exportToFile(text, voice, this.config.speed, filePath);
     } catch (err) {
       throw new SystemTTSError(`SystemTTS: say.export falló — ${describe(err)}`, err);
     }
@@ -186,7 +188,11 @@ export class SystemTTS implements ITTSModule {
       );
     }
 
-    return { audio, mimeType: 'audio/wav' };
+    return {
+      audio,
+      mimeType: 'audio/wav',
+      usage: { provider: 'system', characters: countCodePoints(text) },
+    };
   }
 
   /**

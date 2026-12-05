@@ -24,3 +24,5 @@ export type { TurnOrigin, TurnOutcome } from './turn.js';
 
 export type { TurnFailureReason } from './turn-failure.js';
 export { TURN_FAILURE_REASONS, classifyTurnFailure, isTurnFailureReason } from './turn-failure.js';
+
+export type { LLMCallUsage, TTSCallUsage } from './usage.js';

@@ -1,4 +1,5 @@
 import type { Emotion } from '../types/emotions.js';
+import type { TTSCallUsage } from '../types/usage.js';
 
 export interface TTSRequest {
   text: string;
@@ -31,6 +32,8 @@ export interface TTSResponse {
   duration?: number;
   /** Mime type del buffer ('audio/wav', 'audio/mpeg', etc.). */
   mimeType: string;
+  /** Consumo de la llamada que produjo este audio. */
+  usage?: TTSCallUsage;
 }
 
 /**
