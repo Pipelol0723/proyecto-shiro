@@ -51,6 +51,7 @@ import {
   registerFsTools,
   registerShellTool,
   SystemTTS,
+  UsageLedger,
 } from '@proyecto-shiro/core/node';
 import { WebSocketServerTransport } from './transports/websocket-server-transport.js';
 import { wireConversationFlow } from './pipeline/conversation-flow.js';
@@ -71,6 +72,7 @@ import { checkSystemHealth, resolveHealthTargets } from './health/system-health.
 import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
+import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
 import { saveSecretsEnv, SECRET_FIELD_TO_ENV, type ManagedKey } from './secrets/secrets-file.js';
 
 export interface BootstrapOptions {
@@ -385,6 +387,25 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     checkAndEmitHealth();
   });
 
+  // 4d bis. Gasto mensual por origen (ADR 0036 §9), en el SQLite de la memoria.
+  let usageLedger: UsageLedger | undefined;
+  let usageMeter: UsageMeter | undefined;
+  try {
+    usageLedger = new UsageLedger({ dbPath: memoryDbPath, logger });
+    usageMeter = createUsageMeter({
+      bus,
+      ledger: usageLedger,
+      prices: options.config.usage.prices,
+      capUsd: options.config.initiative.monthly_cap_usd,
+      logger,
+    });
+  } catch (err) {
+    child.warn('el gasto no se anota: no se pudo abrir el libro', { err });
+  }
+  transport.onConnection(() => {
+    void usageMeter?.report();
+  });
+
   // 4e. Persistencia de API keys desde el wizard (ADR 0024 §6). El cliente
   //     manda `secrets:save` con las keys; las escribimos a `secrets.env`
   //     en el cwd (= app_local_data_dir en el sidecar). Aplican al
@@ -465,6 +486,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     simulationSpeed: options.simulationSpeed,
     memoryReads,
     turns,
+    usage: usageMeter,
     ...(audioCache !== undefined ? { audioCache } : {}),
   });
 
@@ -492,6 +514,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       userId: snapshotUserId,
       simulationSpeed: options.simulationSpeed ?? 1,
       logger: child,
+      usage: usageMeter,
       // Opción B (ADR 0023 Fase 2): el reporte también se guarda como turno
       // `assistant`, así aparece en el chat al recargar. Fire-and-forget por
       // el WAL.
@@ -545,6 +568,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     unsubscribeSecrets();
     audioCache?.stop();
     await memoryManager.stop();
+    usageLedger?.close();
     await orchestrator.shutdown();
     await transport.close();
     child.info('core-host apagado');

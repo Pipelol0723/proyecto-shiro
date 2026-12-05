@@ -50,6 +50,7 @@ import type {
   TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
+import type { TurnUsage, UsageMeter } from '../usage/usage-meter.js';
 import { buildToolDefs, makeToolExecutor } from './tool-loop.js';
 import { TurnTiming, formatTurnTiming } from './turn-timing.js';
 import { createApprovalGate } from './approval-gate.js';
@@ -108,6 +109,11 @@ export interface WireConversationFlowOptions {
    * cierra. Si se omite, el flujo crea una y la cierra al cerrarse.
    */
   turns?: TurnQueue;
+  /**
+   * El medidor de gasto (ADR 0036 §9): con él, cada turno del dueño anota lo
+   * que consumen su modelo y su voz. Si se omite, no se anota nada.
+   */
+  usage?: UsageMeter;
 }
 
 /** Cuántos audios se recuerdan a la espera de que un cliente diga que suenan. */
@@ -218,7 +224,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     startTime: number,
     timing: TurnTiming,
     signals: TurnSignals,
+    usage: TurnUsage | undefined,
   ): Promise<TurnOutcome> => {
+    const tts = usage?.meterTTS(modules.tts) ?? modules.tts;
     // Una copia: el turno conserva su hora aunque el reloj devuelva siempre
     // el mismo objeto y lo mueva.
     const turnStartedAt = new Date(now().getTime());
@@ -302,6 +310,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         context,
         // Cancelar el turno corta la llamada al modelo.
         signal: signals.cancelled,
+        // Cada llamada al modelo anota lo que consumió (ADR 0036 §9).
+        ...(usage !== undefined ? { onUsage: usage.onLLM } : {}),
       };
       let effectiveTier = tier;
       let response: LLMResponse;
@@ -403,7 +413,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       const muted = await timing.measure('tts', () =>
         dispatchTTS(
           bus,
-          modules.tts,
+          tts,
           audioCache,
           reply.text,
           emotion,
@@ -457,7 +467,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       const muted = await timing.measure('tts', () =>
         dispatchTTS(
           bus,
-          modules.tts,
+          tts,
           audioCache,
           FALLBACK_RESPONSE,
           'neutral',
@@ -499,7 +509,14 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       origin: 'user',
       userId: payload.userId,
       ...echoed,
-      run: (signals) => runUserTurn(payload, turnId, startTime, timing, signals),
+      run: async (signals) => {
+        const usage = options.usage?.forTurn('user');
+        try {
+          return await runUserTurn(payload, turnId, startTime, timing, signals, usage);
+        } finally {
+          if (usage !== undefined) await usage.finish();
+        }
+      },
     });
   });
 

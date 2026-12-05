@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EventMap, IEventBus, ITTSModule, Logger } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
+import type { UsageMeter } from '../usage/usage-meter.js';
 import { dispatchTTS } from './conversation-flow.js';
 import type { TurnQueue } from './turn-queue.js';
 
@@ -25,6 +26,8 @@ export interface SystemNoticeOptions {
   userId: string;
   simulationSpeed: number;
   logger: Logger;
+  /** El medidor de gasto: la voz del aviso se anota con origen `system`. */
+  usage?: UsageMeter;
   /**
    * Se llama con el aviso ya entregado y antes de su voz: para guardarlo. Si
    * lanza, queda en el log y el aviso sigue.
@@ -64,9 +67,10 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
         }
         // Cancelado o dejado atrás por el dueño con el texto ya entregado: la
         // voz no sale. Solo cancelado deja de contar como dicho.
-        const muted = await dispatchTTS(
+        const usage = options.usage?.forTurn('system');
+        const speaking = dispatchTTS(
           bus,
-          tts,
+          usage?.meterTTS(tts) ?? tts,
           audioCache,
           text,
           emotion,
@@ -77,6 +81,7 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
           undefined,
           AbortSignal.any([signals.cancelled, signals.ownerMovedOn]),
         );
+        const muted = await (usage === undefined ? speaking : speaking.finally(usage.finish));
         return muted && signals.cancelled.aborted ? 'cancelled' : 'replied';
       },
     });
