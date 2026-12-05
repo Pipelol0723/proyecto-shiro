@@ -36,6 +36,10 @@
  * - `metadata` (emotion, tier, latencyMs; o los detalles de un turno `tool`)
  *   **no se persiste en Letta**; vive solo en el WAL local. Letta guarda lo
  *   esencial (`text` + rol) para reconstruir contexto y embeber.
+ * - La excepción es la marca de un turno propio (ADR 0036 §7): lo que Shiro
+ *   dijo por su cuenta lleva el tag `shiro:origin:shiro`, que al leer vuelve
+ *   como `metadata.origin`. Sin ella, lo que llega por parecido saldría en el
+ *   contexto como una respuesta cualquiera.
  * - Si el drainer reintenta tras un timeout y crea un passage duplicado, lo
  *   aceptamos como limitación conocida (mejor un turno duplicado raro que
  *   un turno perdido).
@@ -50,6 +54,7 @@ import { z } from 'zod';
 import type { IMemoryModule, MemoryEntry } from '../../interfaces/IMemoryModule.js';
 import type { Logger } from '../../core/logger.js';
 import type { ModuleDeps } from '../../core/module-loader.js';
+import { isOwnTurnEntry } from '../../types/turn.js';
 
 // ─── Schema de config ─────────────────────────────────────────────────
 
@@ -189,17 +194,24 @@ interface LettaSearchResult {
 
 const TAG_PREFIX_ID = 'shiro:id:';
 const TAG_PREFIX_ROLE = 'shiro:role:';
+/** Lo dijo Shiro por su cuenta, en un turno propio (ADR 0036 §7). */
+const TAG_OWN_TURN = 'shiro:origin:shiro';
 
 function buildTags(entry: MemoryEntry): string[] {
-  return [`${TAG_PREFIX_ID}${entry.id}`, `${TAG_PREFIX_ROLE}${entry.role}`];
+  const tags = [`${TAG_PREFIX_ID}${entry.id}`, `${TAG_PREFIX_ROLE}${entry.role}`];
+  if (isOwnTurnEntry(entry)) tags.push(TAG_OWN_TURN);
+  return tags;
 }
 
 function extractFromTags(tags: readonly string[] | null | undefined): {
   id: string | undefined;
   role: MemoryEntry['role'] | undefined;
+  /** Solo los metadatos que Letta guarda: la marca de un turno propio. */
+  metadata: MemoryEntry['metadata'];
 } {
   let id: string | undefined;
   let role: MemoryEntry['role'] | undefined;
+  let ownTurn = false;
   for (const tag of tags ?? []) {
     if (tag.startsWith(TAG_PREFIX_ID)) {
       id = tag.slice(TAG_PREFIX_ID.length);
@@ -208,9 +220,12 @@ function extractFromTags(tags: readonly string[] | null | undefined): {
       if (candidate === 'user' || candidate === 'assistant' || candidate === 'tool') {
         role = candidate;
       }
+    } else if (tag === TAG_OWN_TURN) {
+      ownTurn = true;
     }
   }
-  return { id, role };
+  // La marca solo vale en lo que dijo Shiro.
+  return { id, role, metadata: ownTurn && role === 'assistant' ? { origin: 'shiro' } : undefined };
 }
 
 // ─── Implementación ───────────────────────────────────────────────────
@@ -459,24 +474,26 @@ export class LettaMemory implements IMemoryModule {
 // ─── Helpers de mapeo ─────────────────────────────────────────────────
 
 function passageToEntry(passage: LettaPassage, userId: string): MemoryEntry {
-  const { id, role } = extractFromTags(passage.tags);
+  const { id, role, metadata } = extractFromTags(passage.tags);
   return {
     id: id ?? passage.id ?? '',
     role: role ?? 'user',
     text: passage.text,
     timestamp: passage.created_at ?? new Date().toISOString(),
     userId,
+    ...(metadata !== undefined ? { metadata } : {}),
   };
 }
 
 function searchResultToEntry(result: LettaSearchResult, userId: string): MemoryEntry {
-  const { id, role } = extractFromTags(result.tags);
+  const { id, role, metadata } = extractFromTags(result.tags);
   return {
     id: id ?? result.id,
     role: role ?? 'user',
     text: result.content,
     timestamp: result.timestamp,
     userId,
+    ...(metadata !== undefined ? { metadata } : {}),
   };
 }
 

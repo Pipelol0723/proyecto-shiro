@@ -385,3 +385,12 @@ La ficha caduca a los dos minutos, vale una sola vez y deja de valer si se pide 
 El alcance es una lista cerrada (`MEMORY_CLEAR_SCOPES`): el cliente no manda fechas. Así el periodo lo decide siempre el servidor, y borrar un turno suelto, cuando llegue, será otro alcance.
 
 **Quién puede pedirlo.** Cualquier cliente conectado al bus. El bus no distingue clientes hasta que tenga token ([ADR 0027](0027-autenticacion-token-bus-stt-multicliente.md)); es la misma frontera que el resto de eventos, anotada en la fila SEC-01 de la revisión de seguridad. Los dos pasos no son un control de acceso: protegen de un mensaje suelto o repetido, no de un cliente que quiera borrar.
+
+## Nota 2026-12-05 — la marca de un turno propio también va a Letta
+
+Enmienda, implementada en el mismo PR. Completa la «marca de origen» del [ADR 0036](0036-turnos-propios-e-iniciativa.md) §7; es parte del paso IN-4 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **Lo que Shiro dijo por su cuenta se guarda en Letta con una etiqueta más, `shiro:origin:shiro`.** El resto de los metadatos de una entrada sigue sin ir a Letta. Esta marca es la excepción: sin ella, lo que vuelve de la búsqueda por parecido salía en el contexto del modelo como una respuesta cualquiera, y el ADR 0036 pide que conste igual que en la app.
+- **Al leer, la etiqueta vuelve como `metadata.origin`**, y solo en entradas de Shiro. El disparo (`trigger`) no va a Letta: está en la memoria local, que es de donde lee la app.
+- **Los passages que ya había no cambian.** Ninguno era de un turno propio: hasta IN-4 no existían.
+- Volver a llenar Letta desde la memoria local (nota del 2026-11-20) pone la etiqueta, porque usa el mismo guardado.
