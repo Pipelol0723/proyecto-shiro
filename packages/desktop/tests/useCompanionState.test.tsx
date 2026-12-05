@@ -136,6 +136,33 @@ describe('useCompanionState — wiring stt:transcribed → user:message', () => 
   });
 });
 
+it('guarda el nivel y el tope del servidor y descarta los anuncios inválidos', async () => {
+  const bus = makeBus();
+  const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+  expect(result.current[0].initiative).toBeNull();
+
+  await act(async () => {
+    await bus.emit('initiative:changed', { level: 'normal', capReached: true, userId: 'me' });
+  });
+  expect(result.current[0].initiative).toEqual({ level: 'normal', capReached: true });
+
+  await act(async () => {
+    await bus.emit('initiative:changed', {
+      // @ts-expect-error Un anuncio del servidor puede traer un nivel desconocido.
+      level: 'new',
+      capReached: false,
+      userId: 'me',
+    });
+    await bus.emit('initiative:changed', {
+      level: 'off',
+      // @ts-expect-error El indicador recibido puede no ser booleano.
+      capReached: 'true',
+      userId: 'me',
+    });
+  });
+  expect(result.current[0].initiative).toEqual({ level: 'normal', capReached: true });
+});
+
 it('lleva al historial el origen propio y solo los disparos conocidos', async () => {
   const bus = makeBus();
   const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });

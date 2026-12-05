@@ -16,6 +16,9 @@ const secretsState: { status: 'idle' | 'saving' | 'saved' | 'error'; error: stri
 };
 
 vi.mock('../src/use-bus', () => ({ useBus: () => ({}) }));
+vi.mock('../src/state/use-companion', () => ({
+  useCompanion: () => [{ initiative: { level: 'normal', capReached: false } }],
+}));
 vi.mock('../src/connection/use-connection', () => ({ useConnectionState: () => 'open' }));
 vi.mock('../src/connection/use-disconnected-for', () => ({ useDisconnectedFor: () => false }));
 vi.mock('../src/health/useSystemHealth', () => ({
@@ -61,6 +64,16 @@ function cardOf(name: string): HTMLElement {
 }
 
 describe('SetupScreen', () => {
+  it('muestra el ajuste de iniciativa confirmado por el servidor antes de Memoria', () => {
+    render(<SetupScreen />);
+    const initiative = screen.getByRole('heading', { name: 'Iniciativa' });
+    const memory = screen.getByRole('heading', { name: 'Memoria' });
+    expect(
+      initiative.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Normal', checked: true })).toBeDefined();
+  });
+
   it('muestra la fila de Gemini con el aviso del nivel gratuito', () => {
     state.report = makeReport({ anthropic: true, elevenlabs: true, gemini: false });
     render(<SetupScreen />);

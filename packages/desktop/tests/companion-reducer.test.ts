@@ -390,19 +390,35 @@ describe('companionReducer', () => {
     });
   });
 
+  describe('INITIATIVE_CHANGED', () => {
+    it('parte sin anuncio y guarda el nivel y el tope que manda el servidor', () => {
+      expect(baseState.initiative).toBeNull();
+      const result = companionReducer(baseState, {
+        type: 'INITIATIVE_CHANGED',
+        level: 'normal',
+        capReached: true,
+      });
+      expect(result.initiative).toEqual({ level: 'normal', capReached: true });
+    });
+  });
+
   describe('RESET', () => {
-    it('vuelve al state inicial', () => {
+    it('vuelve al state inicial, salvo el nivel de iniciativa que anunció el servidor', () => {
       const result = companionReducer(
         {
           ...baseState,
           listening: true,
+          initiative: { level: 'high', capReached: true },
           thinking: true,
           emotion: 'molesta',
           history: [{ role: 'user', text: 'hi', timestamp: '2026-01-01T00:00:00Z' }],
         },
         { type: 'RESET' },
       );
-      expect(result).toEqual(INITIAL_STATE);
+      expect(result).toEqual({
+        ...INITIAL_STATE,
+        initiative: { level: 'high', capReached: true },
+      });
     });
   });
 
