@@ -338,10 +338,21 @@ silenciada y si hay un mensaje a medias (un sí o un no, nunca el texto); el
 servidor guarda lo último que oyó
 (`packages/core-host/src/presence/presence-tracker.ts`) y todavía no lo usa.
 
+El servidor lleva también la cuenta de lo que gasta. Cada llamada a un modelo
+o a la voz dice lo que consumió; un medidor
+(`packages/core-host/src/usage/usage-meter.ts`) lo pasa a dólares con la tabla
+de precios de la configuración (`usage.prices`) y lo anota por mes y por
+origen (dueño, Shiro o sistema) en una tabla propia del SQLite de la memoria
+local (`packages/core/src/usage/usage-ledger.ts`). Al conectar un cliente y
+tras cada turno con gasto sale `usage:reported`, con lo gastado por origen y
+el tope mensual de los turnos propios (`initiative.monthly_cap_usd`); el
+escritorio lo enseña en la cabecera. El tope todavía no bloquea nada: lo
+comprobará el turno propio antes de abrirse.
+
 Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md)
-(pasos IN-1 e IN-2, hechos). Falta el módulo de iniciativa, que abrirá turnos
+(pasos IN-1 a IN-3, hechos). Falta el módulo de iniciativa, que abrirá turnos
 desde el servidor (saludar, avisar de un recordatorio) dentro de un regulador
-y de un tope de gasto. Lo cumplen los pasos IN-3 a IN-6 del
+y de ese tope de gasto. Lo cumplen los pasos IN-4 a IN-6 del
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero
