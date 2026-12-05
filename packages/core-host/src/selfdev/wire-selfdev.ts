@@ -39,6 +39,7 @@ import type {
 } from '@proyecto-shiro/core';
 import { buildToolDefs, makeToolExecutor } from '../pipeline/tool-loop.js';
 import type { ApprovalGate } from '../pipeline/approval-gate.js';
+import type { UsageMeter } from '../usage/usage-meter.js';
 import { createEvalRunner } from './eval-runner.js';
 import { linkNodeModules } from './node-modules-link.js';
 import { registerSelfDevTrigger } from './selfdev-trigger.js';
@@ -64,6 +65,8 @@ export interface WireSelfDevOptions {
   announce: (text: string, emotion: Emotion) => void | Promise<void>;
   /** Persiste el final de la sesión en memoria (ADR 0023 Fase 2). Lo provee el bootstrap. */
   persist?: (outcome: SelfDevOutcome) => void;
+  /** Medidor de gasto (ADR 0036 §9). Sin él, la generación no se anota. */
+  usage?: UsageMeter;
   /**
    * Detector de entorno. Default: chequea repo git + `gh` reales. Se inyecta
    * en tests para no depender de git/gh de la máquina.
@@ -126,8 +129,9 @@ export function createSelfDevSteps(opts: {
   llm: ILLMModule;
   approvalGate: ApprovalGate;
   userId: string;
+  usage?: UsageMeter;
 }): SelfDevSteps {
-  const { repoRoot, config, deps, llm, approvalGate, userId } = opts;
+  const { repoRoot, config, deps, llm, approvalGate, userId, usage } = opts;
   const logger = deps.logger.child({ module: 'SelfDevSteps' });
   const worktreePath = resolve(repoRoot, config.worktree_path);
   const ctx: ToolContext = { logger, userId };
@@ -184,12 +188,16 @@ export function createSelfDevSteps(opts: {
 
     async generate(round) {
       const executeTool = makeToolExecutor(fsRegistry, ctx, logger, approvalGate);
+      // La sesión no arranca sin la aprobación del dueño: lo que gasta va a su
+      // cuenta, no al tope de los turnos propios de Shiro (ADR 0036 §9).
+      const spend = usage?.forTurn('user');
       try {
         const resp = await llm.generateWithTools!(
           {
             text: buildTaskPrompt(round),
             systemPrompt: buildSelfDevSystemPrompt(worktreePath),
             userId,
+            ...(spend !== undefined ? { onUsage: spend.onLLM } : {}),
           },
           {
             tools: buildToolDefs(fsRegistry),
@@ -202,6 +210,8 @@ export function createSelfDevSteps(opts: {
         return { ok: true, summary: resp.text };
       } catch (err) {
         return { ok: false, summary: '', error: err instanceof Error ? err.message : String(err) };
+      } finally {
+        await spend?.finish();
       }
     },
 
@@ -311,7 +321,7 @@ async function detectSelfDevEnv(logger: Logger): Promise<SelfDevEnv> {
  * (registra la tool una vez). Devuelve `enabled` + `dispose`.
  */
 export async function wireSelfDev(opts: WireSelfDevOptions): Promise<WireSelfDevResult> {
-  const { bus, modules, config, logger, userId, approvalGate, announce, persist } = opts;
+  const { bus, modules, config, logger, userId, approvalGate, announce, persist, usage } = opts;
   const log = logger.child({ module: 'SelfDev' });
   const noop: WireSelfDevResult = { enabled: false, dispose: () => undefined };
 
@@ -351,6 +361,7 @@ export async function wireSelfDev(opts: WireSelfDevOptions): Promise<WireSelfDev
     llm,
     approvalGate,
     userId,
+    usage,
   });
   const session = new SelfDevSession({
     bus,

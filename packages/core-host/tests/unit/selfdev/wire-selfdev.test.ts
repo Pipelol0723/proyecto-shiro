@@ -2,13 +2,28 @@
  * Tests de `wireSelfDev`: la lógica de habilitación (dev-only + tool-use) y el
  * registro del trigger. El detector de entorno se inyecta para no depender de
  * git/gh reales de la máquina. NO corre una sesión real.
+ *
+ * Y de `createSelfDevSteps`, solo la generación: que anota lo que gasta el
+ * modelo (ADR 0036 §9), con un modelo y un medidor de mentira.
  */
 
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus, Logger, ToolsRegistry } from '@proyecto-shiro/core';
-import type { LoadedModules, ModuleDeps, ModulesConfig } from '@proyecto-shiro/core';
+import type {
+  LLMCallUsage,
+  LLMRequest,
+  LoadedModules,
+  ModuleDeps,
+  ModulesConfig,
+} from '@proyecto-shiro/core';
+import { parseSelfDevConfig } from '@proyecto-shiro/core/node';
 import { createApprovalGate } from '../../../src/pipeline/approval-gate.js';
-import { wireSelfDev, type SelfDevEnv } from '../../../src/selfdev/wire-selfdev.js';
+import {
+  createSelfDevSteps,
+  wireSelfDev,
+  type SelfDevEnv,
+} from '../../../src/selfdev/wire-selfdev.js';
+import type { TurnUsage, UsageMeter } from '../../../src/usage/usage-meter.js';
 
 function deps(): ModuleDeps {
   const logger = new Logger('error', { module: 'test' });
@@ -106,5 +121,83 @@ describe('wireSelfDev', () => {
     );
     expect(res.enabled).toBe(true);
     expect(registry.get('selfdev:propose')?.permissionTier).toBe('confirm');
+  });
+});
+
+describe('createSelfDevSteps · el gasto de la generación', () => {
+  const USAGE: LLMCallUsage = {
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-6',
+    inputTokens: 1200,
+    outputTokens: 300,
+  };
+
+  function fakeMeter(): { meter: UsageMeter; turn: TurnUsage } {
+    const turn: TurnUsage = {
+      onLLM: vi.fn(),
+      meterTTS: (tts) => tts,
+      finish: vi.fn(() => Promise.resolve()),
+    };
+    return { meter: { forTurn: vi.fn(() => turn), report: vi.fn(() => Promise.resolve()) }, turn };
+  }
+
+  function stepsWith(
+    generateWithTools: (request: LLMRequest) => Promise<{ text: string }>,
+    usage?: UsageMeter,
+  ) {
+    const d = deps();
+    const llm = {
+      id: 'llm:fake',
+      generate: () => Promise.resolve({ text: '' }),
+      generateWithTools,
+    };
+    return createSelfDevSteps({
+      repoRoot: '/fake/repo',
+      config: parseSelfDevConfig({}),
+      deps: d,
+      llm,
+      approvalGate: createApprovalGate(d.bus, d.logger),
+      userId: 'me',
+      usage,
+    });
+  }
+
+  it('anota lo que gasta el modelo a nombre del dueño y cierra la cuenta', async () => {
+    const { meter, turn } = fakeMeter();
+    const steps = stepsWith((request) => {
+      request.onUsage?.(USAGE);
+      return Promise.resolve({ text: 'hecho' });
+    }, meter);
+
+    expect(await steps.generate({ topic: 'tema' })).toEqual({ ok: true, summary: 'hecho' });
+    expect(meter.forTurn).toHaveBeenCalledTimes(1);
+    expect(meter.forTurn).toHaveBeenCalledWith('user');
+    expect(turn.onLLM).toHaveBeenCalledTimes(1);
+    expect(turn.onLLM).toHaveBeenCalledWith(USAGE);
+    expect(turn.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('si el modelo falla, lo gastado hasta ahí queda anotado y la cuenta se cierra', async () => {
+    const { meter, turn } = fakeMeter();
+    const steps = stepsWith((request) => {
+      request.onUsage?.(USAGE);
+      return Promise.reject(new Error('sin red'));
+    }, meter);
+
+    expect(await steps.generate({ topic: 'tema' })).toMatchObject({ ok: false, error: 'sin red' });
+    expect(turn.onLLM).toHaveBeenCalledWith(USAGE);
+    expect(turn.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin medidor, la petición no pide el consumo', async () => {
+    const requests: LLMRequest[] = [];
+    const steps = stepsWith((request) => {
+      requests.push(request);
+      return Promise.resolve({ text: 'hecho' });
+    });
+
+    expect(await steps.generate({ topic: 'tema' })).toEqual({ ok: true, summary: 'hecho' });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.onUsage).toBeUndefined();
   });
 });

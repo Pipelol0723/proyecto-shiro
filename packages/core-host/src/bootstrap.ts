@@ -550,6 +550,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       approvalGate: selfDevGate,
       announce,
       persist,
+      usage: usageMeter,
     });
     disposeSelfDev = () => {
       selfDev.dispose();
