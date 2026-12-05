@@ -297,6 +297,16 @@ usage:
       gemini: { usd_per_minute: 0.0135 }
 
 initiative:
+  # Cuánto empieza Shiro por su cuenta (ADR 0036 §8): off (nada), low (saluda
+  # al abrir la app), normal (además saluda al volver y comenta tras un
+  # silencio largo) o high (lo mismo, más a menudo). Es el valor inicial: lo
+  # que se elija en la app se guarda y manda sobre este.
+  level: off
+  # Qué modelo escribe lo que Shiro dice por su cuenta: cloud o local.
+  voice: cloud
+  # Ajuste fino, opcional. Manda sobre lo que fija el nivel, salvo con off.
+  # min_interval_minutes: 60
+  # kinds: { greeting: true, return: true, silence: false }
   # Tope mensual en dólares de lo que Shiro gasta por iniciativa propia.
   # Los turnos del dueño no se bloquean nunca.
   monthly_cap_usd: 10

@@ -1,0 +1,50 @@
+/**
+ * El bloque `initiative:` de la configuración, entero (ADR 0036 §7 y §8).
+ *
+ * El esquema de `ConfigLoader` solo conoce `monthly_cap_usd` y deja pasar lo
+ * demás; aquí se valida todo el bloque, en la parte de Node, como `selfdev:`.
+ * Es estricto: una clave que no existe es un error y no se ignora, porque una
+ * errata en un interruptor dejaría encendido lo que el dueño quiso apagar.
+ *
+ * Los interruptores de `kinds` salen de la lista cerrada de disparos: al
+ * añadir un tipo no hay que tocar este archivo.
+ */
+
+import { z } from 'zod';
+import { INITIATIVE_LEVELS } from '../types/initiative.js';
+import { TURN_TRIGGERS, type TriggerKind } from '../types/turn.js';
+import { InitiativeConfigSchema } from '../usage/prices.js';
+
+const TriggerKindSchema = z.enum(Object.keys(TURN_TRIGGERS) as TriggerKind[]);
+
+export const InitiativeSettingsSchema = z.strictObject({
+  ...InitiativeConfigSchema.shape,
+  level: z.enum(INITIATIVE_LEVELS).default('off'),
+  voice: z.enum(['cloud', 'local']).default('cloud'),
+  min_interval_minutes: z.number().positive().optional(),
+  kinds: z.partialRecord(TriggerKindSchema, z.boolean()).default({}),
+});
+
+export type InitiativeSettings = z.infer<typeof InitiativeSettingsSchema>;
+
+export class InitiativeConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InitiativeConfigError';
+  }
+}
+
+/** Valida el bloque `initiative:` de la configuración y aplica los valores por defecto. */
+export function parseInitiativeConfig(raw: unknown): InitiativeSettings {
+  const parsed = InitiativeSettingsSchema.safeParse(raw === undefined ? {} : raw);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.flatMap((issue) => {
+      if (issue.code === 'unrecognized_keys') {
+        return issue.keys.map((key) => `${[...issue.path, key].join('.')}: ${issue.message}`);
+      }
+      return `${issue.path.join('.') || '<raíz>'}: ${issue.message}`;
+    });
+    throw new InitiativeConfigError(`config initiative inválida — ${problems.join('; ')}`);
+  }
+  return parsed.data;
+}

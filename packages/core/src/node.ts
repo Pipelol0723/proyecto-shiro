@@ -21,6 +21,12 @@ export type { LocalMemoryOptions } from './modules/memory/local-memory.js';
 
 export { UsageLedger } from './usage/usage-ledger.js';
 export type { UsageLedgerOptions, UsageMonthRow, UsageMonthSummary } from './usage/usage-ledger.js';
+export {
+  InitiativeConfigError,
+  InitiativeSettingsSchema,
+  parseInitiativeConfig,
+} from './initiative/initiative-config.js';
+export type { InitiativeSettings } from './initiative/initiative-config.js';
 
 // LettaMemory usa el SDK de Letta (`@letta-ai/letta-client`) — server-side,
 // fuera del bundle browser. Ver ADR 0018.

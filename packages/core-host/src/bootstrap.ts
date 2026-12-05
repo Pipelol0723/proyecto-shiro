@@ -48,6 +48,7 @@ import {
 } from '@proyecto-shiro/core';
 import {
   MemoryManager,
+  parseInitiativeConfig,
   registerFsTools,
   registerShellTool,
   SystemTTS,
@@ -143,6 +144,10 @@ export interface BootstrapResult {
  * Tampoco se espera a Letta para empezar a atender.
  */
 export async function bootstrap(options: BootstrapOptions): Promise<BootstrapResult> {
+  // Lo primero, antes de reservar el puerto o abrir nada: con el bloque
+  // `initiative:` mal escrito el servidor no arranca. Una errata ahí podría
+  // dejar encendido algo que el dueño apagó (ADR 0036 §8).
+  const initiativeSettings = parseInitiativeConfig(options.config.initiative);
   const logger = options.logger ?? new Logger();
   const child = logger.child({ module: 'bootstrap' });
 
@@ -396,7 +401,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       bus,
       ledger: usageLedger,
       prices: options.config.usage.prices,
-      capUsd: options.config.initiative.monthly_cap_usd,
+      capUsd: initiativeSettings.monthly_cap_usd,
       logger,
     });
   } catch (err) {
