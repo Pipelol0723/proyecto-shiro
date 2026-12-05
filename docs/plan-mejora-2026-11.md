@@ -77,6 +77,12 @@ Decisiones del dueño tomadas al cerrar la Fase 1. Mandan sobre lo que digan las
 - **AV-2, hecho.** La chibi por capas está en la app, probada por el dueño.
 - **Vía nueva: iniciativa, sentidos, vida propia y directos.** El dueño pidió planear las dos propuestas de la sesión de diseño y respondió a lo que había que decidir. Se intercala con el rediseño y se aprueba por bloques ([«Vía paralela: iniciativa, sentidos, vida propia y directos»](#vía-paralela-iniciativa-sentidos-vida-propia-y-directos)).
 
+### 2.4 Decisiones del 2026-12-04
+
+- **Orden de trabajo.** Al cerrar IN-2 el dueño pidió el inventario de todo lo pendiente y fijó el orden de lo que queda, en doce puestos. Lo que no está en la lista se aplaza hasta que lo pida. Manda sobre el orden de las fases y de las vías paralelas ([«Orden de trabajo desde el 2026-12-04»](#orden-de-trabajo-desde-el-2026-12-04)).
+- **Dejan de estar aplazados** el modo overlay (puesto 3) y que Shiro detecte sola un juego o un directo (puesto 6). El avatar pasa de «ahora» al puesto 11.
+- **Las aprobaciones no cambian.** Las Fases 3 y 4 siguen sin aprobar y los bloques 2 a 6 de la iniciativa se aprueban uno a uno.
+
 ## 3. Diagnóstico
 
 La revisión es la del informe; aquí va solo la síntesis que justifica el orden.
@@ -108,6 +114,118 @@ La revisión es la del informe; aquí va solo la síntesis que justifica el orde
 ## 5. Fases
 
 Leyenda: **effort** S/M/L. **Quién:** `agente` (Claude escribe y Pipe revisa), `mixto` (Pipe decide o prueba a mano y el agente escribe), `humano` (Pipe), `selfdev` (el self-dev de Shiro, con revisión de Pipe). **h** = horas humanas estimadas. **Bloque:** `núcleo` (lo exige el gate) o `recortable → destino`. **En la Fase 1** (decisión del 2026-11-13, §2), «Pipe revisa» lo sustituye la revisión del diff por un segundo agente, el agente fusiona con el CI en verde, y las pruebas manuales y los ajustes que las filas atribuyen a Pipe los hace el agente, salvo los que necesitan su oído, su voz, su sesión, sus claves o un pago.
+
+### Orden de trabajo desde el 2026-12-04
+
+**Decisión del dueño (2026-12-04).** Manda sobre el orden de las fases y de las vías paralelas de más abajo, que conservan el detalle de cada paso. Donde ese texto diga otro orden (el avatar intercalado con la Fase 2, el overlay después de la base del rediseño o entre lo aplazado, detectar el juego «para después»), vale este. En sus palabras, la lista «tampoco es ley»: es el orden que quiere seguir hoy, y lo que no está en ella «se aplaza hasta que lo requiera».
+
+| Nº  | Qué                                                | Dónde está su detalle                                                            |
+| --- | -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 1   | Iniciativa de Shiro, bloques 1 a 6                 | [Vía de la iniciativa](#vía-paralela-iniciativa-sentidos-vida-propia-y-directos) |
+| 2   | Rediseño de la app                                 | [Vía del rediseño](#vía-paralela-rediseño-de-la-app)                             |
+| 3   | Modo overlay; puede ir en paralelo con el rediseño | Esta sección                                                                     |
+| 4   | Modelos locales                                    | [`modelos-locales.md`](plan-implementacion-2026-11/modelos-locales.md)           |
+| 5   | Self-dev y seguridad; en paralelo o después        | Fase 3, su núcleo                                                                |
+| 6   | Que Shiro detecte sola un juego o un directo       | Esta sección                                                                     |
+| 7   | Orquestador multi-modelo                           | Esta sección                                                                     |
+| 8   | Fase 3                                             | Fase 3, el resto                                                                 |
+| 9   | Ideas sin compromiso                               | Esta sección                                                                     |
+| 10  | Fase 4                                             | Fase 4                                                                           |
+| 11  | Avatar                                             | [Vía del avatar](#vía-paralela-avatar-y-modelos)                                 |
+| 12  | Gestos en reposo                                   | Bloque 5 de la vía de la iniciativa                                              |
+
+**Lo que el orden no cambia.** No aprueba nada por sí solo. Las Fases 3 y 4 siguen sin aprobar, los bloques 2 a 6 de la iniciativa se aprueban uno a uno y cada ADR nuevo lo acepta el dueño antes que su código. Las reglas de trabajo son las mismas: PRs pequeños, test rojo antes que el arreglo y `npm run verify` antes de subir.
+
+**Qué es propuesta del agente.** Los pasos de los puestos 3, 4, 6 y 7, que no tenían pasos en este plan; cómo se resuelven los cruces entre puestos; y la lectura de los puestos 5 y 8. El dueño corrige lo que no encaje.
+
+**Cruces entre puestos.** El orden choca en algunos sitios con lo que cada paso necesita antes:
+
+- **La iniciativa pide ítems de fases que van después.** IN-7 pide P-33 (Fase 4). IN-8 pide P-27, P-26a y P-26b (Fase 3). SE-1 y el botón de pánico de los directos piden P-22 (Fase 3). D-1 pide P-39 (Fase 5). Propuesta: cuando llegue el paso, adelantar solo ese ítem, con el visto bueno expreso del dueño para ese ítem; el resto de su fase se queda en su puesto. Sin ese visto bueno vale la regla general: ningún P-xx se ejecuta con su fase sin aprobar. Es lo que ya decía la vía: aprobar un bloque incluye decidir si se adelantan.
+- **El bloque 5 de la iniciativa va con los puestos 11 y 12.** La vida propia del avatar depende de AV-3 y AV-4 y de los gestos del prototipo. IN-10, que Shiro decida dormirse, pide AV-5 y espera con ellos. VP-5, el último paso del bloque, es la vida en el escritorio del overlay: va en el puesto 3, como OV-5.
+- **Los puestos 5 y 8 son en buena parte lo mismo.** La Fase 3 es el trabajo de seguridad de self-dev y de las herramientas. Lectura del agente, por confirmar: el puesto 5 es su núcleo, que acaba volviendo a encender self-dev, y el puesto 8, sus recortables.
+- **La «libertad total» de IN-8 pide el token** (P-40), que está aplazado: IN-8 entrega los otros dos modos.
+- **D-2 pide, casi seguro, la respuesta por frases**, que el plan dejó para después de medir la latencia y que en este orden es una idea del puesto 9: se decide al aprobar el bloque 6.
+- **RD-8 enseña la lista de modelos del avatar**, pero cambiarlos es AV-3 (puesto 11): hasta entonces es de solo lectura.
+- **AV-6, VP-5 y el aviso por superposición** (SE-6) piden el modo overlay, que ahora va antes que ellos. El aviso en el móvil, también de SE-6, sigue esperando al segundo cliente y al token (P-40).
+- **En paralelo no es a la vez en los mismos archivos.** El rediseño y el overlay tocan los dos el cliente de escritorio, que tiene un solo escritor: se alternan PR a PR.
+
+**1. Iniciativa de Shiro.** Las tablas de pasos están en [su vía](#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+| Tramo                   | Pasos, en orden                         | Qué se ve al acabarlo                                                                        | Antes hace falta                                                                                                                                            |
+| ----------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bloque 1                | IN-3, IN-4, IN-5, IN-6                  | Shiro saluda, comenta tras un silencio largo y avisa de recordatorios, con tope de gasto     | Nada: está aprobado. IN-5 lo revisa el dueño                                                                                                                |
+| Bloque 2                | ME-0, ME-1, ME-2, ME-3 y ME-4           | Retoma temas a medias y fechas; memoria pública separada                                     | Aprobar el bloque y aceptar el ADR de ME-0                                                                                                                  |
+| Bloque 3                | IN-7, IN-8 e IN-9                       | Opina, propone y tiene modos de autonomía                                                    | Aprobar el bloque; P-33, P-27, P-26a y P-26b                                                                                                                |
+| Bloque 4                | SE-0, SE-1, SE-2, SE-3, SE-4 y SE-5     | Sabe qué tiene delante el dueño y avisa según la importancia; música, Discord, correo y casa | Aprobar el bloque y aceptar el ADR de SE-0; P-22 antes de SE-1; IN-7 antes de SE-4; SE-5 pide su propio ADR; SE-6 espera al overlay y al segundo cliente    |
+| Bloque 6                | D-0, D-1, D-2 y, sobre ellos, D-3 a D-8 | Copresenta, dirige la producción y juega, peldaño a peldaño                                  | Aprobar el bloque y aceptar el ADR de D-0; P-39 antes de D-1; ME-4, P-33, P-22 y, casi seguro, la respuesta por frases antes de D-2; D-8 pide su propio ADR |
+| Con los puestos 11 y 12 | Bloque 5 (VP-1 a VP-4) e IN-10          | Caras de sueño, gestos y que Shiro se duerma sola                                            | Avatar y gestos. VP-5 va en el puesto 3, como OV-5                                                                                                          |
+
+**2. Rediseño de la app.** RD-1 a RD-10, en el orden de [su vía](#vía-paralela-rediseño-de-la-app). RD-1 lo revisa el dueño. Lo que la iniciativa haya dejado como interfaz mínima (su ajuste, la etiqueta de origen y el gasto a la vista) pasa aquí a su sitio definitivo (RD-4, RD-6 y RD-8). El botón «Detener» sigue fuera de la vía: el servidor ya sabe cancelar un turno desde IN-1 y falta decidir el botón.
+
+**3. Modo overlay.** Pasos propuestos por el agente; los fija la enmienda.
+
+| ID   | Paso                                                                                                                                                                                               | Antes hace falta                         |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| OV-0 | Enmienda del ADR 0024 §3, que el dueño acepta antes del código: una sola ventana que cambia de modo, permisos de ventana nuevos y código solo de Windows. Trae al repo la propuesta del 2026-11-04 | —                                        |
+| OV-1 | La base: ventana del tamaño del personaje, sin marco, siempre encima, que no roba el foco y deja pasar los clics por lo transparente; se arrastra por el cuerpo                                    | OV-0; P-22 antes de ampliar los permisos |
+| OV-2 | Hablarle sin ventana: tecla global para hablar, burbuja breve y atajos para mostrar, ocultar y silenciar                                                                                           | OV-1                                     |
+| OV-3 | Clic derecho con menú y vuelta al modo normal; clic izquierdo con reacciones                                                                                                                       | OV-1                                     |
+| OV-4 | Permisos en overlay: una tarjeta junto a ella                                                                                                                                                      | OV-2; P-27                               |
+| OV-5 | Vida en el escritorio: se sienta en las ventanas, las sigue, se aparta ante la pantalla completa y gasta menos con un juego abierto. Es VP-5                                                       | OV-1                                     |
+
+La palabra de activación y aprobar un permiso por voz quedan aparte: la primera trae una dependencia nueva y la segunda es una frontera de confianza, así que cada una pide su decisión.
+
+**4. Modelos locales.** Pasos propuestos por el agente sobre [`modelos-locales.md`](plan-implementacion-2026-11/modelos-locales.md).
+
+| ID   | Paso                                                                                                                                                             | Antes hace falta                                                                                              |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| ML-1 | Decisiones abiertas del modelo con ejemplos: retocar o no los tres ejemplos señalados, llevar los ejemplos al prompt del personaje y el modelo por defecto       | Las toma el dueño. Retocar ejemplos repite el examen y el juez                                                |
+| ML-2 | Un clasificador más pequeño que el de hoy, medido con 60 mensajes etiquetados (§6.3.3). Con el modelo de ejemplos, el de hoy va en la CPU y tarda de 1,2 a 1,9 s | Confirmar su descarga. §6.3.3 pone antes el atajo heurístico (P-36, de la Fase 4): adelantarlo o medir sin él |
+| ML-3 | Memoria: comparar el modelo de embeddings de hoy con el candidato ya descargado (§6.3.4)                                                                         | —                                                                                                             |
+| ML-4 | Oír, hablar y ver: qué modelos locales caben y cuánto tardan                                                                                                     | No hay plan escrito: empieza por escribirlo                                                                   |
+| ML-5 | Parte 3b: el conjunto de datos de la personalidad y su evaluación                                                                                                | Casi todo es tiempo del dueño                                                                                 |
+
+La Parte 3c (el ajuste fino, con su ADR) y las herramientas y la velocidad del cerebro local esperan al equipo nuevo.
+
+**5. Self-dev y seguridad.** El núcleo de la Fase 3, que sigue sin aprobar: P-22, P-23, P-24, P-25a, P-26a, P-27, P-19b y P-29, en el orden de su tabla y sin repetir lo que la iniciativa o el overlay hayan adelantado. Al acabar, self-dev vuelve a encenderse (P-29). Puede ir a la vez que el puesto 4, que es sobre todo medir y decidir.
+
+**6. Que Shiro detecte sola un juego o un directo.** Pasos propuestos por el agente.
+
+| ID   | Paso                                                                                                                                                                                                            | Antes hace falta                           |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| DJ-0 | Enmienda del ADR 0035, que hoy deja que lo indique el dueño: qué señales valen (el programa que tiene delante, la pantalla completa, que se esté emitiendo) y que lo que diga el dueño manda sobre lo detectado | El ADR de SE-0, aceptado                   |
+| DJ-1 | La regla en el módulo de presencia, con sus tests: pasa sola a «en juego» o «en directo» y vuelve sola                                                                                                          | SE-1; D-1 para «en directo»                |
+| DJ-2 | Qué cambia al detectarlo: iniciativa más baja, solo los avisos importantes y, cuando exista, un modelo de avatar más ligero                                                                                     | IN-4 y SE-2; AV-4 para el cambio de modelo |
+
+**7. Orquestador multi-modelo.** Pasos propuestos por el agente.
+
+| ID   | Paso                                                                                                                                                | Antes hace falta                                |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| MM-0 | ADR nuevo: un router por papeles (conversar, planear, ejecutar con herramientas, revisar, trabajo repetitivo) en lugar de elegir entre local y nube | IN-3, para saber qué cuesta cada papel          |
+| MM-1 | Edición por parche: una herramienta que cambia un trozo de un archivo en vez de reescribirlo entero                                                 | El puesto 5                                     |
+| MM-2 | Más de dos modelos en la configuración y el router por papeles                                                                                      | MM-0                                            |
+| MM-3 | Que revise un modelo distinto del que hizo el trabajo                                                                                               | MM-2                                            |
+| MM-4 | Self-dev repartido: uno planea, otro escribe el código y los tests y el local hace lo repetitivo                                                    | MM-1, MM-2 y varias sesiones reales de self-dev |
+
+**8. Fase 3, el resto.** Sus recortables: P-18, P-20 (obligatorio antes del primer tag), P-25b, P-26b si no se adelantó, P-46 y P-47.
+
+**9. Ideas sin compromiso.** Sin orden entre ellas: retomar sesiones de self-dev; respuesta por frases para bajar la latencia; el botón «Detener»; buscar y olvidar en la memoria; manos libres; modelos locales mayores y voz sintética local; plugins; Arduino e IoT; la cola de relleno (P-42, que incluye `npm run doctor`); y la prueba de velocidad repetible, que el plan deja para después de sus fases.
+
+**10. Fase 4, recortada.** P-31a, P-32, P-33 si no se adelantó y P-43; después sus recortables (P-31c, P-31b, P-36, P-19 y P-48). Al aprobarla hay que decidir lo que quedó pendiente: que un bind fuera de loopback sin token haga fallar el arranque.
+
+**11. Avatar.** AV-3, AV-4 y AV-5; después AV-6, con el overlay ya hecho. Con ellos van lo que queda de VP-1 (las caras de sueño y el bostezo de la chibi, de la sesión de diseño), VP-4 e IN-10.
+
+**12. Gestos en reposo.** VP-2, en el prototipo y con su tabla de casos, y después VP-3, que los lleva a la app junto con las caras de sueño y pide AV-3 y AV-4, del puesto 11.
+
+**Aplazado hasta que el dueño lo pida** (lo que no está en la lista):
+
+- Dar la Fase 2 por cerrada, y el diario de uso (P-21).
+- El release firmado y publicar (P-09).
+- Activar la voz de Gemini.
+- La Fase 5 reducida (P-17 y P-39, salvo que un paso los adelante) y lo que espera a un segundo cliente: P-37, P-38, P-40, P-41a, P-41b, P-34, P-35, la estación holográfica, el móvil y AV-7.
+- Los modelos 2D y 3D (AV-8), y poses y vestuarios nuevos.
+- Los directos propios de Shiro (D-9).
+- Borrar un turno suelto de la memoria.
 
 ### Fase 1 — Contención, una sola verdad y red cerrada
 
@@ -353,6 +471,8 @@ _(La condición «`release.yml` con Actions por SHA y clave nueva» ya no está 
 
 Fuera de las fases. Decidida por el dueño el 2026-11-14; se intercala con la Fase 2 porque no toca los mismos archivos.
 
+**Nota (2026-12-04).** En el [orden de trabajo](#orden-de-trabajo-desde-el-2026-12-04) esta vía pasa al puesto 11. De las respuestas de abajo cambian dos: el modo overlay va en el puesto 3 y que Shiro detecte sola un juego o un directo, en el 6.
+
 **La idea.** Shiro tendrá tres modelos: la **chibi** (el más fácil y barato; el primero en hacerse, probarse e integrarse), el **2D** (el modelo VTuber completo y el principal; el primero será solo de torso, por presupuesto) y el **3D** (el modelo «completo»). Los tres se cambian en caliente, y lo deciden Shiro y el usuario según el rendimiento, los recursos, la latencia, la emoción o las ganas: chibi o 2D mientras el dueño juega o hace stream, 3D cuando está solo con ella, chibi al «dormirse» para ahorrar recursos, chibi en una Raspberry o en el móvil. Todos los modelos valen en el modo normal y en el modo overlay.
 
 **Qué cubre ya un ADR.** [ADR 0028](adr/0028-avatar-motores-y-manifiesto.md) decide el contrato común de los motores, el manifiesto por modelo y el selector que elige uno al arrancar. Deja fuera a propósito el cambio en caliente y que lo decida Shiro: eso lo decide el [ADR 0035](adr/0035-avatar-eleccion-de-modelo-en-caliente.md) (AV-1), aceptado el 2026-11-18.
@@ -557,6 +677,8 @@ Dos cruces con la vía del avatar:
 5. El bloque 5 y IN-10. El resto del bloque 3 cuando estén P-33 y P-27.
 6. El bloque 4, sentido a sentido.
 7. Los directos.
+
+**Nota (2026-12-04).** Lo sustituye el [orden de trabajo](#orden-de-trabajo-desde-el-2026-12-04): la iniciativa va primero, y el rediseño y el avatar dejan de intercalarse con ella.
 
 **Esfuerzo:** estimación del agente, en horas de esfuerzo y sin contar la revisión del dueño. Bloque 1, unas 36 h; bloque 2, unas 25 h; bloque 3, unas 19 h; bloque 4, unas 40 h; bloque 5, unas 8 h más la parte de diseño. Los directos no se estiman todavía: cada peldaño depende de las pruebas del anterior.
 
