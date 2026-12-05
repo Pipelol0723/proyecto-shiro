@@ -17,6 +17,7 @@ import {
   isTurnTrigger,
   type Emotion,
   type EventMap,
+  type InitiativeLevel,
   type MemoryEntry,
   type TurnFailureReason,
   type TurnOrigin,
@@ -100,6 +101,12 @@ export interface CompanionState {
   /** Historial completo de conversación. */
   history: CompanionMessage[];
   /**
+   * El nivel de iniciativa y si se alcanzó el tope de gasto, tal como los
+   * anunció el servidor (`initiative:changed`, ADR 0036 §8). `null` hasta el
+   * primer anuncio.
+   */
+  initiative: { level: InitiativeLevel; capReached: boolean } | null;
+  /**
    * Este cliente mandó un borrado de memoria y aún no sabe cómo acabó. Si la
    * respuesta se pierde (se cae la conexión), la instantánea que llega al
    * reconectar sustituye al historial en vez de ignorarse.
@@ -123,6 +130,7 @@ export const INITIAL_STATE: CompanionState = {
   turnFailures: [],
   turnFailuresAnswered: false,
   history: [],
+  initiative: null,
   memoryClearUnconfirmed: false,
 };
 
@@ -153,6 +161,7 @@ export type CompanionAction =
   | { type: 'CONNECTION_LOST' }
   | { type: 'VOICE_CUT' }
   | { type: 'SET_EMOTION'; emotion: Emotion }
+  | { type: 'INITIATIVE_CHANGED'; level: InitiativeLevel; capReached: boolean }
   | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[] }
   /** Este cliente mandó la confirmación de un borrado de memoria. */
   | { type: 'MEMORY_CLEAR_SENT' }
@@ -390,6 +399,9 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     case 'SET_EMOTION':
       return { ...state, emotion: action.emotion };
 
+    case 'INITIATIVE_CHANGED':
+      return { ...state, initiative: { level: action.level, capReached: action.capReached } };
+
     case 'HYDRATE_FROM_MEMORY':
       // Idempotente: solo aplicamos el snapshot si el historial está
       // vacío. Si el cliente ya tenía turnos en esta sesión (porque ya
@@ -432,7 +444,9 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     }
 
     case 'RESET':
-      return INITIAL_STATE;
+      // El nivel de iniciativa no es de la conversación: lo anuncia el servidor
+      // al conectar y al cambiarlo, y no lo repite.
+      return { ...INITIAL_STATE, initiative: state.initiative };
 
     default: {
       // Exhaustive check — si añades una acción nueva al union, TS
