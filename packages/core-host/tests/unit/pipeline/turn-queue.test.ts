@@ -108,6 +108,77 @@ describe('cola de turnos', () => {
     ]);
   });
 
+  it('anuncia el disparo de un turno propio y omite la clave si no hay disparo', async () => {
+    const { queue, accepted, add } = setup();
+    await queue.enqueue({
+      turnId: 'propio',
+      origin: 'shiro',
+      userId: 'u1',
+      trigger: { sense: 'app', kind: 'greeting' },
+      run: () => Promise.resolve('silent'),
+    });
+    await add('a');
+
+    expect(accepted[0]?.trigger).toEqual({ sense: 'app', kind: 'greeting' });
+    expect(accepted[1]).not.toHaveProperty('trigger');
+  });
+
+  it('solo está vacía tras anunciar el final del último turno y mientras siga abierta', async () => {
+    const { bus, queue, add, started, log } = setup();
+    const gate = deferred();
+    const idleAtEnd: boolean[] = [];
+    bus.on('turn:ended', () => {
+      idleAtEnd.push(queue.idle());
+    });
+
+    expect(queue.idle()).toBe(true);
+    const first = add('a', 'user', gate);
+    await started('a');
+    expect(queue.idle()).toBe(false);
+    const second = add('b');
+    expect(log).not.toContain('run b');
+    expect(queue.idle()).toBe(false);
+
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(idleAtEnd).toEqual([false, false]);
+    expect(queue.idle()).toBe(true);
+    queue.dispose();
+    expect(queue.idle()).toBe(false);
+  });
+
+  it.each<TurnOrigin>(['user', 'system', 'shiro'])(
+    'un turno de origen %s desplaza al que está en marcha',
+    async (origin) => {
+      const { signals, add, started } = setup();
+      const gate = deferred();
+      const first = add('a', 'shiro', gate);
+      await started('a');
+      expect(signals.get('a')?.displaced.aborted).toBe(false);
+
+      const second = add('b', origin);
+      expect(signals.get('a')?.displaced.aborted).toBe(true);
+      gate.resolve();
+      await Promise.all([first, second]);
+      expect(signals.get('b')?.displaced.aborted).toBe(false);
+    },
+  );
+
+  it('un turno que ya esperaba también queda desplazado al encolar otro', async () => {
+    const { log, signals, add, started } = setup();
+    const gate = deferred();
+    const first = add('a', 'user', gate);
+    await started('a');
+    const second = add('b', 'shiro');
+    expect(log).not.toContain('run b');
+    const third = add('c', 'shiro');
+
+    gate.resolve();
+    await Promise.all([first, second, third]);
+    expect(signals.get('b')?.displaced.aborted).toBe(true);
+    expect(signals.get('c')?.displaced.aborted).toBe(false);
+  });
+
   it('si un turno lanza, acaba como fallido y la cola sigue', async () => {
     const { queue, log, add } = setup();
     const broken = queue.enqueue({
