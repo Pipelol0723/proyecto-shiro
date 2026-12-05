@@ -308,6 +308,29 @@ export interface EventMap {
     totalMs: number;
   };
 
+  /**
+   * Lo gastado en el mes y el tope de los turnos propios (ADR 0036 §9). El
+   * core-host lo emite al conectar un cliente y al acabar un turno con gasto.
+   * Los dólares son una estimación con la tabla de precios de la
+   * configuración: manda la factura del proveedor.
+   */
+  'usage:reported': {
+    /** Mes en hora local del servidor, 'AAAA-MM'. */
+    month: string;
+    /** Dólares estimados del mes por origen del turno. */
+    usd: Record<TurnOrigin, number>;
+    /** Tope mensual de los turnos propios (`initiative.monthly_cap_usd`). */
+    capUsd: number;
+    /** Lo gastado por los turnos propios (`usd.shiro`) llega al tope. */
+    capReached: boolean;
+    /** Llamadas de pago sin precio en la tabla: la suma se queda corta. */
+    unpricedCalls: number;
+    /** `false` si alguna anotación no se pudo guardar. */
+    complete: boolean;
+    /** Cuándo se comprobaron los precios ('AAAA-MM-DD'), si la configuración lo dice. */
+    pricesCheckedOn?: string;
+  };
+
   // ─── TTS (salida de voz) ────────────────────────────────────────────
   /**
    * Audio sintetizado disponible para reproducir. El `core-host` cachea

@@ -191,6 +191,39 @@ describe('core-host bootstrap end-to-end', () => {
     }
   });
 
+  // ADR 0036 §9: la app enseña siempre lo gastado y el tope.
+  it('al conectar un cliente le llega usage:reported con el tope de la configuración', async () => {
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+    });
+    const client = new WebSocketTransport({
+      url: `ws://127.0.0.1:${result.transport.port}/bus`,
+      logger: makeLogger(),
+      webSocketCtor: WebSocket as unknown as WebSocketCtor,
+    });
+    const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+    const reports: EventMap['usage:reported'][] = [];
+    clientBus.on('usage:reported', (report) => {
+      reports.push(report);
+    });
+
+    try {
+      await waitFor(() => reports.length > 0);
+      expect(reports[0]).toMatchObject({
+        usd: { user: 0, shiro: 0, system: 0 },
+        capUsd: 10,
+        capReached: false,
+        complete: true,
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   // P-11a: `npm run backup` anota cada copia al lado de la memoria.
   it('el informe de salud lleva la fecha de la última copia de la memoria', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-backup-'));
