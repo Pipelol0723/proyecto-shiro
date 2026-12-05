@@ -2,14 +2,15 @@
  * Cola única de turnos (ADR 0036 §1 y §2): atiende un turno a la vez.
  *
  * Orden: primero los turnos del dueño, por orden de llegada; después los
- * avisos del sistema. Los turnos propios de Shiro (encargos y espontáneos)
- * llegan con IN-4 y ocuparán su sitio en ese orden.
+ * avisos del sistema y, al final, los turnos espontáneos. Quien abre un turno
+ * espontáneo solo lo encola con la cola vacía (`idle`) y lo descarta si se
+ * dispara `displaced`. Los encargos y su sitio en el orden llegan con IN-6.
  *
  * Cada turno se anuncia con `turn:accepted` al entrar y con `turn:ended` al
  * acabar. Para la cola, un turno acaba cuando acaba su parte del servidor, no
  * cuando deja de sonar su voz: un cliente silenciado nunca la reproduce.
  *
- * La cola no sabe qué hace un turno: le da dos señales y espera a que diga
+ * La cola no sabe qué hace un turno: le da tres señales y espera a que diga
  * cómo acabó.
  *
  * `turn:cancel`, con el que un cliente pide parar un turno, lo escucha la
@@ -22,7 +23,14 @@
  * mismos. Encolar sin esperar sí se puede.
  */
 
-import type { EventMap, IEventBus, Logger, TurnOrigin, TurnOutcome } from '@proyecto-shiro/core';
+import type {
+  EventMap,
+  IEventBus,
+  Logger,
+  TurnOrigin,
+  TurnOutcome,
+  TurnTrigger,
+} from '@proyecto-shiro/core';
 
 /** Lo que un turno en marcha puede saber de lo que pasa fuera de él. */
 export interface TurnSignals {
@@ -30,6 +38,11 @@ export interface TurnSignals {
   cancelled: AbortSignal;
   /** Llegó otro mensaje del dueño: ya nadie espera esta respuesta. */
   ownerMovedOn: AbortSignal;
+  /**
+   * Entró otro turno en la cola después de este, sea de quien sea. Lo mira lo
+   * espontáneo, que se descarta (ADR 0036 §1); los demás turnos no.
+   */
+  displaced: AbortSignal;
 }
 
 export interface TurnRequest {
@@ -38,6 +51,8 @@ export interface TurnRequest {
   userId: string;
   /** Id que puso el cliente en su mensaje; vuelve en `turn:accepted`. */
   messageId?: string;
+  /** Solo en los turnos propios: qué lo disparó. Sale en `turn:accepted`. */
+  trigger?: TurnTrigger;
   /** Hace el turno y dice cómo acabó. Si lanza, acaba como `failed`. */
   run: (signals: TurnSignals) => Promise<TurnOutcome>;
 }
@@ -45,6 +60,12 @@ export interface TurnRequest {
 export interface TurnQueue {
   /** Anuncia el turno y lo pone en la cola. Resuelve cuando acaba, con cómo acabó. */
   enqueue(request: TurnRequest): Promise<TurnOutcome>;
+  /**
+   * ¿Está vacía? Sin turno en marcha ni esperando, y con el `turn:ended` del
+   * último ya emitido. Lo espontáneo solo se encola así (ADR 0036 §1). Tras
+   * `dispose()` es `false`.
+   */
+  idle(): boolean;
   /**
    * Pide parar un turno, esté esperando o en marcha. Uno que espera conserva
    * su sitio y empieza ya cancelado: su `run` decide qué deja hecho. Devuelve
@@ -65,6 +86,7 @@ interface Entry {
   announced: Promise<void>;
   cancel: AbortController;
   movedOn: AbortController;
+  displaced: AbortController;
   settle: (outcome: TurnOutcome) => void;
 }
 
@@ -114,6 +136,7 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
       return await entry.request.run({
         cancelled: entry.cancel.signal,
         ownerMovedOn: entry.movedOn.signal,
+        displaced: entry.displaced.signal,
       });
     } catch (err) {
       if (entry.cancel.signal.aborted) return 'cancelled';
@@ -161,8 +184,11 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
     enqueue(request: TurnRequest): Promise<TurnOutcome> {
       if (disposed) return Promise.resolve('cancelled');
       return new Promise<TurnOutcome>((settle) => {
-        const { turnId, origin, userId, messageId } = request;
+        const { turnId, origin, userId, messageId, trigger } = request;
         if (origin === 'user') running?.movedOn.abort();
+        // Cualquier llegada desplaza a los que ya estaban.
+        running?.displaced.abort();
+        for (const entry of waiting) entry.displaced.abort();
         // El turno entra en la cola antes de anunciarse: quien escucha su
         // `turn:accepted` ya puede cancelarlo, y si encola otro, va detrás.
         let markAnnounced: () => void = () => undefined;
@@ -174,6 +200,7 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
           announced,
           cancel: new AbortController(),
           movedOn: new AbortController(),
+          displaced: new AbortController(),
           settle,
         });
         // Se emite ya, sin esperar: así los anuncios salen en orden de llegada.
@@ -182,9 +209,14 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
           origin,
           userId,
           ...(messageId !== undefined ? { messageId } : {}),
+          ...(trigger !== undefined ? { trigger } : {}),
         }).then(markAnnounced);
         void drain();
       });
+    },
+
+    idle(): boolean {
+      return !disposed && !draining && waiting.length === 0;
     },
 
     cancel,
