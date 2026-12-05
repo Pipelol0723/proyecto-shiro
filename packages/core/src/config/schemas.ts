@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod';
+import { InitiativeConfigSchema, UsageConfigSchema } from '../usage/prices.js';
 
 // ─────────────────────────────────────────────────────────────────────
 // modules.config.yaml
@@ -73,6 +74,8 @@ export const ModulesConfigSchema = z.object({
   // Node-only (mismo patrón que cada slot valida su propia `config`), para
   // que este schema siga siendo browser-safe.
   selfdev: z.record(z.string(), z.unknown()).optional(),
+  usage: UsageConfigSchema.prefault({}),
+  initiative: InitiativeConfigSchema.prefault({}),
 });
 
 export type ModuleSlot = z.infer<typeof ModuleSlotSchema>;

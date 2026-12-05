@@ -63,6 +63,10 @@ export type { LoadedModules, OrchestratorOptions } from './core/orchestrator.js'
 // `@proyecto-shiro/core/node`.
 export * from './config/index.js';
 
+// Precios y estimación del coste por llamada (ADR 0036 §9).
+export * from './usage/prices.js';
+export * from './usage/cost.js';
+
 // Schemas + builder del personaje (browser-safe). El CharacterLoader
 // vive en `@proyecto-shiro/core/node`.
 export * from './character/index.js';

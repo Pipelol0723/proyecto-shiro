@@ -16,4 +16,6 @@ export interface TTSCallUsage {
   model?: string;
   /** Caracteres (puntos de código Unicode) del texto que se mandó a sintetizar. */
   characters: number;
+  /** Duración del audio en segundos, si el módulo la conoce. */
+  seconds?: number;
 }

@@ -239,12 +239,18 @@ export class GeminiTTS implements ITTSModule {
         err,
       );
     }
-    this.recordUsage(info.durationMs / 1000);
+    const seconds = info.durationMs / 1000;
+    this.recordUsage(seconds);
     return {
       audio,
       mimeType: 'audio/wav',
       duration: info.durationMs,
-      usage: { provider: 'gemini', model: body.model, characters: countCodePoints(textItem.text) },
+      usage: {
+        provider: 'gemini',
+        model: body.model,
+        characters: countCodePoints(textItem.text),
+        seconds,
+      },
     };
   }
 

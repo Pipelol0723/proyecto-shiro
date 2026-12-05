@@ -271,3 +271,32 @@ selfdev:
       allowed_args_pattern: '^(?:(?:status|diff|log|branch|show|add|commit|checkout|worktree|rev-parse|fetch)\b|push(?: -u)? origin shiro/[A-Za-z0-9._-]+$)'
     - cmd: npm
       allowed_args_pattern: '^(run|ci)\b'
+
+# ─────────────────────────────────────────────────────────────
+# Precios del consumo (ADR 0036 §9). Es una estimación, manda la factura
+# del proveedor. Las tarifas se comprobaron en las páginas oficiales.
+# ─────────────────────────────────────────────────────────────
+usage:
+  prices:
+    checked_on: '2026-12-05'
+    # Anthropic, USD por millón de tokens de entrada y salida.
+    llm:
+      claude-sonnet-4-6: { input_usd_per_mtok: 3, output_usd_per_mtok: 15 }
+      claude-opus-4-8: { input_usd_per_mtok: 5, output_usd_per_mtok: 25 }
+      claude-haiku-4-5: { input_usd_per_mtok: 1, output_usd_per_mtok: 5 }
+      claude-opus-5-5: { input_usd_per_mtok: 4, output_usd_per_mtok: 20 }
+      claude-sonnet-5-5: { input_usd_per_mtok: 2, output_usd_per_mtok: 10 }
+      # Para peticiones de hasta 100 000 tokens.
+      claude-haiku-5-5: { input_usd_per_mtok: 0.10, output_usd_per_mtok: 0.50 }
+    tts:
+      # Multilingual v2.
+      elevenlabs: { usd_per_1k_chars: 0.08 }
+      # 9 USD por millón de tokens de audio, a 25 tokens por segundo.
+      # La página de precios no confirma los tokens por segundo. El precio
+      # se duplica el 2027-01-01.
+      gemini: { usd_per_minute: 0.0135 }
+
+initiative:
+  # Tope mensual en dólares de lo que Shiro gasta por iniciativa propia.
+  # Los turnos del dueño no se bloquean nunca.
+  monthly_cap_usd: 10
