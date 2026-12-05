@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import type { InitiativeLevel, TriggerKind } from '@proyecto-shiro/core';
+import { regulate } from '../../../src/initiative/regulator.js';
+
+describe('regulate', () => {
+  it.each<[InitiativeLevel, TriggerKind[], number | undefined]>([
+    ['off', [], undefined],
+    ['low', ['greeting'], 3 * 60 * 60_000],
+    ['normal', ['greeting', 'return', 'silence'], 60 * 60_000],
+    ['high', ['greeting', 'return', 'silence'], 20 * 60_000],
+  ])('aplica los valores del nivel %s', (level, kinds, minIntervalMs) => {
+    const result = regulate(level, { kinds: {} });
+    expect(result.level).toBe(level);
+    expect(result.kinds).toEqual(new Set(kinds));
+    expect(result.minIntervalMs).toBe(minIntervalMs);
+  });
+
+  it('ignora el ajuste fino con off', () => {
+    expect(regulate('off', { kinds: { greeting: true }, min_interval_minutes: 5 })).toStrictEqual({
+      level: 'off',
+      kinds: new Set(),
+    });
+  });
+
+  it('añade y quita tipos de disparo según sus interruptores', () => {
+    const result = regulate('low', { kinds: { greeting: false, silence: true } });
+    expect(result.kinds).toEqual(new Set(['silence']));
+  });
+
+  it('sustituye el intervalo del nivel por el ajuste fino', () => {
+    const result = regulate('high', { kinds: {}, min_interval_minutes: 7.5 });
+    expect(result.minIntervalMs).toBe(450_000);
+  });
+});

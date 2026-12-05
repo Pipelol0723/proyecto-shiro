@@ -135,6 +135,22 @@ describe('core-host bootstrap end-to-end', () => {
     }
   });
 
+  it('rechaza un nivel de iniciativa inválido antes de abrir el transporte', async () => {
+    const config = ModulesConfigSchema.parse({
+      ...loadFixtureConfig(),
+      initiative: { level: 'max' },
+    });
+    await expect(
+      bootstrap({
+        // Abrir el transporte fallaría con este puerto: el error de config debe llegar primero.
+        port: -1,
+        config,
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+      }),
+    ).rejects.toThrow(/^config initiative inválida — level:/);
+  });
+
   it('escucha en 127.0.0.1 por defecto', async () => {
     result = await bootstrap({
       port: 0,
