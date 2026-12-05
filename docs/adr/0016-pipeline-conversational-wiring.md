@@ -248,3 +248,15 @@ Enmienda, implementada en el mismo PR. Cumple el §2 del [ADR 0036](0036-turnos-
 - **La voz.** `dispatchTTS` recibe la señal: si se dispara antes de emitir la voz, no hay `tts:audio` y sale `tts:audio-ended`, igual que cuando falla toda la cadena. El turno acaba como `cancelled` aunque su texto ya se hubiera entregado, y tampoco entonces emite `turn:measured`. No espera a que la síntesis termine: una voz que se quede colgada no retiene al turno ni a la cola.
 
 **Queda para el último PR de IN-1:** no emitir la voz de un turno que el dueño dejó atrás, y los cambios del cliente.
+
+## Nota 2026-12-05 — errores según el origen del turno
+
+Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §7; es parte del paso IN-4 del [plan de mejora](../plan-mejora-2026-11.md). Lo que sigue vale para el turno que abre Shiro (`packages/core-host/src/initiative/own-turn.ts`); el turno del dueño no cambia.
+
+- **Falla en silencio.** Si el modelo falla o devuelve un texto vacío, queda una línea en el log y `turn:ended` con `failed`. No sale `llm:failed`, no se dice la frase de error, no se prueba el otro modelo y no se reintenta. Nadie preguntó nada: una disculpa en voz alta sería ruido.
+- **Puede callar.** Si el modelo contesta `silent`, no se emite ni se guarda nada y el turno acaba como `silent`.
+- **Se descarta si llega cualquier otra cosa** antes de entregar su texto: un mensaje del dueño, un aviso del sistema o `turn:cancel`. Acaba como `cancelled`, sin emitir ni guardar nada. Con el texto ya entregado, solo un mensaje del dueño o una cancelación le quitan la voz.
+- **No lleva `router:routed` ni `turn:measured`**, y no guarda ninguna entrada del dueño. El cliente no enseña nada hasta que llega `llm:responded`, que trae `origin: 'shiro'` y el disparo.
+- **Antes de abrirlo se comprueba**, por este orden, que el regulador admite ese tipo de disparo, que el tope de gasto no se alcanzó (y que se sabe cuánto se lleva gastado), que hay algún cliente conectado y que la cola está vacía. Si algo no se cumple, no hay turno ni evento.
+
+**Queda para IN-5:** quién llama a esa función. En IN-4 no hay disparos, así que Shiro todavía no habla por su cuenta.

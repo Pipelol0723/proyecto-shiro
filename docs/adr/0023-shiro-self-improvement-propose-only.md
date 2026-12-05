@@ -242,3 +242,11 @@ Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-prop
 - **La sesión de self-dev sigue sin ser un turno**: no para la cola mientras trabaja. Sus dos aprobaciones tampoco llevan `turnId`.
 - **La sesión no espera a que el reporte se diga.** Lo deja en la cola y termina: guarda su resultado y queda libre para otra propuesta, aunque el reporte tenga un turno del dueño delante.
 - Si el servidor se cierra con el reporte esperando en la cola, no se dice ni se guarda. El resultado de la sesión sí queda en la memoria, como antes.
+
+## Nota 2026-12-05 — ya hay algo de fondo, y no es self-dev
+
+Nota, sin cambio en este ADR. La anuncia el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §12; es parte del paso IN-4 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **Este ADR dice que Shiro no opera en un bucle de fondo.** Desde IN-4 existe en el servidor la pieza que abre turnos sin que el dueño escriba: la iniciativa. No es el bucle que este ADR aplaza: no mira el repositorio, los logs ni el estado buscando qué arreglar.
+- **Un turno propio no puede arrancar self-dev.** No lleva herramientas (nota de esta fecha en el [ADR 0022](0022-shiro-agentic-tools-fs-shell.md)), así que no tiene `selfdev:propose`. Arrancar una sesión sigue siendo cosa del dueño, en un turno suyo.
+- **Proponer de palabra una mejora de sí misma**, por su cuenta, es del paso IN-9 y tendrá su propia nota.

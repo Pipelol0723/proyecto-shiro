@@ -228,3 +228,11 @@ Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propi
 - A diferencia del permiso que retira otro mensaje, aquí **no queda turno `tool` en la memoria**: el turno se paró, la acción no llegó a intentarse y el modelo ya no contesta.
 - **Sin resolver, igual que en la nota anterior:** la ventana de permiso del cliente sigue abierta hasta que se pulsa. Se cierra sola en el último PR de IN-1.
 - **Frontera de confianza (SEC-16):** cualquier cliente del bus puede cancelar un turno. Como con `user:message`, solo sirve para que una acción **no** se ejecute.
+
+## Nota 2026-12-05 — un turno propio no lleva herramientas
+
+Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §7; es parte del paso IN-4 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **El turno que abre Shiro llama al modelo con `generate`, nunca con `generateWithTools`**: no recibe ninguna herramienta, tampoco las de lectura. Su contexto lleva la memoria, que todavía entra sin separar de las instrucciones (SEC-17), y puede no haber nadie mirando para aprobar.
+- **No hay aprobaciones que pedir**, así que un turno propio nunca abre la ventana de permiso.
+- Se vuelve a decidir en IN-8, con los tres modos de autonomía.
