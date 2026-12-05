@@ -8,8 +8,9 @@
  * Ver ADR 0016 (wiring) y ADR 0017 (memoria).
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EventBus, Logger } from '@proyecto-shiro/core';
+import { UsageLedger } from '@proyecto-shiro/core/node';
 import type {
   EventMap,
   IAvatarModule,
@@ -27,6 +28,7 @@ import type {
 } from '@proyecto-shiro/core';
 import { wireConversationFlow } from '../../src/pipeline/conversation-flow.js';
 import { AudioCache } from '../../src/audio/audio-cache.js';
+import { createUsageMeter } from '../../src/usage/usage-meter.js';
 
 function makeLogger(): Logger {
   return new Logger('error', { module: 'flow-test' });
@@ -1154,17 +1156,33 @@ describe('wireConversationFlow — primer audio', () => {
 
 describe('wireConversationFlow — la voz dice de qué turno es', () => {
   it.each([
-    ['de una respuesta', (): Partial<LoadedModules> => ({})],
-    [
-      'de la frase de error',
-      (): Partial<LoadedModules> => ({ llmLocal: makeLLM('llm:roto', { fail: true }) }),
-    ],
-  ])('la voz %s lleva el turnId de su turno', async (_name, overrides) => {
-    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    ['de una respuesta', false],
+    ['de la frase de error', true],
+  ])('la voz %s lleva el turnId y el turno anota el gasto en user', async (_name, fail) => {
+    const logger = makeLogger();
+    const bus = new EventBus<EventMap>({ logger });
     const cache = new AudioCache();
+    const ledger = new UsageLedger({ dbPath: ':memory:' });
+    onTestFinished(() => ledger.close());
+    const prices = {
+      llm: { mock: { input_usd_per_mtok: 1, output_usd_per_mtok: 0 } },
+      tts: { paid: { usd_per_1k_chars: 1 } },
+    };
+    const usage = createUsageMeter({ bus, ledger, logger, prices, capUsd: 5 });
+    const reported = vi.fn();
+    bus.on('usage:reported', reported);
+    const llmLocal = makeLLM('llm:mock', { fail });
+    const generate = llmLocal.generate;
+    const tokens = { provider: 'mock', model: 'mock', inputTokens: 1e6, outputTokens: 0 };
+    llmLocal.generate = (request) => {
+      request.onUsage?.(tokens);
+      return generate(request);
+    };
+    const audio = { audio: Buffer.from([1]), mimeType: 'audio/mpeg' };
     const tts: ITTSModule = {
       id: 'tts:mock',
-      synthesize: () => Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+      synthesize: () =>
+        Promise.resolve({ ...audio, usage: { provider: 'paid', characters: 1000 } }),
     };
     const accepted: EventMap['turn:accepted'][] = [];
     const audios: EventMap['tts:audio'][] = [];
@@ -1176,17 +1194,23 @@ describe('wireConversationFlow — la voz dice de qué turno es', () => {
     });
     const dispose = wireConversationFlow({
       bus,
-      modules: makeModules({ tts, ...overrides() }),
+      modules: makeModules({ tts, llmLocal }),
       systemPrompt: 'Eres Shiro.',
       logger: makeLogger(),
       simulationSpeed: 0,
       audioCache: cache,
+      usage,
     });
 
     await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
     expect(accepted).toHaveLength(1);
     expect(audios.map((audio) => audio.turnId)).toEqual([accepted[0]?.turnId]);
+    expect(ledger.monthSummary().rows).toMatchObject([
+      { origin: 'user', kind: 'llm', usd: 1 },
+      { origin: 'user', kind: 'tts', usd: 1 },
+    ]);
+    expect(reported).toHaveBeenCalledTimes(1);
 
     cache.stop();
     dispose();

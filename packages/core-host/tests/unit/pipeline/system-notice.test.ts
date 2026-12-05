@@ -9,21 +9,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@proyecto-shiro/core';
 import type { EventMap, ITTSModule } from '@proyecto-shiro/core';
+import { UsageLedger } from '@proyecto-shiro/core/node';
 import { AudioCache } from '../../../src/audio/audio-cache.js';
 import { createSystemNotice } from '../../../src/pipeline/system-notice.js';
 import { createTurnQueue } from '../../../src/pipeline/turn-queue.js';
+import { createUsageMeter } from '../../../src/usage/usage-meter.js';
 import { deferred, makeLogger, type Deferred } from '../../helpers/pipeline-fakes.js';
 
 /** Deja correr lo que ya esté listo para ejecutarse. */
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
+const audio = { audio: Buffer.from([1]), mimeType: 'audio/mpeg' };
 const tts: ITTSModule = {
   id: 'tts:mock',
-  synthesize: () => Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+  synthesize: () => Promise.resolve({ ...audio, usage: { provider: 'paid', characters: 1000 } }),
 };
 
-function setup(audioCache?: AudioCache, onSave?: () => void) {
-  const bus = new EventBus<EventMap>({ logger: makeLogger() });
+function setup(audioCache?: AudioCache, onSave?: () => void, ledger?: UsageLedger) {
+  const logger = makeLogger();
+  const bus = new EventBus<EventMap>({ logger });
+  const prices = { llm: {}, tts: { paid: { usd_per_1k_chars: 1 } } };
+  const usage = ledger && createUsageMeter({ bus, ledger, logger, prices, capUsd: 5 });
   const log: string[] = [];
   const accepted: EventMap['turn:accepted'][] = [];
   const ended: EventMap['turn:ended'][] = [];
@@ -57,6 +63,7 @@ function setup(audioCache?: AudioCache, onSave?: () => void) {
     userId: 'u1',
     simulationSpeed: 0,
     logger: makeLogger(),
+    usage,
     onDelivered: (text) => {
       onSave?.();
       log.push(`saved ${text}`);
@@ -123,14 +130,17 @@ describe('aviso del sistema', () => {
     expect(log.at(-1)).toBe('ended system replied');
   });
 
-  it('la voz del aviso lleva su turnId', async () => {
+  it('la voz del aviso lleva su turnId y se anota en system', async ({ onTestFinished }) => {
     const cache = new AudioCache();
-    const { notice, accepted, audios } = setup(cache);
+    const ledger = new UsageLedger({ dbPath: ':memory:' });
+    onTestFinished(() => ledger.close());
+    const { notice, accepted, audios } = setup(cache, undefined, ledger);
 
     await notice('Terminé.', 'neutral');
 
     expect(accepted).toHaveLength(1);
     expect(audios.map((audio) => audio.turnId)).toEqual([accepted[0]?.turnId]);
+    expect(ledger.monthSummary().rows).toMatchObject([{ origin: 'system', kind: 'tts', usd: 1 }]);
     cache.stop();
   });
 
