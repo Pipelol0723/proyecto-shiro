@@ -135,7 +135,12 @@ describe('GeminiTTS', () => {
       response_format: { type: 'audio' },
       generation_config: { speech_config: [{ voice: VOICE }] },
     });
-    expect(res.usage).toEqual({ provider: 'gemini', model: 'gemini-3.8-flash-tts', characters: 7 });
+    expect(res.usage).toEqual({
+      provider: 'gemini',
+      model: 'gemini-3.8-flash-tts',
+      characters: 7,
+      seconds: 1,
+    });
   });
 
   it('no envía annotations', async () => {
