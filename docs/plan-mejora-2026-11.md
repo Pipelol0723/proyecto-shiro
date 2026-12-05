@@ -136,13 +136,13 @@ Leyenda: **effort** S/M/L. **Quién:** `agente` (Claude escribe y Pipe revisa), 
 
 **Lo que el orden no cambia.** No aprueba nada por sí solo. Las Fases 3 y 4 siguen sin aprobar, los bloques 2 a 6 de la iniciativa se aprueban uno a uno y cada ADR nuevo lo acepta el dueño antes que su código. Las reglas de trabajo son las mismas: PRs pequeños, test rojo antes que el arreglo y `npm run verify` antes de subir.
 
-**Qué es propuesta del agente.** Los pasos de los puestos 3, 4, 6 y 7, que no tenían pasos en este plan; cómo se resuelven los cruces entre puestos; y la lectura de los puestos 5 y 8. El dueño corrige lo que no encaje.
+**Qué es propuesta del agente.** Los pasos de los puestos 3, 4, 6 y 7, que no tenían pasos en este plan, y cómo se resuelven los cruces entre puestos. El dueño corrige lo que no encaje. La lectura de los puestos 5 y 8 también lo era, y el dueño la confirmó el 2026-12-05.
 
 **Cruces entre puestos.** El orden choca en algunos sitios con lo que cada paso necesita antes:
 
 - **La iniciativa pide ítems de fases que van después.** IN-7 pide P-33 (Fase 4). IN-8 pide P-27, P-26a y P-26b (Fase 3). SE-1 y el botón de pánico de los directos piden P-22 (Fase 3). D-1 pide P-39 (Fase 5). Propuesta: cuando llegue el paso, adelantar solo ese ítem, con el visto bueno expreso del dueño para ese ítem; el resto de su fase se queda en su puesto. Sin ese visto bueno vale la regla general: ningún P-xx se ejecuta con su fase sin aprobar. Es lo que ya decía la vía: aprobar un bloque incluye decidir si se adelantan.
 - **El bloque 5 de la iniciativa va con los puestos 11 y 12.** La vida propia del avatar depende de AV-3 y AV-4 y de los gestos del prototipo. IN-10, que Shiro decida dormirse, pide AV-5 y espera con ellos. VP-5, el último paso del bloque, es la vida en el escritorio del overlay: va en el puesto 3, como OV-5.
-- **Los puestos 5 y 8 son en buena parte lo mismo.** La Fase 3 es el trabajo de seguridad de self-dev y de las herramientas. Lectura del agente, por confirmar: el puesto 5 es su núcleo, que acaba volviendo a encender self-dev, y el puesto 8, sus recortables.
+- **Los puestos 5 y 8 son en buena parte lo mismo.** La Fase 3 es el trabajo de seguridad de self-dev y de las herramientas. Lectura del agente, que el dueño confirmó el 2026-12-05: el puesto 5 es su núcleo, que acaba volviendo a encender self-dev, y el puesto 8, sus recortables.
 - **La «libertad total» de IN-8 pide el token** (P-40), que está aplazado: IN-8 entrega los otros dos modos.
 - **D-2 pide, casi seguro, la respuesta por frases**, que el plan dejó para después de medir la latencia y que en este orden es una idea del puesto 9: se decide al aprobar el bloque 6.
 - **RD-8 enseña la lista de modelos del avatar**, pero cambiarlos es AV-3 (puesto 11): hasta entonces es de solo lectura.
