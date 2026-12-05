@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ModulesConfigSchema } from '../../../src/config/schemas.js';
 
-function baseConfig(tts: Record<string, unknown>): unknown {
+function baseConfig(tts: Record<string, unknown>) {
   const slot = (active: string): Record<string, unknown> => ({ active });
   return {
     version: 1,
@@ -38,5 +38,35 @@ describe('ModulesConfigSchema · slot tts', () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.modules.tts.providers).toBeUndefined();
+  });
+});
+
+describe('ModulesConfigSchema · precios e iniciativa', () => {
+  const base = baseConfig({ active: 'SystemTTS' });
+
+  it.each([{}, { usage: {}, initiative: {} }])('aplica los valores por defecto a %j', (blocks) => {
+    const config = ModulesConfigSchema.parse({ ...base, ...blocks });
+    expect(config.usage.prices).toEqual({ llm: {}, tts: {} });
+    expect(config.initiative.monthly_cap_usd).toBe(10);
+  });
+
+  it.each([
+    { llm: { model: { input_usd_per_mtok: -1, output_usd_per_mtok: 0 } } },
+    { tts: { gemini: { usd_per_minute: -1 } } },
+    { tts: { elevenlabs: { usd_per_1k_chars: Infinity } } },
+    { checked_on: '05/12/2026' },
+    { llm: { '': { input_usd_per_mtok: 1, output_usd_per_mtok: 1 } } },
+  ])('rechaza una tabla de precios inválida', (prices) => {
+    expect(ModulesConfigSchema.safeParse({ ...base, usage: { prices } }).success).toBe(false);
+  });
+
+  it.each([-1, Infinity])('rechaza un tope mensual de %s', (monthly_cap_usd) => {
+    const result = ModulesConfigSchema.safeParse({ ...base, initiative: { monthly_cap_usd } });
+    expect(result.success).toBe(false);
+  });
+
+  it('acepta y conserva ajustes futuros de iniciativa', () => {
+    const initiative = { monthly_cap_usd: 20, future_setting: true };
+    expect(ModulesConfigSchema.parse({ ...base, initiative }).initiative).toEqual(initiative);
   });
 });

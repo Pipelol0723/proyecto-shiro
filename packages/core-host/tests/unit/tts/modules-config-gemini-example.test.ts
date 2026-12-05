@@ -78,9 +78,13 @@ describe('ejemplo comentado de la cadena Gemini en modules.config.yaml', () => {
     expect(seen.ElevenLabsTTS?.voice_id).not.toBe('');
   });
 
-  it('el YAML real mantiene ElevenLabsTTS como activo', () => {
+  it('el YAML real mantiene ElevenLabsTTS como activo y trae precios', () => {
     const logger = new Logger('error', { module: 'test' });
     const config = new ConfigLoader({ logger }).loadModulesConfig(REAL_CONFIG);
     expect(config.modules.tts.active).toBe('ElevenLabsTTS');
+    expect(config.usage.prices.llm['claude-sonnet-4-6']).toEqual({
+      input_usd_per_mtok: 3,
+      output_usd_per_mtok: 15,
+    });
   });
 });

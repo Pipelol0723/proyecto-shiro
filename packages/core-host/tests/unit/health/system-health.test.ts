@@ -7,6 +7,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { ModulesConfigSchema } from '@proyecto-shiro/core';
 import type { ModulesConfig } from '@proyecto-shiro/core';
 import {
   checkSystemHealth,
@@ -27,7 +28,7 @@ function makeConfig(overrides?: {
   localActive?: string;
   routerActive?: string;
 }): ModulesConfig {
-  return {
+  return ModulesConfigSchema.parse({
     version: 1,
     modules: {
       llm: {
@@ -58,7 +59,7 @@ function makeConfig(overrides?: {
       tools: { active: 'ToolsRegistry', config: {} },
     },
     character: { file: 'x.yaml' },
-  };
+  });
 }
 
 /**
