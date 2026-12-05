@@ -19,6 +19,9 @@ export { CharacterLoader, CharacterValidationError } from './character/character
 export { LocalMemory } from './modules/memory/local-memory.js';
 export type { LocalMemoryOptions } from './modules/memory/local-memory.js';
 
+export { UsageLedger } from './usage/usage-ledger.js';
+export type { UsageLedgerOptions, UsageMonthRow, UsageMonthSummary } from './usage/usage-ledger.js';
+
 // LettaMemory usa el SDK de Letta (`@letta-ai/letta-client`) — server-side,
 // fuera del bundle browser. Ver ADR 0018.
 export {
