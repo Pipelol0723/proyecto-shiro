@@ -609,3 +609,14 @@ Cumple el §4 y la parte de contexto del §7. El detalle y lo que falta por prob
 - **`visible` es la visibilidad de la página** que da el navegador (`document.visibilityState`): lo normal es que una ventana minimizada no cuente y que una tapada por otra sí, pero lo decide él. Es la «señal floja» que ya describe el §4.
 - **El mensaje a medias deja de contar a los dos minutos de empezar**, aunque otro informe lo repita, y vuelve a contar si pasa por «no».
 - **La presencia todavía no la usa nadie**: el servidor guarda el último informe, calcula «conectado» y «delante» cuando se le pregunta y lo expone en el arranque para IN-4 e IN-5. La nota que pedía la tabla de enmiendas para el [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md) va en este mismo PR.
+
+## Nota 2026-12-05 — IN-3 queda hecho
+
+Cumple la parte de contar y de enseñar del §9. Lo que pasa al alcanzar el tope (ni un turno espontáneo más y los encargos sin gasto) llega con el turno propio, en IN-4: hasta entonces el tope solo se informa. El detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+- **Los precios viven en la configuración** (`usage.prices`, con la fecha en que se comprobaron) y el tope en `initiative.monthly_cap_usd`. No hay precios en el código: una llamada de pago cuyo modelo no esté en la tabla se cuenta aparte, como «sin precio», y el informe lo dice. El precio de un modelo se busca por su nombre exacto y, si no está, por el prefijo más largo de la tabla; el de la voz, por proveedor.
+- **El libro es una tabla propia, `usage_monthly`, en el SQLite de la memoria local** (§6), con su propia conexión. No toca la versión del esquema ni las tablas de la memoria. Lleva una fila por mes, origen, tipo, proveedor y modelo; el mes es el de la hora local.
+- **Anotar nunca rompe un turno.** Si una anotación falla, se avisa una vez y los informes salen marcados como incompletos hasta que el servidor se reinicie: la marca vive en memoria, no en el libro. Leer sí puede fallar, y decide quien pregunta: IN-4 podrá negarse a abrir un turno propio sin ese dato.
+- **La voz se anota cuando el proveedor contesta**, la espere o no el turno; si llega con el turno ya cerrado, sale en el informe siguiente. Una llamada que falla o se corta sin decir lo que consumió no se anota, como ya prevé el §9.
+- **Las sesiones de self-dev anotan a nombre del dueño**, que es quien las aprueba, y los avisos del sistema van aparte. Ninguno de los dos cuenta para el tope de los turnos propios.
+- **`usage:reported` lleva algo más de lo que resumía la tabla de eventos**: si se alcanzó el tope, cuántas llamadas no tenían precio, si se perdió alguna anotación y la fecha de los precios.
