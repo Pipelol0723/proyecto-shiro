@@ -120,7 +120,8 @@ describe('GeminiTTS', () => {
 
   it('envía x-goog-api-key, modelo, voz y response_format audio', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(audioBody(makeWav(1))));
-    await makeTts().synthesize({ text: SPOKEN });
+    const text = 'Adiós 😀';
+    const res = await makeTts().synthesize({ text });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
@@ -130,10 +131,11 @@ describe('GeminiTTS', () => {
     expect(headers['Content-Type']).toBe('application/json');
     expect(JSON.parse(init.body as string)).toEqual({
       model: 'gemini-3.8-flash-tts',
-      input: [{ type: 'user_input', content: [{ type: 'text', text: SPOKEN }] }],
+      input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
       response_format: { type: 'audio' },
       generation_config: { speech_config: [{ voice: VOICE }] },
     });
+    expect(res.usage).toEqual({ provider: 'gemini', model: 'gemini-3.8-flash-tts', characters: 7 });
   });
 
   it('no envía annotations', async () => {

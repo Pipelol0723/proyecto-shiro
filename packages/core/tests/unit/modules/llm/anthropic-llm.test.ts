@@ -28,7 +28,7 @@ function makeMockClient(mockCreate: ReturnType<typeof vi.fn>): Anthropic {
 /** Builder de un `Anthropic.Message` mínimo válido. */
 function makeMockMessage(
   content: Anthropic.Message['content'],
-  usage = { input_tokens: 10, output_tokens: 20 },
+  usage: Partial<Anthropic.Message['usage']> = {},
 ): Anthropic.Message {
   return {
     id: 'msg_test',
@@ -38,7 +38,13 @@ function makeMockMessage(
     content,
     stop_reason: 'tool_use',
     stop_sequence: null,
-    usage: { ...usage, cache_creation_input_tokens: null, cache_read_input_tokens: null },
+    usage: {
+      input_tokens: 10,
+      output_tokens: 20,
+      cache_creation_input_tokens: null,
+      cache_read_input_tokens: null,
+      ...usage,
+    },
   } as unknown as Anthropic.Message;
 }
 
@@ -238,16 +244,49 @@ describe('AnthropicLLM', () => {
             input: { text: 'hola tú', emotion: 'divertida' },
           },
         ],
-        { input_tokens: 50, output_tokens: 30 },
+        {
+          input_tokens: 50,
+          output_tokens: 30,
+          cache_creation_input_tokens: 4,
+          cache_read_input_tokens: 6,
+        },
       ),
     );
 
-    const llm = new AnthropicLLM({}, makeDeps(), { client: mockClient });
-    const result = await llm.generate({ text: 'hola' });
+    const llm = new AnthropicLLM({ model: 'otro' }, makeDeps(), { client: mockClient });
+    const onUsage = vi.fn();
+    const result = await llm.generate({ text: 'hola', onUsage });
 
+    expect(onUsage).toHaveBeenCalledOnce();
+    expect(onUsage).toHaveBeenCalledWith({
+      provider: 'anthropic',
+      model: 'claude-sonnet-4-6',
+      inputTokens: 60,
+      outputTokens: 30,
+    });
     expect(result.text).toBe('hola tú');
     expect(result.emotion).toBe('divertida');
     expect(result.tokensUsed).toBe(80);
+    await expect(llm.generate({ text: 'hola' })).resolves.toEqual(result);
+  });
+
+  it('generate conserva la respuesta si onUsage lanza', async () => {
+    mockCreate.mockResolvedValue(makeMockMessage([]));
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const llm = new AnthropicLLM({}, makeDeps(), { client: mockClient });
+    const onUsage = vi.fn(() => {
+      throw new Error('fallo del consumidor');
+    });
+
+    try {
+      await expect(llm.generate({ text: 'hola', onUsage })).resolves.toMatchObject({
+        tokensUsed: 30,
+      });
+      expect(onUsage).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith('falló el callback onUsage');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('generate degrada a neutral si la emoción del tool_use no está en el enum', async () => {
@@ -322,17 +361,40 @@ describe('AnthropicLLM', () => {
           toolUse('tu_2', 'respond', { text: 'dice hola', emotion: 'divertida' }),
         );
       const executeTool = vi.fn(() => Promise.resolve({ ok: true, output: 'hola' }));
+      const onUsage = vi.fn();
 
       const llm = new AnthropicLLM({}, makeDeps(), { client: mockClient });
       const result = await llm.generateWithTools(
-        { text: 'lee notas.txt' },
+        { text: 'lee notas.txt', onUsage },
         { tools: [toolDef], executeTool },
       );
 
       expect(executeTool).toHaveBeenCalledWith('fs_read', { path: 'notas.txt' });
       expect(mockCreate).toHaveBeenCalledTimes(2);
+      expect(onUsage).toHaveBeenCalledTimes(2);
+      expect(result.tokensUsed).toBe(60);
       expect(result.text).toBe('dice hola');
       expect(result.emotion).toBe('divertida');
+    });
+
+    it('avisa del consumo de la primera vuelta antes de que falle la segunda', async () => {
+      const onUsage = vi.fn();
+      mockCreate
+        .mockResolvedValueOnce(toolUse('tu_1', 'fs_read', { path: 'notas.txt' }))
+        .mockImplementationOnce(() => {
+          expect(onUsage).toHaveBeenCalledOnce();
+          return Promise.reject(new Error('fallo de la segunda vuelta'));
+        });
+      const llm = new AnthropicLLM({}, makeDeps(), { client: mockClient });
+      const executeTool = vi.fn(() => Promise.resolve({ ok: true, output: 'hola' }));
+
+      await expect(
+        llm.generateWithTools(
+          { text: 'lee notas.txt', onUsage },
+          { tools: [toolDef], executeTool },
+        ),
+      ).rejects.toHaveProperty('cause.message', 'fallo de la segunda vuelta');
+      expect(onUsage).toHaveBeenCalledOnce();
     });
 
     it('responde directo (respond) sin usar tools', async () => {
@@ -557,13 +619,17 @@ describe('AnthropicLLM — tope de tiempo de cada llamada', () => {
 
     it('si la señal se dispara con la llamada en marcha, corta la del SDK y falla en el acto', async () => {
       vi.useFakeTimers();
-      // Como el SDK en la pausa entre dos reintentos: no acaba ni cortada.
       const create: ReturnType<typeof vi.fn> = vi.fn();
-      create.mockImplementation(() => new Promise(() => undefined));
+      let deliver: (message: Anthropic.Message) => void = () => undefined;
+      const response = new Promise<Anthropic.Message>((resolve) => {
+        deliver = resolve;
+      });
+      create.mockReturnValue(response);
       const llm = new AnthropicLLM({}, makeDeps(), { client: makeMockClient(create) });
       const cancel = new AbortController();
+      const onUsage = vi.fn();
 
-      const call = track(llm.generate({ text: 'hola', signal: cancel.signal }));
+      const call = track(llm.generate({ text: 'hola', signal: cancel.signal, onUsage }));
       expect(create).toHaveBeenCalledTimes(1);
       cancel.abort();
       await vi.advanceTimersByTimeAsync(0);
@@ -575,6 +641,11 @@ describe('AnthropicLLM — tope de tiempo de cada llamada', () => {
       const sent = create.mock.calls[0]?.[1] as { signal: AbortSignal };
       expect(sent.signal.aborted).toBe(true);
       expect(vi.getTimerCount()).toBe(0);
+      expect(onUsage).not.toHaveBeenCalled();
+
+      deliver(respond());
+      await response;
+      expect(onUsage).toHaveBeenCalledOnce();
     });
 
     it('una llamada que contesta deja de escuchar la señal', async () => {

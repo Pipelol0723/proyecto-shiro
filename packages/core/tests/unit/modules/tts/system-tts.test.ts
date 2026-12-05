@@ -134,7 +134,7 @@ describe('SystemTTS', () => {
     });
 
     it('devuelve el buffer leído del archivo y mimeType audio/wav', async () => {
-      const { say } = makeFakeSay();
+      const { say, calls } = makeFakeSay();
       const audio = Buffer.from('RIFF....WAVEfmt ');
       const tts = new SystemTTS({}, makeDeps(), {
         say,
@@ -143,10 +143,12 @@ describe('SystemTTS', () => {
         makeTempPath: () => '/tmp/test.wav',
       });
 
-      const res = await tts.synthesize({ text: 'hola' });
+      const res = await tts.synthesize({ text: 'Adiós 😀' });
 
       expect(res.audio).toBe(audio);
       expect(res.mimeType).toBe('audio/wav');
+      expect(calls[0]?.text).toBe('Adiós 😀');
+      expect(res.usage).toEqual({ provider: 'system', characters: 7 });
     });
 
     it('borra el archivo temporal tras leerlo (cleanup)', async () => {

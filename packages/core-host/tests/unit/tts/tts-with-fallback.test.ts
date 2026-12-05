@@ -38,13 +38,18 @@ describe('TtsWithFallback', () => {
   it('cae al fallback cuando el primary lanza', async () => {
     const primary = makeTts('p', { fail: new Error('cuota') });
     const fallback = makeTts('f', {
-      response: { audio: Buffer.from('F'), mimeType: 'audio/wav' },
+      response: {
+        audio: Buffer.from('F'),
+        mimeType: 'audio/wav',
+        usage: { provider: 'system', characters: 4 },
+      },
     });
     const tts = new TtsWithFallback({ primary, fallbacks: [fallback], logger: makeLogger() });
 
     const res = await tts.synthesize({ text: 'hola' });
     expect(res.audio.toString()).toBe('F');
     expect(res.mimeType).toBe('audio/wav');
+    expect(res.usage).toEqual({ provider: 'system', characters: 4 });
   });
 
   it('itera por todos los fallbacks hasta uno exitoso', async () => {
