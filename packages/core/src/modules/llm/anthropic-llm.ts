@@ -38,6 +38,7 @@ import type { Logger } from '../../core/logger.js';
 import type { ModuleDeps } from '../../core/module-loader.js';
 import { type Emotion, EMOTIONS, isEmotion } from '../../types/emotions.js';
 import type { TurnFailureReason } from '../../types/turn-failure.js';
+import { reportUsage } from './report-usage.js';
 
 // ─── Schema de config ─────────────────────────────────────────────────
 
@@ -208,6 +209,7 @@ export class AnthropicLLM implements ILLMModule {
       this.config.max_tokens,
       'AnthropicLLM: fallo al llamar a la API',
       request.signal,
+      request.onUsage,
       (signal) =>
         client.messages.create(
           {
@@ -248,6 +250,7 @@ export class AnthropicLLM implements ILLMModule {
     maxTokens: number,
     failureMessage: string,
     cancel: AbortSignal | undefined,
+    onUsage: LLMRequest['onUsage'],
     call: (signal: AbortSignal) => Promise<Anthropic.Message>,
   ): Promise<Anthropic.Message> {
     if (cancel?.aborted === true) {
@@ -276,6 +279,16 @@ export class AnthropicLLM implements ILLMModule {
       const request = call(controller.signal);
       // La llamada cortada acaba fallando por su cuenta, ya sin nadie esperándola.
       void request.catch(() => undefined);
+      if (onUsage !== undefined) {
+        // Se avisa en cuanto llega la respuesta, antes de devolverla; y si llega
+        // después del corte, lo que consumió se avisa igual.
+        void request.then(
+          (response) => {
+            this.reportMessageUsage(response, onUsage);
+          },
+          () => undefined,
+        );
+      }
       return await Promise.race([request, stopped]);
     } catch (err) {
       if (err instanceof AnthropicLLMError) throw err;
@@ -284,6 +297,24 @@ export class AnthropicLLM implements ILLMModule {
       clearTimeout(timer);
       cancel?.removeEventListener('abort', onCancel);
     }
+  }
+
+  private reportMessageUsage(response: Anthropic.Message, onUsage: LLMRequest['onUsage']): void {
+    const { usage } = response;
+    if (usage == null) return;
+    reportUsage(
+      onUsage,
+      {
+        provider: 'anthropic',
+        model: response.model ?? this.config.model,
+        inputTokens:
+          usage.input_tokens +
+          (usage.cache_creation_input_tokens ?? 0) +
+          (usage.cache_read_input_tokens ?? 0),
+        outputTokens: usage.output_tokens,
+      },
+      this.logger,
+    );
   }
 
   /**
@@ -332,6 +363,7 @@ export class AnthropicLLM implements ILLMModule {
         maxTokens,
         'AnthropicLLM: fallo al llamar a la API (tool loop)',
         request.signal,
+        request.onUsage,
         (signal) =>
           client.messages.create(
             {

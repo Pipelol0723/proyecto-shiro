@@ -26,6 +26,7 @@ import type { ModuleDeps } from '../../core/module-loader.js';
 import type { Character } from '../../character/schema.js';
 import type { ITTSModule, TTSRequest, TTSResponse } from '../../interfaces/ITTSModule.js';
 import type { Emotion } from '../../types/emotions.js';
+import { countCodePoints } from './count-code-points.js';
 import { parseWav } from './wav.js';
 
 export const GeminiTTSConfigSchema = z.object({
@@ -239,7 +240,12 @@ export class GeminiTTS implements ITTSModule {
       );
     }
     this.recordUsage(info.durationMs / 1000);
-    return { audio, mimeType: 'audio/wav', duration: info.durationMs };
+    return {
+      audio,
+      mimeType: 'audio/wav',
+      duration: info.durationMs,
+      usage: { provider: 'gemini', model: body.model, characters: countCodePoints(textItem.text) },
+    };
   }
 
   /**

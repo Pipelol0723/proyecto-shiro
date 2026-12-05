@@ -149,7 +149,7 @@ describe('ElevenLabsTTS', () => {
       const tts = new ElevenLabsTTS({ voice_id: 'voice-123' }, makeDeps(), {
         apiKey: 'sk-test',
       });
-      await tts.synthesize({ text: 'hola Shiro' });
+      const res = await tts.synthesize({ text: 'Adiós 😀' });
 
       expect(fetchSpy).toHaveBeenCalledOnce();
       const [url, init] = fetchSpy.mock.calls[0]!;
@@ -165,8 +165,13 @@ describe('ElevenLabsTTS', () => {
         model_id: string;
         voice_settings: Record<string, number | boolean>;
       };
-      expect(body.text).toBe('hola Shiro');
+      expect(body.text).toBe('Adiós 😀');
       expect(body.model_id).toBe('eleven_multilingual_v2');
+      expect(res.usage).toEqual({
+        provider: 'elevenlabs',
+        model: 'eleven_multilingual_v2',
+        characters: 7,
+      });
       expect(body.voice_settings).toEqual({
         stability: 0.75, // default_stability sin emoción
         similarity_boost: 0.78,

@@ -30,6 +30,7 @@ import type { Logger } from '../../core/logger.js';
 import type { ModuleDeps } from '../../core/module-loader.js';
 import type { ITTSModule, TTSRequest, TTSResponse } from '../../interfaces/ITTSModule.js';
 import type { Emotion } from '../../types/emotions.js';
+import { countCodePoints } from './count-code-points.js';
 
 // ─── Schema de config ─────────────────────────────────────────────────
 
@@ -194,7 +195,16 @@ export class ElevenLabsTTS implements ITTSModule {
     cancel?.addEventListener('abort', abort, { once: true });
     const timeout = setTimeout(abort, this.config.timeout_ms);
     try {
-      return await this.requestAudio(url, JSON.stringify(body), this.apiKey, controller.signal);
+      const json = JSON.stringify(body);
+      const result = await this.requestAudio(url, json, this.apiKey, controller.signal);
+      return {
+        ...result,
+        usage: {
+          provider: 'elevenlabs',
+          model: body.model_id,
+          characters: countCodePoints(body.text),
+        },
+      };
     } finally {
       clearTimeout(timeout);
       cancel?.removeEventListener('abort', abort);

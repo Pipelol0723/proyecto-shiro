@@ -38,6 +38,7 @@ import {
   misnamedOllamaOption,
   salvageTruncatedText,
 } from './ollama-options.js';
+import { reportUsage } from './report-usage.js';
 
 // ─── Schema de config ─────────────────────────────────────────────────
 
@@ -115,6 +116,11 @@ const OllamaChatResponseSchema = z.object({
   done_reason: z.string().optional(),
   eval_count: z.number().optional(),
   prompt_eval_count: z.number().optional(),
+});
+
+const OllamaUsageSchema = z.object({
+  prompt_eval_count: OllamaChatResponseSchema.shape.prompt_eval_count.catch(undefined),
+  eval_count: OllamaChatResponseSchema.shape.eval_count.catch(undefined),
 });
 
 /** Schema que le pasamos a Ollama para forzar el formato de salida. */
@@ -246,6 +252,26 @@ export class OllamaLLM implements ILLMModule {
     } finally {
       clearTimeout(timeout);
       cancel?.removeEventListener('abort', onCancel);
+    }
+
+    if (request.onUsage !== undefined) {
+      // Los recuentos se pueden aprovechar aunque el mensaje no sea válido.
+      const usage = OllamaUsageSchema.safeParse(raw);
+      if (usage.success) {
+        const { prompt_eval_count, eval_count } = usage.data;
+        if (prompt_eval_count !== undefined || eval_count !== undefined) {
+          reportUsage(
+            request.onUsage,
+            {
+              provider: 'ollama',
+              model: body.model,
+              inputTokens: prompt_eval_count ?? 0,
+              outputTokens: eval_count ?? 0,
+            },
+            this.logger,
+          );
+        }
+      }
     }
 
     const parsed = OllamaChatResponseSchema.safeParse(raw);

@@ -172,16 +172,52 @@ describe('OllamaLLM', () => {
       mockResponse({
         message: { role: 'assistant', content: '{"text":"hola tú","emotion":"divertida"}' },
         done: true,
+        prompt_eval_count: 19,
         eval_count: 42,
       }),
     );
 
     const llm = new OllamaLLM({ model: 'm' }, makeDeps());
-    const result = await llm.generate({ text: 'hola' });
+    const onUsage = vi.fn();
+    const result = await llm.generate({ text: 'hola', onUsage });
 
+    expect(onUsage).toHaveBeenCalledOnce();
+    expect(onUsage).toHaveBeenCalledWith({
+      provider: 'ollama',
+      model: 'm',
+      inputTokens: 19,
+      outputTokens: 42,
+    });
     expect(result.text).toBe('hola tú');
     expect(result.emotion).toBe('divertida');
     expect(result.tokensUsed).toBe(42);
+  });
+
+  it('generate no avisa de consumo si Ollama no devuelve recuentos', async () => {
+    fetchSpy.mockResolvedValue(
+      mockResponse({ message: { role: 'assistant', content: 'hola' }, done: true }),
+    );
+    const onUsage = vi.fn();
+    const llm = new OllamaLLM({ model: 'm' }, makeDeps());
+
+    await llm.generate({ text: 'hola', onUsage });
+
+    expect(onUsage).not.toHaveBeenCalled();
+  });
+
+  it('avisa del recuento disponible aunque la respuesta no tenga mensaje', async () => {
+    fetchSpy.mockResolvedValue(mockResponse({ done: true, prompt_eval_count: 19 }));
+    const onUsage = vi.fn();
+    const llm = new OllamaLLM({ model: 'm' }, makeDeps());
+
+    await expect(llm.generate({ text: 'hola', onUsage })).rejects.toThrow('shape esperado');
+    expect(onUsage).toHaveBeenCalledOnce();
+    expect(onUsage).toHaveBeenCalledWith({
+      provider: 'ollama',
+      model: 'm',
+      inputTokens: 19,
+      outputTokens: 0,
+    });
   });
 
   it('generate degrada a neutral si content no es JSON', async () => {
