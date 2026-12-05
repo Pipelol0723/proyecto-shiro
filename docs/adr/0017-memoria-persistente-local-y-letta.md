@@ -394,3 +394,4 @@ Enmienda, implementada en el mismo PR. Completa la «marca de origen» del [ADR 
 - **Al leer, la etiqueta vuelve como `metadata.origin`**, y solo en entradas de Shiro. El disparo (`trigger`) no va a Letta: está en la memoria local, que es de donde lee la app.
 - **Los passages que ya había no cambian.** Ninguno era de un turno propio: hasta IN-4 no existían.
 - Volver a llenar Letta desde la memoria local (nota del 2026-11-20) pone la etiqueta, porque usa el mismo guardado.
+- **Depende de que Letta devuelva las etiquetas con cada resultado**, como ya dependía el rol: sin ellas, lo que llega de la búsqueda sale como un mensaje del dueño. El cliente de Letta las declara en la respuesta de la búsqueda; no se ha comprobado contra un Letta en marcha.
