@@ -42,9 +42,11 @@ it('avisa una vez por turno con gasto y alcanza el tope solo con gasto de Shiro'
 }) => {
   const { ledger, meter, reported, warn } = setup();
   onTestFinished(() => ledger.close());
+  expect(meter.capStatus()).toBe('under');
   const owner = meter.forTurn('user');
   owner.onLLM(tokens);
   await owner.finish();
+  expect(meter.capStatus()).toBe('under');
   expect(reported).toHaveBeenLastCalledWith(expect.objectContaining({ capReached: false }));
 
   const shiro = meter.forTurn('shiro');
@@ -64,6 +66,30 @@ it('avisa una vez por turno con gasto y alcanza el tope solo con gasto de Shiro'
     pricesCheckedOn: '2026-12-01',
   });
   expect(warn.mock.calls).toEqual([[expect.stringMatching(/anthropic.*unknown/)]]);
+  expect(meter.capStatus()).toBe('reached');
+  shiro.onLLM(tokens);
+  expect(meter.capStatus()).toBe('reached');
+});
+
+it('devuelve unknown si no puede leer el resumen y avisa una vez', ({ onTestFinished }) => {
+  const { ledger, meter, warn } = setup();
+  onTestFinished(() => ledger.close());
+  ledger.close();
+  expect(meter.capStatus()).toBe('unknown');
+  expect(meter.capStatus()).toBe('unknown');
+  expect(warn).toHaveBeenCalledTimes(1);
+});
+
+it('devuelve unknown con un resumen incompleto aunque la suma llegue al tope', ({
+  onTestFinished,
+}) => {
+  const { ledger, meter, warn } = setup();
+  onTestFinished(() => ledger.close());
+  meter.forTurn('shiro').onLLM(tokens);
+  vi.spyOn(ledger, 'monthSummary').mockReturnValue({ ...ledger.monthSummary(), complete: false });
+  expect(meter.capStatus()).toBe('unknown');
+  expect(meter.capStatus()).toBe('unknown');
+  expect(warn).toHaveBeenCalledTimes(1);
 });
 
 it('anota la voz tardía y conserva tanto la promesa como el rechazo', async ({

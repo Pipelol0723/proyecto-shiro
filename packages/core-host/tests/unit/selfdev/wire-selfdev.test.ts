@@ -138,7 +138,14 @@ describe('createSelfDevSteps · el gasto de la generación', () => {
       meterTTS: (tts) => tts,
       finish: vi.fn(() => Promise.resolve()),
     };
-    return { meter: { forTurn: vi.fn(() => turn), report: vi.fn(() => Promise.resolve()) }, turn };
+    return {
+      meter: {
+        forTurn: vi.fn(() => turn),
+        report: vi.fn(() => Promise.resolve()),
+        capStatus: () => 'under',
+      },
+      turn,
+    };
   }
 
   function stepsWith(

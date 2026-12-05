@@ -27,6 +27,8 @@ export {
   parseInitiativeConfig,
 } from './initiative/initiative-config.js';
 export type { InitiativeSettings } from './initiative/initiative-config.js';
+export { InitiativeStore } from './initiative/initiative-store.js';
+export type { InitiativeStoreOptions } from './initiative/initiative-store.js';
 
 // LettaMemory usa el SDK de Letta (`@letta-ai/letta-client`) — server-side,
 // fuera del bundle browser. Ver ADR 0018.
