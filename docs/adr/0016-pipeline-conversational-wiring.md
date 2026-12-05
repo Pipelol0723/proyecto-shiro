@@ -254,8 +254,9 @@ Enmienda, implementada en el mismo PR. Cumple el §2 del [ADR 0036](0036-turnos-
 Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §7; es parte del paso IN-4 del [plan de mejora](../plan-mejora-2026-11.md). Lo que sigue vale para el turno que abre Shiro (`packages/core-host/src/initiative/own-turn.ts`); el turno del dueño no cambia.
 
 - **Falla en silencio.** Si el modelo falla o devuelve un texto vacío, queda una línea en el log y `turn:ended` con `failed`. No sale `llm:failed`, no se dice la frase de error, no se prueba el otro modelo y no se reintenta. Nadie preguntó nada: una disculpa en voz alta sería ruido.
-- **Puede callar.** Si el modelo contesta `silent`, no se emite ni se guarda nada y el turno acaba como `silent`.
-- **Se descarta si llega cualquier otra cosa** antes de entregar su texto: un mensaje del dueño, un aviso del sistema o `turn:cancel`. Acaba como `cancelled`, sin emitir ni guardar nada. Con el texto ya entregado, solo un mensaje del dueño o una cancelación le quitan la voz.
+- **Puede callar.** Si el modelo contesta `silent`, no se entrega texto ni voz y no se guarda nada en la memoria; el turno acaba como `silent`.
+- **Se descarta si llega cualquier otra cosa** antes de entregar su texto: un mensaje del dueño, un aviso del sistema o `turn:cancel`. Acaba como `cancelled`, también sin texto, sin voz y sin nada en la memoria. Con el texto ya entregado, solo un mensaje del dueño o una cancelación le quitan la voz.
+- **Se anuncia y se cobra como cualquier turno.** Sale `turn:accepted` al entrar en la cola y `turn:ended` al acabar, también si calla, falla o se descarta, y lo que costó la llamada al modelo se anota a nombre de Shiro.
 - **No lleva `router:routed` ni `turn:measured`**, y no guarda ninguna entrada del dueño. El cliente no enseña nada hasta que llega `llm:responded`, que trae `origin: 'shiro'` y el disparo.
 - **Antes de abrirlo se comprueba**, por este orden, que el regulador admite ese tipo de disparo, que el tope de gasto no se alcanzó (y que se sabe cuánto se lleva gastado), que hay algún cliente conectado y que la cola está vacía. Si algo no se cumple, no hay turno ni evento.
 

@@ -12,7 +12,8 @@
  * - No pasa por el router: el modelo lo fija `initiative.voice`. Si falla, no
  *   se prueba el otro.
  * - No lleva herramientas (hasta IN-8).
- * - El modelo puede callar (`silent`): entonces no se emite ni se guarda nada.
+ * - El modelo puede callar (`silent`): entonces no se entrega texto ni voz y
+ *   no se guarda nada en la memoria.
  * - Falla en silencio: una línea en el log y `failed`. Sin `llm:failed` y sin
  *   la frase de error, porque nadie preguntó nada.
  * - Se descarta si llega cualquier otra cosa antes de entregar el texto.
