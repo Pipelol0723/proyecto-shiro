@@ -154,3 +154,20 @@ Esta nota fija tres cosas más.
 Los esquemas de los dos LLM salen del enum y no se tocan. Los mapas del cliente son `Record<Emotion, …>` y dejan de compilar hasta que se completan. Lo que el compilador no ve tiene un test: el YAML, los alias y los temas. El modelo por capas lleva su propio mapa en el manifiesto ([ADR 0028](0028-avatar-motores-y-manifiesto.md)).
 
 Sin medir todavía: cómo reparte entre nueve el modelo local. La degradación no cambia: una emoción ausente o desconocida sigue siendo `neutral`.
+
+## Nota 2026-12-05 — la respuesta puede callar
+
+Enmienda que anunció el [ADR 0036](0036-turnos-propios-e-iniciativa.md) (§7 y §12), implementada en el mismo PR (paso IN-4).
+
+La respuesta estructurada gana un campo opcional, `silent`. Con `silent` en verdadero el modelo dice que prefiere no decir nada, y `text` no se usa.
+
+- **Solo se ofrece cuando la petición lo pide** (`allowSilent` en `LLMRequest`), y solo lo piden los turnos espontáneos de Shiro. En un turno del dueño el esquema es el de siempre y un `silent` que llegara se ignora: a quien pregunta se le contesta.
+- **Un valor ausente o no válido no cambia nada**, como ya pasa con la emoción. Solo cuenta un `true` booleano.
+- **Una respuesta cortada no es una decisión de callar.** Si el modelo local se queda sin tokens (`done_reason: length`), `silent` no se atiende aunque el JSON haya llegado entero. Tampoco en los caminos degradados: una respuesta sin `tool_use` válido o un contenido que no es un objeto JSON.
+- **Un texto vacío sin `silent` sigue siendo un fallo** (`empty`, nota del 2026-11-20 del [ADR 0016](0016-pipeline-conversational-wiring.md)).
+- **El bucle de herramientas no lo mira**: un turno propio no lleva herramientas (ADR 0036 §7).
+- En Anthropic es una propiedad más de la herramienta `respond`; en Ollama, del esquema de `format`. En los dos queda fuera de `required`.
+
+Quedan reservados dos campos más, `form` y `sleep`, con el significado del [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md) §4. Los implementa AV-5; aquí no se añaden.
+
+Qué hace un turno con `silent` (no emite ni guarda nada y acaba como `silent`) lo fija el ADR 0036. En este PR todavía no lo pide nadie: el turno propio llega en los PR siguientes de IN-4.

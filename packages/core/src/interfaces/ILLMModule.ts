@@ -20,6 +20,13 @@ export interface LLMRequest {
   context?: string;
   userId?: string;
   /**
+   * Ofrece al modelo la opción de callar (ADR 0036 §7). Solo la piden los
+   * turnos espontáneos. `generateWithTools` no la mira: un turno propio no
+   * lleva herramientas. Un módulo que no la mire sigue siendo válido:
+   * nunca devuelve `silent`.
+   */
+  allowSilent?: boolean;
+  /**
    * Corta la llamada (ADR 0036 §2). Si se dispara, quien pidió la respuesta ya
    * no la espera: el módulo aborta la petición al proveedor y rechaza. Con la
    * señal ya disparada no llega a llamar. En el bucle de herramientas, una
@@ -42,6 +49,11 @@ export interface LLMRequest {
 
 export interface LLMResponse {
   text: string;
+  /**
+   * El modelo decidió no decir nada. Solo llega si la petición llevaba
+   * `allowSilent`. Con `silent`, `text` no se usa.
+   */
+  silent?: true;
   /**
    * Emoción detectada/decidida por el modelo. Si no la provee, el avatar
    * usa 'neutral'.

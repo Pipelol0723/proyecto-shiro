@@ -6,7 +6,7 @@
  * su lugar usamos **tool use forzado** (ADR 0014 lo recoge):
  *
  *   - Declaramos una "herramienta" `respond` cuyo `input_schema` es
- *     `{ text: string, emotion: <enum> }`.
+ *     `{ text: string, emotion: <enum> }`. Con `allowSilent` se ofrece además `silent`.
  *   - `tool_choice: { type: 'tool', name: 'respond' }` obliga al modelo
  *     a llamar exactamente esa herramienta.
  *   - Extraemos el `tool_use` block del response y leemos su `input`.
@@ -127,7 +127,7 @@ const TOOL_NAME = 'respond';
 /** El mayor retraso que admite `setTimeout`: uno más largo se dispara al instante. */
 const MAX_TIMER_MS = 2_147_483_647;
 
-function buildResponseToolSchema(): Record<string, unknown> {
+function buildResponseToolSchema(allowSilent: boolean): Anthropic.Tool.InputSchema {
   return {
     type: 'object',
     properties: {
@@ -137,6 +137,15 @@ function buildResponseToolSchema(): Record<string, unknown> {
         enum: [...EMOTIONS],
         description: 'La emoción dominante de la respuesta — la usa el avatar y el TTS.',
       },
+      ...(allowSilent
+        ? {
+            silent: {
+              type: 'boolean',
+              description:
+                'Ponlo en true si decides no decir nada ahora. Entonces `text` no se usa.',
+            },
+          }
+        : {}),
     },
     required: ['text', 'emotion'],
   };
@@ -148,11 +157,11 @@ function buildResponseToolSchema(): Record<string, unknown> {
  * tool TERMINAL del loop: el modelo la llama cuando ya tiene la respuesta
  * final, en vez de pedir otra herramienta.
  */
-function respondTool(): Anthropic.Tool {
+function respondTool(allowSilent = false): Anthropic.Tool {
   return {
     name: TOOL_NAME,
     description: 'Responde al usuario con un texto y la emoción dominante de la respuesta.',
-    input_schema: buildResponseToolSchema() as Anthropic.Tool.InputSchema,
+    input_schema: buildResponseToolSchema(allowSilent),
   };
 }
 
@@ -203,6 +212,7 @@ export class AnthropicLLM implements ILLMModule {
     }
 
     const system = this.buildSystem(request);
+    const allowSilent = request.allowSilent === true;
 
     const client = this.client;
     const response = await this.callWithDeadline(
@@ -218,18 +228,15 @@ export class AnthropicLLM implements ILLMModule {
             temperature: this.config.temperature,
             ...(system.length > 0 ? { system } : {}),
             messages: [{ role: 'user', content: request.text }],
-            tools: [respondTool()],
+            tools: [respondTool(allowSilent)],
             tool_choice: { type: 'tool', name: TOOL_NAME },
           },
           { signal },
         ),
     );
 
-    const { text, emotion } = this.extractToolUse(response);
-
     return {
-      text,
-      emotion,
+      ...this.extractToolUse(response, allowSilent),
       tokensUsed: response.usage.input_tokens + response.usage.output_tokens,
     };
   }
@@ -444,27 +451,31 @@ export class AnthropicLLM implements ILLMModule {
     return parts.join('\n\n');
   }
 
-  /** Lee `{ text, emotion }` del `input` de la tool `respond`. */
-  private parseRespondInput(input: Record<string, unknown>): { text: string; emotion: Emotion } {
+  /** Lee la respuesta estructurada del `input` de la tool `respond`. */
+  private parseRespondInput(input: Record<string, unknown>, allowSilent = false): LLMResponse {
     const text = typeof input.text === 'string' ? input.text : '';
     const emotion: Emotion = isEmotion(input.emotion) ? input.emotion : 'neutral';
     if (!isEmotion(input.emotion)) {
       this.logger.warn(`emoción desconocida "${String(input.emotion)}", usando neutral`);
     }
-    return { text, emotion };
+    return { text, emotion, ...(allowSilent && input.silent === true ? { silent: true } : {}) };
   }
 
   /**
-   * Busca el bloque `tool_use` `respond` del response y extrae
-   * `{ text, emotion }`. Si no hay tool_use válido, degrada al primer
+   * Busca el bloque `tool_use` `respond` y extrae la respuesta estructurada.
+   * Si no hay tool_use válido, degrada al primer
    * bloque de texto disponible con emoción `'neutral'`.
    */
-  private extractToolUse(response: Anthropic.Message): { text: string; emotion: Emotion } {
+  private extractToolUse(response: Anthropic.Message, allowSilent: boolean): LLMResponse {
     const toolBlock = response.content.find(
       (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
     );
-    if (toolBlock?.name === TOOL_NAME) {
-      return this.parseRespondInput(toolBlock.input as Record<string, unknown>);
+    if (
+      toolBlock?.name === TOOL_NAME &&
+      typeof toolBlock.input === 'object' &&
+      toolBlock.input !== null
+    ) {
+      return this.parseRespondInput(toolBlock.input as Record<string, unknown>, allowSilent);
     }
     const textBlock = response.content.find(
       (block): block is Anthropic.TextBlock => block.type === 'text',

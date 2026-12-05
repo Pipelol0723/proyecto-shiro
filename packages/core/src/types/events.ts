@@ -18,9 +18,10 @@
  */
 
 import type { Emotion } from './emotions.js';
+import type { InitiativeLevel } from './initiative.js';
 import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
 import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
-import type { TurnOrigin, TurnOutcome } from './turn.js';
+import type { TurnOrigin, TurnOutcome, TurnTrigger } from './turn.js';
 import type { TurnFailureReason } from './turn-failure.js';
 
 /*
@@ -238,6 +239,8 @@ export interface EventMap {
     turnId: string;
     /** Quién abrió el turno. */
     origin: TurnOrigin;
+    /** Solo en los turnos propios: qué lo disparó. */
+    trigger?: TurnTrigger;
     /** Presente cuando el texto es la frase fija de un fallo, no una respuesta. */
     fallback?: true;
   };
@@ -261,7 +264,14 @@ export interface EventMap {
    * que el core emita después sobre él. `messageId` es el que puso el cliente
    * en su mensaje, si puso alguno: dice qué turno es el de cada mensaje.
    */
-  'turn:accepted': { turnId: string; origin: TurnOrigin; messageId?: string; userId: string };
+  'turn:accepted': {
+    turnId: string;
+    origin: TurnOrigin;
+    /** Solo en los turnos propios. */
+    trigger?: TurnTrigger;
+    messageId?: string;
+    userId: string;
+  };
 
   /**
    * Un turno acabó su parte del servidor, y cómo. La voz de la respuesta puede
@@ -283,6 +293,20 @@ export interface EventMap {
    * no, nunca el texto. Es de cliente a servidor.
    */
   'presence:reported': { visible: boolean; muted: boolean; composing: boolean; userId: string };
+
+  // ─── Iniciativa (ADR 0036 §8) ───────────────────────────────────────
+  /**
+   * El dueño cambia el nivel de iniciativa en la app. De cliente a servidor;
+   * solo viaja un nivel de la lista cerrada.
+   */
+  'initiative:set': { level: InitiativeLevel; userId: string };
+
+  /**
+   * El servidor anuncia a los clientes el nivel vigente y si los turnos
+   * propios llegaron a su tope del mes. Sale al cambiar el nivel y al
+   * conectar un cliente.
+   */
+  'initiative:changed': { level: InitiativeLevel; capReached: boolean; userId: string };
 
   // ─── Tiempos del turno ──────────────────────────────────────────────
   /**
