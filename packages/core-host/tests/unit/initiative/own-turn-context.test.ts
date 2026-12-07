@@ -43,6 +43,12 @@ describe('lastOwnComments', () => {
       { role: 'assistant', text: 'Aviso', metadata: { origin: 'system' } },
       { role: 'tool', text: 'Acción', metadata: own },
       { role: 'assistant', text: 'Cuarto', metadata: own },
+      // Un recordatorio no es algo que dijera «por su cuenta»: se lo pidieron.
+      {
+        role: 'assistant',
+        text: 'Recordatorio',
+        metadata: { origin: 'shiro', trigger: { kind: 'reminder', sense: 'clock' } },
+      },
     ];
     const recent = entries.map((entry, index) => ({
       ...entry,

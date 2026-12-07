@@ -8,7 +8,7 @@
  * mismo bloque, llegan con IN-5.
  */
 
-import { isOwnTurnEntry } from '@proyecto-shiro/core';
+import { isOwnTurnEntry, isReminderEntry } from '@proyecto-shiro/core';
 import type { MemoryEntry, SpontaneousKind } from '@proyecto-shiro/core';
 
 /** Cuántos comentarios propios se le recuerdan al modelo. */
@@ -24,10 +24,13 @@ export const TRIGGER_REASONS: Record<SpontaneousKind, string> = {
   silence: 'hace rato que nadie dice nada',
 };
 
-/** Los textos de lo último que Shiro dijo por su cuenta, del más antiguo al más reciente. */
+/**
+ * Los textos de lo último que Shiro dijo por su cuenta, del más antiguo al más
+ * reciente. Un recordatorio no cuenta: lo dijo porque se lo pidieron.
+ */
 export function lastOwnComments(recent: readonly MemoryEntry[]): string[] {
   return recent
-    .filter(isOwnTurnEntry)
+    .filter((entry) => isOwnTurnEntry(entry) && !isReminderEntry(entry))
     .slice(-OWN_COMMENTS_LIMIT)
     .map((entry) => entry.text);
 }

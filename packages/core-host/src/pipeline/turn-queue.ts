@@ -4,7 +4,10 @@
  * Orden: primero los turnos del dueño, por orden de llegada; después los
  * avisos del sistema y, al final, los turnos espontáneos. Quien abre un turno
  * espontáneo solo lo encola con la cola vacía (`idle`) y lo descarta si se
- * dispara `displaced`. Los encargos y su sitio en el orden llegan con IN-6.
+ * dispara `displaced`. Un encargo (un recordatorio) entra igual, con la cola
+ * vacía y como turno de origen `shiro`, pero no mira `displaced`: solo lo
+ * paran el dueño o una cancelación, y quien lo abrió lo vuelve a intentar
+ * (`initiative/reminder-runner.ts`).
  *
  * Cada turno se anuncia con `turn:accepted` al entrar y con `turn:ended` al
  * acabar. Para la cola, un turno acaba cuando acaba su parte del servidor, no

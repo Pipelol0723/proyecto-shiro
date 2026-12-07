@@ -36,7 +36,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { classifyTurnFailure, isOwnTurnEntry } from '@proyecto-shiro/core';
+import { classifyTurnFailure, isOwnTurnEntry, isReminderEntry } from '@proyecto-shiro/core';
 import type {
   EventMap,
   IEventBus,
@@ -708,6 +708,7 @@ function withDeadline(
 function roleLabel(entry: MemoryEntry): string {
   if (entry.role === 'user') return 'Usuario';
   if (entry.role === 'tool') return 'Acción de Shiro';
+  if (isReminderEntry(entry)) return 'Shiro (un recordatorio que pidió el usuario)';
   return isOwnTurnEntry(entry) ? 'Shiro (por su cuenta)' : 'Shiro';
 }
 
