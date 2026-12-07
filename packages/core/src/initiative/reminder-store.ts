@@ -98,7 +98,9 @@ function toReminder(row: ReminderRow): Reminder | undefined {
   const { id, text, due_at, importance, created_at, state, said_at } = row;
   if (
     typeof id !== 'string' ||
+    id === '' ||
     typeof text !== 'string' ||
+    text.trim() === '' ||
     !isTimestamp(due_at) ||
     !isTimestamp(created_at) ||
     !isImportance(importance) ||
@@ -123,7 +125,6 @@ export class ReminderStore {
   private warnedInvalid = false;
   private readonly selectById: Statement<[string], ReminderRow>;
   private readonly selectAll: Statement<[], ReminderRow>;
-  private readonly selectCount: Statement<[], { count: number }>;
   private readonly selectDue: Statement<[number], ReminderRow>;
   private readonly selectPending: Statement<[], ReminderRow>;
   private readonly updatePending: Statement<[number | null, string]>;
@@ -157,7 +158,6 @@ export class ReminderStore {
       `);
       this.selectById = this.db.prepare('SELECT * FROM reminders WHERE id = ?');
       this.selectAll = this.db.prepare('SELECT * FROM reminders ORDER BY due_at, created_at');
-      this.selectCount = this.db.prepare('SELECT COUNT(*) AS count FROM reminders');
       this.selectDue = this.db.prepare(`
         SELECT * FROM reminders WHERE state = 'scheduled' AND due_at <= ?
         ORDER BY due_at, created_at
@@ -203,7 +203,9 @@ export class ReminderStore {
   }): Reminder {
     const { dueAt, now, importance = 'normal' } = input;
     const text = input.text.trim().replace(/\s+/gu, ' ');
-    if (text.length === 0 || text.length > REMINDER_TEXT_MAX) {
+    // Caracteres, no unidades UTF-16: un emoji cuenta uno.
+    const length = [...text].length;
+    if (length === 0 || length > REMINDER_TEXT_MAX) {
       throw new RangeError(`el texto debe tener entre 1 y ${String(REMINDER_TEXT_MAX)} caracteres`);
     }
     checkTimestamp(dueAt, 'dueAt');
@@ -222,13 +224,21 @@ export class ReminderStore {
     return this.readRows(this.selectAll.all());
   }
 
+  /**
+   * Cuántos hay. Las filas que no se entienden no cuentan: si ocuparan hueco
+   * en el tope, podrían impedir crear uno nuevo sin que nadie las viera.
+   */
   count(): number {
-    return this.selectCount.get()?.count ?? 0;
+    return this.list().length;
   }
 
-  /** Los `scheduled` cuya hora ya llegó, por hora de vencimiento. */
+  /**
+   * Los `scheduled` cuya hora ya llegó y que no han caducado, por hora de
+   * vencimiento. Uno caducado no se ofrece para decirse aunque nadie haya
+   * purgado antes.
+   */
   due(now: number): Reminder[] {
-    return this.readRows(this.selectDue.all(now));
+    return this.readRows(this.selectDue.all(now)).filter((reminder) => !isExpired(reminder, now));
   }
 
   /** Los `pending` sin caducar, por importancia y luego por vencimiento. */
