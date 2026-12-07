@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fixedReminderText,
   formatReminderTurn,
+  unmentionedReminders,
 } from '../../../src/initiative/reminder-turn-context.js';
 
 function reminder(text: string, dueAt = 0, saidAt?: number): Reminder {
@@ -60,5 +61,45 @@ describe('contexto de los recordatorios', () => {
     expect(fixedReminderText([reminder('regar'), reminder(`llamar${sign}`)])).toBe(
       `Recordatorios: regar; llamar${sign}`,
     );
+  });
+});
+
+describe('avisos que la respuesta del modelo no menciona', () => {
+  const pizza = reminder('sacar la pizza del horno');
+  const plants = reminder('regar las plantas');
+  const mum = reminder('llamar a mamá');
+  const bank = reminder('llamar al banco');
+
+  it('da por mencionado el aviso aunque cambie la forma, las tildes o las mayúsculas', () => {
+    expect(unmentionedReminders('Oye, saca la pizza ya.', [pizza])).toEqual([]);
+    expect(unmentionedReminders('LLAMA A TU MAMA', [mum])).toEqual([]);
+    expect(unmentionedReminders('Riega las plantas y saca la pizza.', [pizza, plants])).toEqual([]);
+  });
+
+  it('señala el aviso del que la respuesta no dice nada', () => {
+    expect(unmentionedReminders('¡Hola! ¿Qué tal el día?', [pizza])).toEqual([pizza]);
+    expect(unmentionedReminders('Saca la pizza.', [pizza, plants])).toEqual([plants]);
+    expect(unmentionedReminders('', [pizza, plants])).toEqual([pizza, plants]);
+  });
+
+  it('entre avisos que comparten palabras cuenta la que solo tiene cada uno', () => {
+    expect(unmentionedReminders('Tienes que llamar al banco.', [mum, bank])).toEqual([mum]);
+    expect(unmentionedReminders('Llama a mamá y al banco.', [mum, bank])).toEqual([]);
+  });
+
+  it('dos avisos iguales se dan por mencionados a la vez', () => {
+    const again = { ...plants, id: 'otra vez' };
+    expect(unmentionedReminders('Riega las plantas.', [plants, again])).toEqual([]);
+  });
+
+  it('no da por mencionado un aviso que solo tiene palabras vacías', () => {
+    const vague = reminder('ir a por él');
+    expect(unmentionedReminders('Tienes que ir a por él.', [vague])).toEqual([vague]);
+  });
+
+  it('un número cuenta aunque sea corto', () => {
+    const ten = reminder('para las 10');
+    expect(unmentionedReminders('Ya son las 10.', [ten])).toEqual([]);
+    expect(unmentionedReminders('Ya es para las visitas.', [ten])).toEqual([ten]);
   });
 });

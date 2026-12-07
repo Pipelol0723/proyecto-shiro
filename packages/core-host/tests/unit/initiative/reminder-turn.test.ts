@@ -24,6 +24,8 @@ const pizza: Reminder = {
 const plants = { ...pizza, id: 'plants', text: 'regar las plantas' };
 const trigger = turnTrigger('reminder');
 const audio = { audio: Buffer.from([1]), mimeType: 'audio/mpeg' };
+/** Lo que redacta el modelo de mentira: menciona los dos avisos de estos tests. */
+const modelText = 'Saca la pizza y riega las plantas.';
 
 function setup(
   options: Partial<Pick<ReminderTurnOptions, 'capStatus' | 'freeTts' | 'voice' | 'usage'>> = {},
@@ -40,8 +42,8 @@ function setup(
   const responded = track('llm:responded');
   const voiced = track('tts:audio');
   const audioEnded = track('tts:audio-ended');
-  const llmCloud = makeFakeLLM('cloud', { toolScript: [] });
-  const llmLocal = makeFakeLLM('local');
+  const llmCloud = makeFakeLLM('cloud', { toolScript: [], response: { text: modelText } });
+  const llmLocal = makeFakeLLM('local', { response: { text: modelText } });
   const memory = makeFakeMemory();
   const synthesize = vi.fn<ITTSModule['synthesize']>().mockResolvedValue(audio);
   const tts = { id: 'pagada', synthesize };
@@ -103,7 +105,7 @@ function holdModel(ctx: ReturnType<typeof setup>) {
   vi.spyOn(ctx.llmCloud, 'generate').mockImplementation(async ({ signal }) => {
     thinking.resolve(signal);
     await answer.promise;
-    return { text: 'Texto del modelo' };
+    return { text: modelText };
   });
   return { thinking, answer };
 }
@@ -153,12 +155,12 @@ describe('turno de recordatorios', () => {
     };
     expect(typeof metadata.latencyMs).toBe('number');
     expect(ctx.responded.mock.calls).toEqual([
-      [{ ...metadata, text: `${voice} responde`, turnId, userId: 'u1' }],
+      [{ ...metadata, text: modelText, turnId, userId: 'u1' }],
     ]);
     expect(ctx.memory.saved.at(-1)).toMatchObject({
       role: 'assistant',
       userId: 'u1',
-      text: `${voice} responde`,
+      text: modelText,
       metadata,
     });
     expect(ctx.voiced).toHaveBeenCalledTimes(1);
@@ -187,6 +189,55 @@ describe('turno de recordatorios', () => {
       expect(ctx.warn).toHaveBeenCalledTimes(1);
     },
   );
+
+  it.each(['uno', 'ninguno'] as const)(
+    'añade con el texto fijo los avisos que el modelo no menciona (%s)',
+    async (mentioned) => {
+      const ctx = setup();
+      const written = mentioned === 'uno' ? 'Oye, saca la pizza.' : '  ¡Hola! ¿Qué tal?  ';
+      vi.spyOn(ctx.llmCloud, 'generate').mockResolvedValue({ text: written, emotion: 'feliz' });
+      await expect(ctx.open({ reminders: [pizza, plants] })).resolves.toMatchObject({
+        outcome: 'replied',
+        said: [pizza, plants],
+      });
+      const reply = ctx.responded.mock.calls[0]?.[0];
+      expect(reply).toMatchObject({
+        text:
+          mentioned === 'uno'
+            ? 'Oye, saca la pizza. Recordatorio: regar las plantas.'
+            : '¡Hola! ¿Qué tal? Recordatorios: sacar la pizza; regar las plantas.',
+        emotion: 'feliz',
+        tier: 'cloud',
+      });
+      expect(reply).not.toHaveProperty('fallback');
+      expect(ctx.memory.saved.at(-1)?.text).toBe(reply?.text);
+      expect(ctx.warn).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('avisa a quien lo abrió en cuanto entrega el texto, antes de la voz', async () => {
+    const ctx = setup();
+    const seen: number[][] = [];
+    const onDelivered = vi.fn(() => {
+      seen.push([ctx.responded.mock.calls.length, ctx.voiced.mock.calls.length]);
+    });
+    await ctx.open({ onDelivered });
+    expect(seen).toEqual([[1, 0]]);
+    expect(ctx.voiced).toHaveBeenCalledTimes(1);
+  });
+
+  it('no avisa de la entrega si el turno se para antes del texto', async () => {
+    const ctx = setup();
+    const { thinking, answer } = holdModel(ctx);
+    const onDelivered = vi.fn();
+    const opened = ctx.open({ onDelivered });
+    await thinking.promise;
+    const next = ctx.enqueue('user');
+    answer.resolve();
+    await expect(opened).resolves.toMatchObject({ outcome: 'cancelled', stoppedBy: 'owner' });
+    await next;
+    expect(onDelivered).not.toHaveBeenCalled();
+  });
 
   it.each(['reached', 'unknown'] as const)(
     'con tope %s habla con la voz gratis y sin modelo',
