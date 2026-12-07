@@ -11,6 +11,9 @@
  *    con ella caducada o ya usada, contesta `memory:clear-rejected` y no toca
  *    nada.
  *
+ * Con el mismo alcance se borran también los recordatorios creados en ese
+ * periodo (ADR 0036), antes que los turnos.
+ *
  * El periodo tiene principio pero no final: lo que se diga entre el recuento y
  * la confirmación (dos minutos como mucho) también se borra. Por eso
  * `memory:cleared` lleva los turnos borrados de verdad, que pueden ser más que
@@ -34,6 +37,7 @@ import {
   type Logger,
   type MemoryClearScope,
 } from '@proyecto-shiro/core';
+import type { ReminderStore } from '@proyecto-shiro/core/node';
 
 /** Lo que este módulo necesita de la memoria (lo cumple `MemoryManager`). */
 export interface ClearableMemory {
@@ -46,6 +50,8 @@ export interface ClearableMemory {
 export interface MemoryClearOptions {
   bus: IEventBus<EventMap>;
   memory: ClearableMemory;
+  /** El almacén de recordatorios, si lo hay: se vacía con el mismo alcance. */
+  reminders?: Pick<ReminderStore, 'clear'>;
   logger: Logger;
   /** Usuario con el que el servidor firma sus eventos de memoria. */
   userId: string;
@@ -91,7 +97,7 @@ function field(payload: unknown, name: string): unknown {
 
 /** Engancha los dos pasos al bus. Devuelve cómo soltarlos. */
 export function wireMemoryClear(options: MemoryClearOptions): () => void {
-  const { bus, memory, logger, userId } = options;
+  const { bus, memory, reminders, logger, userId } = options;
   const now = options.now ?? ((): Date => new Date());
   const newToken = options.newToken ?? randomUUID;
   const ttlMs = options.ttlMs ?? MEMORY_CLEAR_TOKEN_TTL_MS;
@@ -136,12 +142,20 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
     }
     const { scope, since } = request;
     try {
+      // Los recordatorios van primero: si no se pueden borrar, la memoria
+      // tampoco se toca y el dueño recibe `failed`. Al revés quedarían
+      // recordatorios de una memoria que ya no existe.
+      const clearedReminders = reminders?.clear(
+        since === undefined ? undefined : Date.parse(since),
+      );
       // `applied` no rechaza: lo que falle en Letta queda anotado y lo
       // reintenta el drainer.
       const { deleted, applied } = memory.clearLocal(since === undefined ? {} : { since });
       void applied;
+      const alsoReminders =
+        clearedReminders === undefined ? '' : ` y ${String(clearedReminders)} recordatorios`;
       logger.info(
-        `el dueño borró ${String(deleted)} turnos de la memoria (${since === undefined ? 'todo' : `desde ${since}`})`,
+        `el dueño borró ${String(deleted)} turnos de la memoria${alsoReminders} (${since === undefined ? 'todo' : `desde ${since}`})`,
       );
       await bus.emit('memory:cleared', {
         scope,

@@ -312,7 +312,7 @@ sequenceDiagram
 - La memoria se inserta en dos puntos: lee contexto para el LLM, escribe
   cada turno de la conversación.
 
-### Turnos con identidad e iniciativa (en curso)
+### Turnos con identidad e iniciativa
 
 Cada `user:message` abre un turno que pasa por una cola única
 (`packages/core-host/src/pipeline/turn-queue.ts`): se atiende uno a la vez,
@@ -389,11 +389,35 @@ por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
 
 Las cuentas del intervalo y de los comentarios sin respuesta se guardan en la
 tabla `initiative_pacing` del mismo SQLite. Lo que no puede decirse en el
-momento se descarta: no hay pendientes hasta los encargos.
+momento se descarta: lo espontáneo no deja pendientes.
 
-Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md)
-(pasos IN-1 a IN-5, hechos; IN-5 sin probar con la app real). Faltan los
-encargos, como avisar de un recordatorio, con IN-6 del
+Los **encargos** son otra cosa: los pidió el dueño, así que se dicen en
+cualquier nivel de iniciativa, también con ella apagada, y no pasan por el
+regulador ni por el intento espontáneo. Hoy son los recordatorios y los
+temporizadores (§6 del ADR):
+
+- **Se crean con herramientas.** `reminders:create`, `reminders:list` y
+  `reminders:cancel` (`packages/core/src/modules/tools/reminders/`), las tres
+  sin ventana de permiso. Solo las recibe un turno del dueño que va a la nube;
+  el filtro de palabras del router manda allí los mensajes que nombran uno
+  («recuérdame», «temporizador», «alarma»…).
+- **Se guardan en la tabla `reminders`** del SQLite de la memoria local
+  (`packages/core/src/initiative/reminder-store.ts`). «Pendiente» es un estado
+  de esa tabla. Vaciar la memoria borra también los del periodo.
+- **El ejecutor** (`reminder-runner.ts`, en `packages/core-host/src/initiative/`)
+  se mira en la misma vuelta de cinco segundos que los disparos y antes que
+  ellos. Lo que vence se dice si hay algún cliente y la cola, la voz y el
+  mensaje a medias lo permiten; sin cliente pasa a pendientes. Los pendientes
+  se dicen cuando el dueño llega, y lo que se dijo sin nadie delante se repite
+  una vez.
+- **El turno de avisos** (`reminder-turn.ts`) lleva el disparo `reminder`, no
+  tiene herramientas y no puede callar: si el modelo falla o se salta un
+  aviso, sale el texto fijo; con el tope de gasto alcanzado no llama al modelo
+  y usa la voz del sistema, si está.
+
+Con esto están hechos los pasos que cumplen el
+[ADR 0036](adr/0036-turnos-propios-e-iniciativa.md) (IN-1 a IN-6; IN-5 e IN-6
+sin probar con la app real). El detalle está en el
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero

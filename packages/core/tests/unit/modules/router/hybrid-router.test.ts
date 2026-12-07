@@ -103,6 +103,30 @@ describe('routeByHeuristic', () => {
 });
 
 describe('requiresToolsByHeuristic', () => {
+  it.each([
+    'recuérdame sacar la pizza en diez minutos',
+    'Recuerdame llamar a mamá',
+    'acuérdame de llamar a mamá',
+    '¿puedes recordármelo mañana?',
+    'pon un temporizador de 5 minutos',
+    'avísame a las seis',
+    '¿puedes avisarme cuando sean las 6?',
+    '¿qué recordatorios tengo?',
+    'ponme una alarma',
+    'despiértame a las 7',
+  ])('detecta un recordatorio o temporizador en «%s» y fuerza cloud', (text) => {
+    expect(requiresToolsByHeuristic(text)).toBe(true);
+    expect(routeByHeuristic(text)).toBe('cloud');
+  });
+
+  it.each(['¿recuerdas lo de ayer?', 'recuerdo que llovía', 'me acuerdo de ti'])(
+    'mantiene en local la charla «%s»',
+    (text) => {
+      expect(requiresToolsByHeuristic(text)).toBe(false);
+      expect(routeByHeuristic(text)).toBe('local');
+    },
+  );
+
   it('detecta vocabulario de archivos, rutas y comandos', () => {
     expect(requiresToolsByHeuristic('lee el archivo config')).toBe(true);
     expect(requiresToolsByHeuristic('lista la carpeta de descargas')).toBe(true);

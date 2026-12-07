@@ -236,3 +236,13 @@ Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propi
 - **El turno que abre Shiro llama al modelo con `generate`, nunca con `generateWithTools`**: no recibe ninguna herramienta, tampoco las de lectura. Su contexto lleva la memoria, que todavía entra sin separar de las instrucciones (SEC-17), y puede no haber nadie mirando para aprobar.
 - **No hay aprobaciones que pedir**, así que un turno propio nunca abre la ventana de permiso.
 - Se vuelve a decidir en IN-8, con los tres modos de autonomía.
+
+## Nota 2026-12-07 — tres herramientas de recordatorios, las tres `auto`
+
+Enmienda, implementada en el mismo PR. La pide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §6; es parte del paso IN-6 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **`reminders:create`, `reminders:list` y `reminders:cancel` se ejecutan sin ventana de permiso** (§4). Un recordatorio se pide de viva voz y no puede esperar a que alguien pulse un botón.
+- **Lo que guardan es poco y se deshace con una frase:** un texto corto y una hora. Hay tope de cantidad (100), de longitud (200 caracteres, una línea) y de plazo (un año). Solo tocan su tabla, `reminders`: no leen ni escriben otros archivos, no ejecutan nada y no salen a la red.
+- **Ninguna lanza.** Un error esperable (la hora ya pasó, el almacén está lleno) y un fallo del almacén vuelven al modelo como `ok: false`; los detalles del fallo van al log. Cada llamada queda en la memoria como un turno `tool`, como las demás.
+- **El texto lo escribe el modelo** y se dirá más tarde, en un turno que abre Shiro. Por eso ese turno lo recibe como dato delimitado y sin herramientas (nota del 2026-12-05).
+- **Frontera de confianza (SEC-19):** quien pueda hacer que un turno del dueño llegue a la nube con un texto suyo (cualquier cliente del bus, ADR 0027) puede crear, listar o cancelar recordatorios. No puede hacer más que eso: leer los que hay y dejar hasta 100 textos cortos que Shiro dirá en voz alta, con su tope de gasto.

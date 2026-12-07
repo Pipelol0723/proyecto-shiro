@@ -120,9 +120,12 @@ const LONG_TEXT_THRESHOLD = 200;
  * proponga un PR / mejore su propio código dispara el loop tool-use
  * (`selfdev:propose`), que solo el slot cloud ejecuta. Sin estos markers, con el
  * clasificador caído el turno cae a local y self-dev nunca arranca.
+ * Lo mismo con los recordatorios y los temporizadores (ADR 0036 §6): las
+ * herramientas `reminders:*` solo las ejecuta el slot cloud. «Recuerdas» y
+ * «recuerdo» no están: son charla.
  */
 const TOOL_MARKERS =
-  /(\b(archivo|fichero|carpeta|directorio|file|folder|directory|ruta|path|terminal|shell|comando|command|ejecut\w*|git|commit|repositorio|repo|selfdev)\b|\bself-dev\b|\bpull request\b|\bPR\b|\.(txt|md|json|ts|js|py|csv|log)\b)/i;
+  /(\b(archivo|fichero|carpeta|directorio|file|folder|directory|ruta|path|terminal|shell|comando|command|ejecut\w*|git|commit|repositorio|repo|selfdev|recu[eé]rdame\w*|acu[eé]rdame\w*|record[aá]rme\w*|recordatorios?|temporizador(es)?|alarmas?|av[ií]sa(me|rme)\w*|cron[oó]metros?|despi[eé]rtame)\b|\bself-dev\b|\bpull request\b|\bPR\b|\.(txt|md|json|ts|js|py|csv|log)\b)/i;
 
 /**
  * `true` si la query pide claramente una acción sobre el sistema que

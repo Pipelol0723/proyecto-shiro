@@ -51,7 +51,9 @@ import {
   MemoryManager,
   parseInitiativeConfig,
   registerFsTools,
+  registerReminderTools,
   registerShellTool,
+  ReminderStore,
   SystemTTS,
   UsageLedger,
 } from '@proyecto-shiro/core/node';
@@ -78,6 +80,8 @@ import { createVoiceActivity } from './presence/voice-activity.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
 import { createJudge } from './initiative/judge.js';
 import { createOwnTurn, type OwnTurn } from './initiative/own-turn.js';
+import { createReminderRunner, type ReminderRunner } from './initiative/reminder-runner.js';
+import { createReminderTurn } from './initiative/reminder-turn.js';
 import { createSpontaneous } from './initiative/spontaneous.js';
 import { createTriggers, type Triggers } from './initiative/triggers.js';
 import { wireInitiative } from './initiative/wire-initiative.js';
@@ -137,6 +141,8 @@ export interface BootstrapResult {
   ownTurn: OwnTurn;
   /** Para las pruebas y las demos: permite dar un tic sin esperar al temporizador. */
   triggers: Triggers;
+  /** Para pruebas y demos: permite dar un tic. Falta si no se pudo abrir la tabla. */
+  reminders?: ReminderRunner;
   /** Cierra todo limpiamente — útil para tests y para SIGINT en server. */
   shutdown: () => Promise<void>;
 }
@@ -319,11 +325,29 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     })();
   });
 
+  const memoryDbPath = memoryManager.getLocalDbPath();
+  // 4c ter. Recordatorios y temporizadores (ADR 0036 §6): su tabla, en el
+  //     SQLite de la memoria, y las tres herramientas con las que el modelo
+  //     los crea, los lista y los cancela. Sin poder abrir la tabla, este
+  //     arranque va sin ellos: ni herramientas ni avisos.
+  let reminderStore: ReminderStore | undefined;
+  try {
+    reminderStore = new ReminderStore({ dbPath: memoryDbPath, logger });
+    registerReminderTools(orchestrator.getModules().tools, reminderStore, { logger });
+  } catch (err) {
+    reminderStore?.close();
+    reminderStore = undefined;
+    child.warn('no hay recordatorios: no se pudo abrir su tabla o registrar sus herramientas', {
+      err,
+    });
+  }
+
   // 4c bis. Borrar memoria a petición del dueño (P-11b): recuento y, con su
   //     ficha, borrado. Ver `memory/clear-requests.ts`.
   const disposeMemoryClear = wireMemoryClear({
     bus,
     memory: memoryManager,
+    ...(reminderStore !== undefined ? { reminders: reminderStore } : {}),
     logger: child,
     userId: snapshotUserId,
   });
@@ -336,7 +360,6 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   const healthTargets = resolveHealthTargets(options.config);
   // La última copia de seguridad se anota al lado de la memoria local. Al
   // arrancar se avisa si es vieja o no hay ninguna; el informe lleva la fecha.
-  const memoryDbPath = memoryManager.getLocalDbPath();
   logBackupNotice(child, memoryDbPath, new Date());
   // Lo que se sabe de la clave de la nube por los turnos (ver más abajo).
   let cloudIssue: CloudKeyIssue | undefined;
@@ -590,9 +613,61 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   transport.onConnection(() => {
     triggers.clientConnected();
   });
-  // Los disparos se miran cada pocos segundos (ver `triggers.ts`). El
-  // temporizador no retiene el proceso.
+
+  // 7d. Los recordatorios (ADR 0036 §6): el turno que los dice y el ejecutor
+  //     que decide cuándo.
+  let reminders: ReminderRunner | undefined;
+  if (reminderStore !== undefined) {
+    // La voz gratis para cuando se alcanza el tope (§9) es la del sistema. Si
+    // ya es la voz activa, es esa misma, con su configuración; si no, una
+    // como la del final de la cadena. Sin ella, el aviso sale solo en texto.
+    const ttsSlot = options.config.modules.tts;
+    let freeTts: ITTSModule | undefined;
+    if (ttsSlot.active === 'SystemTTS') {
+      freeTts = primaryTts;
+    } else {
+      try {
+        freeTts = loader.load<ITTSModule>('SystemTTS', ttsSlot.providers?.SystemTTS ?? {}, {
+          logger,
+          bus,
+        });
+      } catch (err) {
+        child.warn('sin voz del sistema para los recordatorios al llegar al tope', { err });
+      }
+    }
+    const turn = createReminderTurn({
+      bus,
+      turns,
+      capStatus: () => usageMeter?.capStatus() ?? 'unknown',
+      voice: initiativeSettings.voice,
+      llmCloud: modules.llmCloud,
+      llmLocal: modules.llmLocal,
+      memory: modules.memory,
+      memoryReads,
+      tts: ttsChain,
+      ...(freeTts !== undefined ? { freeTts } : {}),
+      audioCache,
+      systemPrompt,
+      userId: snapshotUserId,
+      simulationSpeed: options.simulationSpeed ?? 1,
+      logger,
+      ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
+    });
+    reminders = createReminderRunner({
+      store: reminderStore,
+      presence: () => presence.get(),
+      clientCount: () => transport.clientCount,
+      queueIdle: () => turns.idle(),
+      voicePlaying: () => voiceActivity.playing(),
+      turn,
+      logger,
+    });
+  }
+
   const triggerTicker = setInterval(() => {
+    // Los encargos van primero: encolan su turno en el mismo tic y un saludo
+    // o una vuelta encuentran la cola ocupada (ADR 0036 §6).
+    reminders?.tick();
     triggers.tick();
   }, TRIGGER_TICK_MS);
   triggerTicker.unref();
@@ -667,6 +742,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
 
   const shutdown = async (): Promise<void> => {
     clearInterval(triggerTicker);
+    reminders?.dispose();
     triggers.dispose();
     spontaneous.dispose();
     judge.dispose();
@@ -684,6 +760,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     await memoryManager.stop();
     usageLedger?.close();
     initiativeStore?.close();
+    reminderStore?.close();
     await orchestrator.shutdown();
     await transport.close();
     child.info('core-host apagado');
@@ -718,6 +795,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     systemPrompt,
     ownTurn,
     triggers,
+    ...(reminders !== undefined ? { reminders } : {}),
     shutdown,
   };
 }

@@ -5,7 +5,11 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus, Logger, type EventMap } from '@proyecto-shiro/core';
-import { memoryClearSince, wireMemoryClear } from '../../../src/memory/clear-requests.js';
+import {
+  memoryClearSince,
+  wireMemoryClear,
+  type MemoryClearOptions,
+} from '../../../src/memory/clear-requests.js';
 
 const USER = 'default';
 /** Las 15:30 del 28 de noviembre, hora local del equipo que ejecuta el test. */
@@ -16,6 +20,7 @@ function setup(
   options: {
     count?: number;
     clearLocal?: () => { deleted: number; applied: Promise<void> };
+    reminders?: MemoryClearOptions['reminders'];
   } = {},
 ) {
   const logger = new Logger('error', { module: 'test' });
@@ -48,6 +53,7 @@ function setup(
   const dispose = wireMemoryClear({
     bus,
     memory,
+    ...(options.reminders !== undefined ? { reminders: options.reminders } : {}),
     logger,
     userId: USER,
     now: () => now,
@@ -87,6 +93,44 @@ describe('memoryClearSince', () => {
 });
 
 describe('wireMemoryClear', () => {
+  it.each(['all', 'today', 'week'] as const)(
+    'borra los recordatorios antes de la memoria con alcance %s',
+    async (scope) => {
+      const clear = vi.fn(() => 2);
+      const t = setup({ reminders: { clear } });
+      await t.bus.emit('memory:clear-preview', { scope, userId: 'me' });
+      const since = t.previewed[0]?.since;
+      expect(since).toBe(memoryClearSince(scope, START));
+      expect(clear).not.toHaveBeenCalled();
+      t.advance(1000);
+
+      await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+      expect(clear.mock.calls).toEqual([[since === undefined ? undefined : Date.parse(since)]]);
+      expect(clear.mock.invocationCallOrder[0]).toBeLessThan(
+        t.memory.clearLocal.mock.invocationCallOrder[0] ?? 0,
+      );
+      expect(t.cleared).toHaveLength(1);
+    },
+  );
+
+  it('si falla el borrado de recordatorios, conserva la memoria y rechaza la petición', async () => {
+    const t = setup({
+      reminders: {
+        clear: () => {
+          throw new Error('disco lleno');
+        },
+      },
+    });
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
+    expect(t.cleared).toEqual([]);
+    expect(t.rejected).toEqual([{ reason: 'failed', userId: USER }]);
+  });
+
   it('el recuento no borra nada: dice cuántos turnos serían y da una ficha', async () => {
     const t = setup({ count: 24 });
 
