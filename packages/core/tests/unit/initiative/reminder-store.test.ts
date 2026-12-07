@@ -12,6 +12,7 @@ import {
   REMINDER_TTL_MS,
   ReminderLimitError,
   ReminderStore,
+  quoteReminderText,
   type ReminderImportance,
   type ReminderStoreOptions,
 } from '../../../src/node.js';
@@ -62,6 +63,18 @@ it('normaliza el texto antes de comprobar sus límites', ({ onTestFinished }) =>
   expect(() => store.create({ ...input, text: `${maxText}x` })).toThrow(RangeError);
   expect(() => store.create({ ...input, text: ' \t\n ' })).toThrow(RangeError);
   expect(store.count()).toBe(2);
+});
+
+it('deja el texto en una línea y sin caracteres de control', ({ onTestFinished }) => {
+  const store = openStore(onTestFinished);
+  // U+0085 es un salto de línea que \s no reconoce; U+0000 y U+001B son de control.
+  const text = 'sacar\u0085la\u0000 \u001bpizza\u2028del horno';
+  expect(store.create({ ...input, text }).text).toBe('sacar la pizza del horno');
+});
+
+it('cita el texto sin dejar que cierre las comillas', () => {
+  expect(quoteReminderText('regar las plantas')).toBe('«regar las plantas»');
+  expect(quoteReminderText('decir «hola» · pendiente')).toBe("«decir 'hola' · pendiente»");
 });
 
 it('cuenta caracteres, no unidades UTF-16: un emoji ocupa uno', ({ onTestFinished }) => {

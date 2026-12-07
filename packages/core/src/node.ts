@@ -36,6 +36,7 @@ export {
   REMINDER_TTL_MS,
   REMINDER_TEXT_MAX,
   REMINDERS_MAX,
+  quoteReminderText,
 } from './initiative/reminder-store.js';
 export type {
   Reminder,
@@ -86,6 +87,17 @@ export {
   FsToolError,
   registerFsTools,
 } from './modules/tools/fs/fs-tools.js';
+export {
+  registerReminderTools,
+  RemindersCreateTool,
+  RemindersListTool,
+  RemindersCancelTool,
+  REMINDER_MAX_AHEAD_MS,
+} from './modules/tools/reminders/reminder-tools.js';
+export type {
+  ReminderToolStore,
+  ReminderToolsDeps,
+} from './modules/tools/reminders/reminder-tools.js';
 
 // Tool shell:exec (ADR 0022 §3) — Node-only. Allowlist de comandos +
 // patrón de args, spawn sin shell (cero inyección), cwd acotado + timeout.
