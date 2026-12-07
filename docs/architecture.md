@@ -346,13 +346,31 @@ origen (dueño, Shiro o sistema) en una tabla propia del SQLite de la memoria
 local (`packages/core/src/usage/usage-ledger.ts`). Al conectar un cliente y
 tras cada turno con gasto sale `usage:reported`, con lo gastado por origen y
 el tope mensual de los turnos propios (`initiative.monthly_cap_usd`); el
-escritorio lo enseña en la cabecera. El tope todavía no bloquea nada: lo
-comprobará el turno propio antes de abrirse.
+escritorio lo enseña en la cabecera.
+
+Shiro puede además abrir un turno sin que le escriban: el **turno propio**
+(`packages/core-host/src/initiative/own-turn.ts`). Antes de abrirlo comprueba,
+por este orden, que el regulador admite ese tipo de disparo, que los turnos
+propios no llegaron a su tope del mes (si no se sabe cuánto llevan gastado,
+tampoco se abre), que hay algún cliente conectado y que la cola está vacía.
+El turno pasa por la misma cola, con `origin: 'shiro'` y su disparo. No pasa
+por el router (el modelo lo fija `initiative.voice`), no lleva herramientas,
+puede callar y falla en silencio; y se descarta si llega cualquier otra cosa
+antes de entregar el texto. Lo que dice sale en `llm:responded` y se guarda
+en la memoria con su origen y su disparo; el modelo lo ve después como
+«Shiro (por su cuenta)» y el escritorio lo etiqueta «por su cuenta». El regulador
+(`regulator.ts`, en la misma carpeta) traduce el nivel (`off`, `low`, `normal`
+o `high`) y el ajuste fino de la configuración a los tipos de disparo que
+pasan y al intervalo mínimo entre intentos. El nivel se elige en Setup con
+`initiative:set`, se guarda en una tabla propia del SQLite de la memoria local
+(`packages/core/src/initiative/initiative-store.ts`) y el servidor lo anuncia
+con `initiative:changed`. Por defecto está apagada.
 
 Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md)
-(pasos IN-1 a IN-3, hechos). Falta el módulo de iniciativa, que abrirá turnos
-desde el servidor (saludar, avisar de un recordatorio) dentro de un regulador
-y de ese tope de gasto. Lo cumplen los pasos IN-4 a IN-6 del
+(pasos IN-1 a IN-4, hechos). **Todavía nada llama al turno propio.** Faltan
+los disparos (saludar al abrir y al volver, comentar tras un silencio largo),
+las reglas de presencia y el intervalo entre intentos, que llegan con IN-5, y
+los encargos, como avisar de un recordatorio, con IN-6 del
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero
