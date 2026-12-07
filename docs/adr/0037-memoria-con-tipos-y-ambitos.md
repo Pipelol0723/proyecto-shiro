@@ -1,6 +1,6 @@
 # ADR 0037: Memoria con tipos y ámbitos — apuntes y memoria pública
 
-- **Status**: Accepted
+- **Status**: Accepted (en curso: ME-1 hecho)
 - **Fecha**: 2026-12-07
 - **Decidido por**: Pipelol0723
 
@@ -318,3 +318,19 @@ Un mapa de dónde tocar, por paso. Cada paso son varios PR pequeños.
 - [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md): el modo de actividad.
 - [ADR 0022](0022-shiro-agentic-tools-fs-shell.md): herramientas y permisos.
 - [Revisión de seguridad](../security-review-2026-07.md): tabla SEC-xx.
+
+## Nota 2026-12-07 — ME-1 queda hecho
+
+La base, sin cambio visible, en dos PR (#274 y #275). El detalle está en las dos notas de esa fecha del [ADR 0017](0017-memoria-persistente-local-y-letta.md).
+
+- **Esquema 2** (§2): la tabla `notes` existe, y la migración deja antes la copia `memory.db.v1.bak` si la base guarda turnos. Nadie escribe ni lee apuntes todavía.
+- **Lectura con filtros** (§7): `query` en el almacén local, en `IMemoryModule` (opcional) y en `MemoryManager`.
+
+Lo que este ADR no fijaba y decidió el agente al implementarlo:
+
+- **La tabla rechaza más de lo que el §2 enumera:** un texto de más de una línea, un día que no existe en el calendario y un `source_ids` que no es una lista JSON. Los límites de partida (50 apuntes, 200 caracteres, dos años) no van en la tabla: los aplica quien escribe, en ME-2.
+- **Leer a partir de una entrada que ya no existe es un fallo con nombre**, no una lista vacía. El repaso (ME-2) tiene que guardar por dónde va de forma que vaciar la memoria lo reinicie.
+- **Un fallo de lectura se dice:** `MemoryManager.query` no lo convierte en una lista vacía, a diferencia del historial reciente.
+- **Los límites de un periodo se comparan como instantes**, no como texto.
+
+Sin probar con la app real: son tests sobre SQLite en archivos temporales. La migración se ha probado con bases de prueba, no con la memoria real del dueño.
