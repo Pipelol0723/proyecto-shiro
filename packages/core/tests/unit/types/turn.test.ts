@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SPONTANEOUS_KINDS,
   isOwnTurnEntry,
+  isReminderEntry,
   isTurnTrigger,
   turnTrigger,
 } from '../../../src/types/turn.js';
@@ -43,6 +44,28 @@ describe('isTurnTrigger', () => {
     { kind: 'silence', sense: 'app' },
   ])('rechaza %j', (value) => {
     expect(isTurnTrigger(value)).toBe(false);
+  });
+});
+
+describe('isReminderEntry', () => {
+  const reminder = { origin: 'shiro', trigger: { kind: 'reminder', sense: 'clock' } };
+
+  it('reconoce la respuesta de un turno de recordatorios', () => {
+    expect(isReminderEntry({ role: 'assistant', metadata: reminder })).toBe(true);
+  });
+
+  it.each([
+    ['otro disparo', { origin: 'shiro', trigger: { kind: 'greeting', sense: 'app' } }],
+    ['sin disparo (lo que vuelve de Letta)', { origin: 'shiro' }],
+    ['un disparo mal formado', { origin: 'shiro', trigger: { kind: 'reminder' } }],
+    ['otro origen', { ...reminder, origin: 'user' }],
+  ])('no marca una respuesta con %s', (_case, metadata) => {
+    expect(isReminderEntry({ role: 'assistant', metadata })).toBe(false);
+  });
+
+  it('no marca una entrada que no es de Shiro', () => {
+    expect(isReminderEntry({ role: 'user', metadata: reminder })).toBe(false);
+    expect(isReminderEntry({ role: 'assistant' })).toBe(false);
   });
 });
 

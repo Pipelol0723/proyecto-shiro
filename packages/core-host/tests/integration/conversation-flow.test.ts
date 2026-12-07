@@ -790,6 +790,14 @@ describe('wireConversationFlow', () => {
             userId: 'me',
             metadata: { origin: 'shiro' },
           },
+          {
+            id: 'r4',
+            role: 'assistant',
+            text: 'saca la pizza',
+            timestamp: fixedNow().toISOString(),
+            userId: 'me',
+            metadata: { origin: 'shiro', trigger: { kind: 'reminder', sense: 'clock' } },
+          },
         ],
         semantic: [
           {
@@ -832,6 +840,7 @@ describe('wireConversationFlow', () => {
           '- Usuario: hola',
           '- Shiro: hola tú',
           '- Shiro (por su cuenta): te vi volver',
+          '- Shiro (un recordatorio que pidió el usuario): saca la pizza',
           '',
           'Otros momentos relevantes de la conversación:',
           '- Usuario: antes hablamos de X',
