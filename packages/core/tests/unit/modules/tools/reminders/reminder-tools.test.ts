@@ -40,7 +40,7 @@ describe('herramientas de recordatorios', () => {
       newId: () => (nextId++).toString(16).padStart(8, '0'),
     });
     create = new RemindersCreateTool(store, deps);
-    list = new RemindersListTool(store);
+    list = new RemindersListTool(store, deps);
     cancel = new RemindersCancelTool(store, deps);
   });
 
@@ -99,6 +99,7 @@ describe('herramientas de recordatorios', () => {
   );
 
   it('acepta el límite de un año y rechaza un segundo más', async () => {
+    expect(REMINDER_MAX_AHEAD_MS).toBe(366 * 24 * 60 * 60 * 1000);
     const limit = REMINDER_MAX_AHEAD_MS / 1000;
     expectFailure(
       await create.execute({ text, in_seconds: limit + 1 }, ctx),
@@ -164,6 +165,36 @@ describe('herramientas de recordatorios', () => {
     const [first, second] = result.output.split('\n');
     expect(first).toMatch(/^00000001 · .+ · «sacar el pan» · pendiente de decir$/u);
     expect(second).toMatch(/^00000000 · .+ · «regar las plantas»$/u);
+  });
+
+  it('un texto con comillas angulares no rompe el listado', async () => {
+    store.create({ text: 'decir «hola» · pendiente de decir', dueAt: now + 1000, now });
+    const result = await list.execute({}, ctx);
+    expect(result.output.split('\n')).toHaveLength(1);
+    expect(result.output).toMatch(/ · «decir 'hola' · pendiente de decir»$/u);
+  });
+
+  it('si el almacén falla, devuelve un error sin detalles en vez de lanzar', async ({
+    onTestFinished,
+  }) => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    onTestFinished(() => {
+      warn.mockRestore();
+    });
+    const boom = (): never => {
+      throw new Error('SQLITE_BUSY: database is locked');
+    };
+    const broken = { create: boom, list: boom, remove: boom };
+    const results = [
+      await new RemindersCreateTool(broken, deps).execute({ text, in_seconds: 60 }, ctx),
+      await new RemindersListTool(broken, deps).execute({}, ctx),
+      await new RemindersCancelTool(broken, deps).execute({ id: '00000000' }, ctx),
+    ];
+    expectFailure(results[0], 'no se pudo guardar el recordatorio');
+    expectFailure(results[1], 'no se pudieron leer los recordatorios');
+    expectFailure(results[2], 'no se pudo cancelar el recordatorio');
+    for (const result of results) expect(result.error).not.toContain('SQLITE');
+    expect(warn).toHaveBeenCalledTimes(3);
   });
 
   it('rechaza argumentos adicionales al listar', async () => {
