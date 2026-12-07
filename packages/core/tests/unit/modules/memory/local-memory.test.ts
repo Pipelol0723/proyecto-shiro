@@ -20,6 +20,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LocalMemory,
   MAX_TOOL_OUTPUT_CHARS,
+  MemoryCursorNotFoundError,
   SCHEMA_VERSION,
   normalizeNativeBinding,
 } from '../../../../src/modules/memory/local-memory.js';
@@ -1088,5 +1089,150 @@ describe('LocalMemory — esquema 2: la tabla de apuntes (ME-1, ADR 0037 §2)', 
       ]);
       expect(existsSync(`${dbPath}.v1.bak`)).toBe(false);
     });
+  });
+});
+
+describe('LocalMemory — lectura con filtros (ME-1, ADR 0037 §7)', () => {
+  const early = '2026-05-29T11:00:00.000Z';
+  const middle = '2026-05-29T12:00:00.000Z';
+  const late = '2026-05-29T13:00:00.000Z';
+  let memory: LocalMemory;
+
+  beforeEach(() => {
+    memory = new LocalMemory({ dbPath: ':memory:' });
+  });
+
+  afterEach(() => {
+    memory.close();
+  });
+
+  it('lee entradas de todos los usuarios', () => {
+    const first = makeEntry({ id: 'cliente', userId: 'me' });
+    const second = makeEntry({ id: 'servidor', userId: 'default' });
+    memory.save(first);
+    memory.save(second);
+
+    expect(memory.query({ limit: 10 })).toEqual([first, second]);
+  });
+
+  it('ordena por fecha y desempata por orden de guardado', () => {
+    memory.save(makeEntry({ id: 'z', timestamp: middle }));
+    memory.save(makeEntry({ id: 'antes', timestamp: early }));
+    memory.save(makeEntry({ id: 'a', timestamp: middle }));
+
+    expect(memory.query({ limit: 3 }).map((entry) => entry.id)).toEqual(['antes', 'z', 'a']);
+  });
+
+  it.each([undefined, 'newest', 'oldest'] as const)(
+    'aplica el límite con keep=%s y devuelve en orden cronológico',
+    (keep) => {
+      memory.save(makeEntry({ id: 'z', timestamp: middle }));
+      memory.save(makeEntry({ id: 'a', timestamp: middle }));
+      memory.save(makeEntry({ id: 'antes', timestamp: early }));
+
+      expect(memory.query({ limit: 2, keep }).map((entry) => entry.id)).toEqual(
+        keep === 'oldest' ? ['antes', 'z'] : ['z', 'a'],
+      );
+    },
+  );
+
+  it('filtra por cualquiera de los roles indicados antes de aplicar el límite', () => {
+    memory.save(makeEntry({ id: 'mensaje' }));
+    memory.save(makeEntry({ id: 'respuesta', role: 'assistant' }));
+    memory.save(makeEntry({ id: 'acción', role: 'tool' }));
+
+    expect(
+      memory.query({ roles: ['user', 'assistant'], limit: 2 }).map((entry) => entry.id),
+    ).toEqual(['mensaje', 'respuesta']);
+  });
+
+  it('devuelve una lista vacía si se piden cero roles', () => {
+    memory.save(makeEntry());
+    expect(memory.query({ roles: [], limit: 10 })).toEqual([]);
+  });
+
+  it('incluye el límite inferior y excluye el superior del periodo', () => {
+    memory.save(makeEntry({ id: 'antes', timestamp: early }));
+    memory.save(makeEntry({ id: 'inicio', timestamp: middle }));
+    memory.save(makeEntry({ id: 'fin', timestamp: late }));
+
+    expect(memory.query({ since: middle, limit: 10 }).map((entry) => entry.id)).toEqual([
+      'inicio',
+      'fin',
+    ]);
+    expect(memory.query({ until: late, limit: 10 }).map((entry) => entry.id)).toEqual([
+      'antes',
+      'inicio',
+    ]);
+    expect(
+      memory.query({ since: middle, until: late, limit: 10 }).map((entry) => entry.id),
+    ).toEqual(['inicio']);
+  });
+
+  it('lee estrictamente después del cursor por fecha y orden de guardado', () => {
+    memory.save(makeEntry({ id: 'posterior', timestamp: late }));
+    memory.save(makeEntry({ id: 'empate anterior', timestamp: middle }));
+    memory.save(makeEntry({ id: "entrada de 'Shiro'", timestamp: middle }));
+    memory.save(makeEntry({ id: 'empate posterior', timestamp: middle }));
+    memory.save(makeEntry({ id: 'anterior', timestamp: early }));
+
+    expect(
+      memory.query({ afterId: "entrada de 'Shiro'", limit: 10 }).map((entry) => entry.id),
+    ).toEqual(['empate posterior', 'posterior']);
+  });
+
+  it('lanza un error con nombre, que dice qué entrada falta, si el cursor no existe', () => {
+    const read = (): MemoryEntry[] => memory.query({ afterId: 'cursor-perdido', limit: 10 });
+    expect(read).toThrow(MemoryCursorNotFoundError);
+    expect(read).toThrow('No existe la entrada de memoria con id cursor-perdido');
+  });
+
+  it('incluye o excluye las respuestas de turnos propios, incluso con metadatos ausentes', () => {
+    memory.save(makeEntry({ id: 'propio', role: 'assistant', metadata: { origin: 'shiro' } }));
+    memory.save(makeEntry({ id: 'sin metadatos', role: 'assistant' }));
+    memory.save(makeEntry({ id: 'sin origen', role: 'assistant', metadata: {} }));
+    memory.save(makeEntry({ id: 'ajeno', role: 'assistant', metadata: { origin: 'user' } }));
+    memory.save(makeEntry({ id: 'herramienta', role: 'tool', metadata: { origin: 'shiro' } }));
+
+    expect(memory.query({ ownTurn: true, limit: 10 }).map((entry) => entry.id)).toEqual(['propio']);
+    expect(memory.query({ ownTurn: false, limit: 10 }).map((entry) => entry.id)).toEqual([
+      'sin metadatos',
+      'sin origen',
+      'ajeno',
+      'herramienta',
+    ]);
+  });
+
+  it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    'devuelve una lista vacía para el límite inválido %s',
+    (limit) => {
+      memory.save(makeEntry());
+      expect(memory.query({ limit })).toEqual([]);
+    },
+  );
+
+  it('incluye entradas sincronizadas con Letta y pendientes', () => {
+    const synced = makeEntry({ id: 'sincronizada' });
+    const pending = makeEntry({ id: 'pendiente' });
+    memory.save(synced);
+    memory.markSynced(synced.id);
+    memory.save(pending);
+
+    expect(memory.query({ limit: 10 })).toEqual([synced, pending]);
+  });
+
+  it('combina roles, cursor, orden y límite para el repaso', () => {
+    memory.save(makeEntry({ id: 'anterior' }));
+    memory.save(makeEntry({ id: 'cursor', role: 'tool' }));
+    memory.save(makeEntry({ id: 'acción', role: 'tool' }));
+    memory.save(makeEntry({ id: 'mensaje' }));
+    memory.save(makeEntry({ id: 'respuesta', role: 'assistant' }));
+    memory.save(makeEntry({ id: 'siguiente' }));
+
+    expect(
+      memory
+        .query({ roles: ['user', 'assistant'], afterId: 'cursor', keep: 'oldest', limit: 2 })
+        .map((entry) => entry.id),
+    ).toEqual(['mensaje', 'respuesta']);
   });
 });

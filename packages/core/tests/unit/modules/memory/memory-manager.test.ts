@@ -239,6 +239,41 @@ describe('MemoryManager', () => {
     });
   });
 
+  describe('query', () => {
+    it.each(['sin arrancar', 'caído'])('devuelve lo de SQLite con Letta %s', async (state) => {
+      const ping = vi.spyOn(letta, 'ping').mockResolvedValue(false);
+      if (state === 'caído') await manager.runDrainerOnce();
+      ping.mockClear();
+      const getRecent = vi.spyOn(letta, 'getRecent');
+      const searchSemantic = vi.spyOn(letta, 'searchSemantic');
+      const query = vi.spyOn(local, 'query');
+      const reply = makeEntry({ id: 'respuesta', role: 'assistant' });
+      local.save(makeEntry());
+      local.save(reply);
+      const filter = { roles: ['assistant'], limit: 1 } as const;
+
+      await expect(manager.query(filter)).resolves.toEqual([reply]);
+      expect(query).toHaveBeenCalledWith(filter);
+      expect(ping).not.toHaveBeenCalled();
+      expect(getRecent).not.toHaveBeenCalled();
+      expect(searchSemantic).not.toHaveBeenCalled();
+    });
+
+    it('si la lectura local falla, lo dice: no devuelve una lista vacía', async () => {
+      vi.spyOn(local, 'query').mockImplementation(() => {
+        throw new Error('falló SQLite');
+      });
+
+      await expect(manager.query({ limit: 1 })).rejects.toThrow('falló SQLite');
+    });
+
+    it('avisa al llamador si el cursor no existe', async () => {
+      await expect(manager.query({ afterId: 'cursor-perdido', limit: 1 })).rejects.toThrow(
+        'No existe la entrada de memoria con id cursor-perdido',
+      );
+    });
+  });
+
   describe('searchSemantic (Letta)', () => {
     it('devuelve [] sin llamar a Letta cuando lettaUp=false', async () => {
       const searchSpy = vi.spyOn(letta, 'searchSemantic');
