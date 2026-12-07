@@ -702,8 +702,8 @@ function withDeadline(
 
 /**
  * Etiqueta legible de quién dijo una entrada, para el contexto del LLM. Lo que
- * Shiro dijo por su cuenta lleva su marca (ADR 0036 §7). La marca vive en los
- * metadatos, que Letta no guarda: en lo que llega por parecido no sale.
+ * Shiro dijo por su cuenta lleva su marca (ADR 0036 §7), venga de lo reciente
+ * o de la búsqueda por parecido: Letta la guarda como etiqueta.
  */
 function roleLabel(entry: MemoryEntry): string {
   if (entry.role === 'user') return 'Usuario';

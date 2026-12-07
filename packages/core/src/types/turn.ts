@@ -52,7 +52,8 @@ export function isTurnTrigger(value: unknown): value is TurnTrigger {
 
 /**
  * ¿Es la respuesta de un turno propio? Lo dice la marca de origen de sus
- * metadatos (ADR 0036 §7). Solo la memoria local la conserva.
+ * metadatos (ADR 0036 §7). La memoria local los guarda enteros; Letta, solo
+ * esa marca, como etiqueta.
  */
 export function isOwnTurnEntry(entry: Pick<MemoryEntry, 'role' | 'metadata'>): boolean {
   return entry.role === 'assistant' && entry.metadata?.origin === 'shiro';
