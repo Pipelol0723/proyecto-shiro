@@ -43,6 +43,8 @@ describe('parseInitiativeConfig', () => {
     [{ greeting_after_minutes: 'mucho' }, 'greeting_after_minutes'],
     [{ kinds: { silense: true } }, 'kinds.silense'],
     [{ kinds: { silence: 'false' } }, 'kinds.silence'],
+    // Un encargo no tiene interruptor: se dice en cualquier nivel.
+    [{ kinds: { reminder: false } }, 'kinds.reminder'],
     [{ min_interval_minutes: 0 }, 'min_interval_minutes'],
     [{ min_interval_minutes: -1 }, 'min_interval_minutes'],
     [{ monthly_cap_usd: -1 }, 'monthly_cap_usd'],

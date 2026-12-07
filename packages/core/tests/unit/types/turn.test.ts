@@ -1,16 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { isOwnTurnEntry, isTurnTrigger, turnTrigger } from '../../../src/types/turn.js';
+import {
+  SPONTANEOUS_KINDS,
+  isOwnTurnEntry,
+  isTurnTrigger,
+  turnTrigger,
+} from '../../../src/types/turn.js';
 import type { TurnTrigger } from '../../../src/types/turn.js';
 
 const triggers: TurnTrigger[] = [
   { kind: 'greeting', sense: 'app' },
   { kind: 'return', sense: 'app' },
   { kind: 'silence', sense: 'clock' },
+  { kind: 'reminder', sense: 'clock' },
 ];
 
 describe('turnTrigger', () => {
   it.each(triggers)('da el sentido de $kind', (trigger) => {
     expect(turnTrigger(trigger.kind)).toEqual(trigger);
+  });
+});
+
+describe('SPONTANEOUS_KINDS', () => {
+  it('lleva los disparos que empieza Shiro, no los encargos', () => {
+    expect(SPONTANEOUS_KINDS).toEqual(['greeting', 'return', 'silence']);
   });
 });
 
