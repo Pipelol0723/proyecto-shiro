@@ -32,7 +32,7 @@ import {
 } from '@proyecto-shiro/core';
 import { WebSocket } from 'ws';
 import { parse as parseYaml } from 'yaml';
-import { MemoryManager } from '@proyecto-shiro/core/node';
+import { MemoryManager, SystemTTS } from '@proyecto-shiro/core/node';
 import { bootstrap, type BootstrapResult } from '../../src/bootstrap.js';
 import { WebSocketServerTransport } from '../../src/transports/websocket-server-transport.js';
 import { makeFakeLLM, makeFakeRouter } from '../helpers/pipeline-fakes.js';
@@ -366,6 +366,31 @@ describe('core-host bootstrap end-to-end', () => {
     },
   );
 
+  it('con la voz del sistema como voz activa, los avisos sin gasto usan esa misma', async () => {
+    const created: unknown[] = [];
+    const config = loadFixtureConfig();
+    config.modules.tts = { active: 'SystemTTS', config: { voice: 'Helena', speed: 1.2 } };
+    result = await bootstrap({
+      port: 0,
+      config,
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      registerModules: (loader) => {
+        withFakes()(loader);
+        loader.register('SystemTTS', (cfg, deps) => {
+          created.push(cfg);
+          return new SystemTTS(cfg, deps);
+        });
+      },
+    });
+
+    expect(result.reminders).toBeDefined();
+    // Una sola instancia, la activa: otra creada aparte para el tope
+    // hablaría con la voz por defecto, no con la configurada.
+    expect(created).toEqual([{ voice: 'Helena', speed: 1.2 }]);
+  });
+
   it('crea y dice un recordatorio una sola vez con la iniciativa apagada', async () => {
     const reply: LLMResponse = { text: 'Acuérdate de sacar la pizza.', emotion: 'neutral' };
     const cloud = makeFakeLLM('llm:cloud-fake', {
@@ -440,7 +465,9 @@ describe('core-host bootstrap end-to-end', () => {
     } finally {
       await client.close();
     }
-  });
+    // Espera un segundo de reloj a que venza el temporizador: margen de sobra
+    // para una máquina lenta.
+  }, 15_000);
 
   it.each([
     { name: 'con iniciativa normal, Shiro saluda al abrir la app', enabled: true },
