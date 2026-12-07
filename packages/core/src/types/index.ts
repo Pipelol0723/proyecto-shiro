@@ -35,6 +35,7 @@ export {
   SPONTANEOUS_KINDS,
   TURN_TRIGGERS,
   isOwnTurnEntry,
+  isReminderEntry,
   isTurnTrigger,
   turnTrigger,
 } from './turn.js';

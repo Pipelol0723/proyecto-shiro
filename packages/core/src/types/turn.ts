@@ -74,3 +74,14 @@ export function isTurnTrigger(value: unknown): value is TurnTrigger {
 export function isOwnTurnEntry(entry: Pick<MemoryEntry, 'role' | 'metadata'>): boolean {
   return entry.role === 'assistant' && entry.metadata?.origin === 'shiro';
 }
+
+/**
+ * ¿Es la respuesta de un turno que decía un recordatorio? Es un turno propio,
+ * pero no algo que Shiro dijera por su cuenta: se lo pidieron. Solo lo sabe
+ * la memoria local, que guarda el disparo; lo que vuelve de Letta se ve como
+ * cualquier otro turno propio.
+ */
+export function isReminderEntry(entry: Pick<MemoryEntry, 'role' | 'metadata'>): boolean {
+  const trigger = entry.metadata?.trigger;
+  return isOwnTurnEntry(entry) && isTurnTrigger(trigger) && trigger.kind === 'reminder';
+}
