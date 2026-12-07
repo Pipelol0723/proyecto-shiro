@@ -8,7 +8,8 @@
  *   cuándo se abre lo decide quien llama (`reminder-runner.ts`).
  * - El modelo no puede callar. Si falla o devuelve un texto vacío, el aviso
  *   sale con un texto fijo («Recordatorio: …») en ese mismo turno, marcado
- *   `fallback`.
+ *   `fallback`. Si su respuesta se salta algún aviso, ese se añade al final
+ *   con el mismo texto fijo.
  * - Con el tope de gasto alcanzado, o sin saber cuánto se lleva gastado, no
  *   llama al modelo: texto fijo y la voz del sistema, que es gratis (sin ella,
  *   solo texto).
@@ -48,6 +49,7 @@ import {
   fixedReminderText,
   formatReminderTurn,
   REMINDER_TURN_PROMPT,
+  unmentionedReminders,
 } from './reminder-turn-context.js';
 
 export interface ReminderTurnOptions {
@@ -80,6 +82,11 @@ export interface ReminderTurnRequest {
   muted: boolean;
   /** Comprueba si el dueño canceló el aviso entretanto. */
   stillWanted: (id: string) => boolean;
+  /**
+   * Se llama en cuanto el texto sale, antes de la voz: quien abre el turno
+   * mira ahí si había alguien delante (§6).
+   */
+  onDelivered?: () => void;
 }
 
 export interface ReminderTurnResult {
@@ -115,7 +122,7 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
   const origin = 'shiro' as const;
   const trigger = turnTrigger('reminder');
 
-  return async ({ reminders, muted, stillWanted }) => {
+  return async ({ reminders, muted, stillWanted, onDelivered }) => {
     const turnId = randomUUID();
     let said: readonly Reminder[] = [];
     let stoppedBy: ReminderTurnResult['stoppedBy'];
@@ -192,8 +199,19 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
               } else if (response === undefined || response.text.trim() === '') {
                 reply = { text: fixedReminderText(wanted), emotion: 'neutral', fallback: true };
               } else {
+                // Lo que el modelo se haya saltado sale igual, con el texto fijo (§7).
+                const missing = unmentionedReminders(response.text, wanted);
+                if (missing.length > 0) {
+                  logger.warn('el modelo no mencionó todos los recordatorios', {
+                    turnId,
+                    missing: missing.length,
+                  });
+                }
                 reply = {
-                  text: response.text,
+                  text:
+                    missing.length === 0
+                      ? response.text
+                      : `${response.text.trim()} ${fixedReminderText(missing)}`,
                   emotion: response.emotion ?? 'neutral',
                   tier: voice,
                 };
@@ -207,6 +225,7 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
             const metadata = { ...tags, latencyMs, origin, trigger };
             await bus.emit('llm:responded', { text, userId, turnId, ...metadata });
             said = wanted;
+            onDelivered?.();
             try {
               await memory.save({
                 id: randomUUID(),
