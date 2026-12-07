@@ -28,6 +28,9 @@ import type { MemoryEntry } from '../../../../src/interfaces/IMemoryModule.js';
 
 const USER = 'pipe';
 
+/** Una versión del esquema que este programa todavía no conoce. */
+const FUTURE_VERSION = SCHEMA_VERSION + 1;
+
 function makeEntry(overrides: Partial<MemoryEntry> = {}): MemoryEntry {
   return {
     id: overrides.id ?? 'id-1',
@@ -444,14 +447,14 @@ describe('LocalMemory — esquema versionado (P-10, R-176)', () => {
   it('una DB nueva nace en la versión actual', () => {
     const memory = new LocalMemory({ dbPath: ':memory:' });
     try {
-      expect(SCHEMA_VERSION).toBe(1);
+      expect(SCHEMA_VERSION).toBe(2);
       expect(memory.schemaVersion()).toBe(SCHEMA_VERSION);
     } finally {
       memory.close();
     }
   });
 
-  it('una DB v0 con datos pasa a v1, conserva todo y deja una copia de como estaba', () => {
+  it('una DB v0 con datos pasa a la versión actual, conserva todo y deja una copia de como estaba', () => {
     withTmpDb((dbPath) => {
       createV0Db(dbPath, [
         ['a', 'user', '2026-05-29T12:00:00.000Z'],
@@ -460,7 +463,7 @@ describe('LocalMemory — esquema versionado (P-10, R-176)', () => {
 
       const memory = new LocalMemory({ dbPath });
       try {
-        expect(memory.schemaVersion()).toBe(1);
+        expect(memory.schemaVersion()).toBe(SCHEMA_VERSION);
         expect(memory.getPending().map((e) => e.id)).toEqual(['a', 'b']);
         expect(memory.getMeta('letta_agent_id')).toBe('agent-1');
       } finally {
@@ -479,17 +482,17 @@ describe('LocalMemory — esquema versionado (P-10, R-176)', () => {
     });
   });
 
-  it('reabrir una DB ya en v1 no migra ni vuelve a copiar', () => {
+  it('reabrir una DB ya en la versión actual no migra ni vuelve a copiar', () => {
     withTmpDb((dbPath) => {
       const first = new LocalMemory({ dbPath });
       first.save(makeEntry({ id: 'x' }));
       first.close();
-      // Nació en v1: no había nada anterior que copiar.
+      // Nació en la versión actual: no había nada anterior que copiar.
       expect(existsSync(`${dbPath}.v0.bak`)).toBe(false);
 
       const second = new LocalMemory({ dbPath });
       try {
-        expect(second.schemaVersion()).toBe(1);
+        expect(second.schemaVersion()).toBe(SCHEMA_VERSION);
         expect(second.getPending().map((e) => e.id)).toEqual(['x']);
       } finally {
         second.close();
@@ -503,7 +506,7 @@ describe('LocalMemory — esquema versionado (P-10, R-176)', () => {
       createV0Db(dbPath, []);
       const memory = new LocalMemory({ dbPath });
       try {
-        expect(memory.schemaVersion()).toBe(1);
+        expect(memory.schemaVersion()).toBe(SCHEMA_VERSION);
         expect(memory.getMeta('letta_agent_id')).toBe('agent-1');
       } finally {
         memory.close();
@@ -536,14 +539,14 @@ describe('LocalMemory — esquema versionado (P-10, R-176)', () => {
   it('una DB de una versión posterior no se abre: lo dice en vez de tocarla', () => {
     withTmpDb((dbPath) => {
       const future = new Database(dbPath);
-      future.pragma('user_version = 2');
+      future.pragma(`user_version = ${String(FUTURE_VERSION)}`);
       future.close();
 
-      expect(() => new LocalMemory({ dbPath })).toThrow(/versión 2/);
+      expect(() => new LocalMemory({ dbPath })).toThrow(`versión ${String(FUTURE_VERSION)}`);
 
       const untouched = new Database(dbPath, { readonly: true });
       try {
-        expect(untouched.pragma('user_version', { simple: true })).toBe(2);
+        expect(untouched.pragma('user_version', { simple: true })).toBe(FUTURE_VERSION);
       } finally {
         untouched.close();
       }
@@ -730,7 +733,7 @@ describe('LocalMemory — la copia previa a la migración (revisión de P-10)', 
       rmSync(`${dbPath}.v0.bak.tmp`, { recursive: true, force: true });
       new LocalMemory({ dbPath }).close();
 
-      expect(pragmaOf(dbPath, 'user_version')).toBe(1);
+      expect(pragmaOf(dbPath, 'user_version')).toBe(SCHEMA_VERSION);
       expect(countTurns(`${dbPath}.v0.bak`)).toBe(1);
     });
   });
@@ -768,7 +771,7 @@ describe('LocalMemory — la copia previa a la migración (revisión de P-10)', 
 
       const memory = new LocalMemory({ dbPath });
       try {
-        expect(memory.schemaVersion()).toBe(1);
+        expect(memory.schemaVersion()).toBe(SCHEMA_VERSION);
         expect(memory.getRecent(USER, 5).map((e) => e.id)).toEqual(['viejo']);
         expect(() =>
           memory.save(makeEntry({ id: 't', role: 'tool', timestamp: '2026-05-29T12:01:00.000Z' })),
@@ -784,14 +787,14 @@ describe('LocalMemory — la copia previa a la migración (revisión de P-10)', 
     withTmpDb((dbPath) => {
       const future = new Database(dbPath);
       future.exec('CREATE TABLE cosa (x INTEGER)');
-      future.pragma('user_version = 2');
+      future.pragma(`user_version = ${String(FUTURE_VERSION)}`);
       future.close();
       expect(pragmaOf(dbPath, 'journal_mode')).toBe('delete');
 
-      expect(() => new LocalMemory({ dbPath })).toThrow(/versión 2/);
+      expect(() => new LocalMemory({ dbPath })).toThrow(`versión ${String(FUTURE_VERSION)}`);
 
       expect(pragmaOf(dbPath, 'journal_mode')).toBe('delete');
-      expect(pragmaOf(dbPath, 'user_version')).toBe(2);
+      expect(pragmaOf(dbPath, 'user_version')).toBe(FUTURE_VERSION);
     });
   });
 });
@@ -888,4 +891,202 @@ describe('LocalMemory — lo borrado no se queda en el archivo (P-11b)', () => {
       }
     },
   );
+});
+
+// ME-1 (ADR 0037 §2): la versión 2 del esquema añade la tabla de apuntes.
+// Aquí solo se comprueba la tabla y su migración; quién la usa llega con ME-2.
+describe('LocalMemory — esquema 2: la tabla de apuntes (ME-1, ADR 0037 §2)', () => {
+  const NOTE_COLUMNS = [
+    'id',
+    'kind',
+    'text',
+    'state',
+    'due_on',
+    'yearly',
+    'importance',
+    'source_ids',
+    'created_at',
+    'updated_at',
+    'raised_at',
+    'raise_count',
+  ];
+
+  /** Crea una DB como la dejaba la versión 1: sin tabla de apuntes. */
+  function createV1Db(dbPath: string, rows: [id: string, role: string, timestamp: string][]): void {
+    createV0Db(dbPath, rows);
+    const old = new Database(dbPath);
+    old.exec('CREATE INDEX idx_messages_time ON messages(timestamp)');
+    old.pragma('user_version = 1');
+    old.close();
+  }
+
+  function tablesOf(path: string): string[] {
+    const db = new Database(path, { readonly: true });
+    try {
+      const rows = db
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+        .all() as { name: string }[];
+      return rows.map((r) => r.name);
+    } finally {
+      db.close();
+    }
+  }
+
+  /** Abre la base con el esquema al día y deja escribir en ella a mano. */
+  function withMigratedDb(run: (raw: Database.Database, dbPath: string) => void): void {
+    withTmpDb((dbPath) => {
+      new LocalMemory({ dbPath }).close();
+      const raw = new Database(dbPath);
+      try {
+        run(raw, dbPath);
+      } finally {
+        raw.close();
+      }
+    });
+  }
+
+  const INSERT_NOTE = `INSERT INTO notes (id, kind, text, due_on, yearly, created_at, updated_at)
+     VALUES (@id, @kind, @text, @due_on, @yearly, @at, @at)`;
+  const AT = '2026-12-07T10:00:00.000Z';
+
+  function note(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id: 'n1',
+      kind: 'topic',
+      text: 'un tema',
+      due_on: null,
+      yearly: 0,
+      at: AT,
+      ...overrides,
+    };
+  }
+
+  it('una DB nueva trae la tabla de apuntes, vacía y con sus columnas', () => {
+    withMigratedDb((raw) => {
+      const columns = raw.prepare(`SELECT name FROM pragma_table_info('notes')`).all() as {
+        name: string;
+      }[];
+      expect(columns.map((c) => c.name)).toEqual(NOTE_COLUMNS);
+      expect(raw.prepare('SELECT COUNT(*) AS n FROM notes').get()).toEqual({ n: 0 });
+    });
+  });
+
+  it('un apunte nace abierto, de importancia normal y sin haberse sacado', () => {
+    withMigratedDb((raw) => {
+      raw.prepare(INSERT_NOTE).run(note());
+      expect(
+        raw
+          .prepare('SELECT state, importance, source_ids, raised_at, raise_count FROM notes')
+          .get(),
+      ).toEqual({
+        state: 'open',
+        importance: 'normal',
+        source_ids: '[]',
+        raised_at: null,
+        raise_count: 0,
+      });
+    });
+  });
+
+  it('admite una fecha con su día, también anual', () => {
+    withMigratedDb((raw) => {
+      const insert = raw.prepare(INSERT_NOTE);
+      insert.run(note({ id: 'f1', kind: 'date', text: 'un examen', due_on: '2026-12-11' }));
+      insert.run(
+        note({ id: 'f2', kind: 'date', text: 'un cumpleaños', due_on: '2027-03-02', yearly: 1 }),
+      );
+      insert.run(note({ id: 't1', text: 'no antes del lunes', due_on: '2026-12-14' }));
+      expect(raw.prepare('SELECT COUNT(*) AS n FROM notes').get()).toEqual({ n: 3 });
+    });
+  });
+
+  it('rechaza lo que el ADR no admite', () => {
+    withMigratedDb((raw) => {
+      const insert = raw.prepare(INSERT_NOTE);
+      // Un tipo que no existe.
+      expect(() => insert.run(note({ kind: 'idea' }))).toThrow(/CHECK/);
+      // Un apunte sin texto.
+      expect(() => insert.run(note({ text: '' }))).toThrow(/CHECK/);
+      // Una fecha sin día.
+      expect(() => insert.run(note({ kind: 'date' }))).toThrow(/CHECK/);
+      // Un día que no es año-mes-día.
+      expect(() => insert.run(note({ kind: 'date', due_on: '11/12/2026' }))).toThrow(/CHECK/);
+      // Un tema que se repite cada año.
+      expect(() => insert.run(note({ yearly: 1 }))).toThrow(/CHECK/);
+
+      insert.run(note());
+      const update = (sql: string) => () => raw.prepare(sql).run();
+      expect(update(`UPDATE notes SET state = 'olvidado'`)).toThrow(/CHECK/);
+      expect(update(`UPDATE notes SET importance = 'urgente'`)).toThrow(/CHECK/);
+      expect(update(`UPDATE notes SET raise_count = -1`)).toThrow(/CHECK/);
+    });
+  });
+
+  it('una DB v1 con turnos pasa a la 2: conserva todo, gana la tabla y deja una copia', () => {
+    withTmpDb((dbPath) => {
+      createV1Db(dbPath, [
+        ['a', 'user', '2026-05-29T12:00:00.000Z'],
+        ['b', 'assistant', '2026-05-29T12:00:05.000Z'],
+      ]);
+      expect(tablesOf(dbPath)).toEqual(['messages', 'meta']);
+
+      const memory = new LocalMemory({ dbPath });
+      try {
+        expect(memory.schemaVersion()).toBe(2);
+        expect(memory.getPending().map((e) => e.id)).toEqual(['a', 'b']);
+        expect(memory.getMeta('letta_agent_id')).toBe('agent-1');
+      } finally {
+        memory.close();
+      }
+      expect(tablesOf(dbPath)).toEqual(['messages', 'meta', 'notes']);
+
+      // La copia es la base tal como estaba: en la versión 1 y sin apuntes.
+      const backupPath = `${dbPath}.v1.bak`;
+      expect(existsSync(backupPath)).toBe(true);
+      expect(tablesOf(backupPath)).toEqual(['messages', 'meta']);
+      const backup = new Database(backupPath, { readonly: true });
+      try {
+        expect(backup.pragma('user_version', { simple: true })).toBe(1);
+        expect(backup.prepare('SELECT COUNT(*) AS n FROM messages').get()).toEqual({ n: 2 });
+      } finally {
+        backup.close();
+      }
+    });
+  });
+
+  it('una DB v1 sin turnos pasa a la 2 sin dejar copia', () => {
+    withTmpDb((dbPath) => {
+      createV1Db(dbPath, []);
+      new LocalMemory({ dbPath }).close();
+      expect(tablesOf(dbPath)).toEqual(['messages', 'meta', 'notes']);
+      expect(existsSync(`${dbPath}.v1.bak`)).toBe(false);
+    });
+  });
+
+  it('una DB v0 con turnos llega a la 2 de una vez, con la copia de la v0', () => {
+    withTmpDb((dbPath) => {
+      createV0Db(dbPath, [['a', 'user', '2026-05-29T12:00:00.000Z']]);
+      new LocalMemory({ dbPath }).close();
+      expect(tablesOf(dbPath)).toEqual(['messages', 'meta', 'notes']);
+      expect(existsSync(`${dbPath}.v0.bak`)).toBe(true);
+      expect(existsSync(`${dbPath}.v1.bak`)).toBe(false);
+    });
+  });
+
+  it('reabrir una DB en la versión 2 no toca los apuntes ni vuelve a copiar', () => {
+    withMigratedDb((raw, dbPath) => {
+      raw.prepare(INSERT_NOTE).run(note());
+      const memory = new LocalMemory({ dbPath });
+      try {
+        memory.save(makeEntry({ id: 'x' }));
+      } finally {
+        memory.close();
+      }
+      new LocalMemory({ dbPath }).close();
+      expect(raw.prepare('SELECT id, text FROM notes').all()).toEqual([
+        { id: 'n1', text: 'un tema' },
+      ]);
+      expect(existsSync(`${dbPath}.v1.bak`)).toBe(false);
+    });
+  });
 });
