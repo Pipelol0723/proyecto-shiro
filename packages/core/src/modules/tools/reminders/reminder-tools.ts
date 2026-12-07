@@ -37,7 +37,13 @@ export interface ReminderToolsDeps {
 export const REMINDER_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 
 const CreateArgs = z.object({
-  text: z.string().min(1).max(REMINDER_TEXT_MAX).describe('Texto breve que hay que recordar.'),
+  // El largo lo comprueba el almacén, en caracteres y con el texto ya normalizado.
+  text: z
+    .string()
+    .min(1)
+    .describe(
+      `Texto breve que hay que recordar, de ${String(REMINDER_TEXT_MAX)} caracteres como mucho.`,
+    ),
   at: z
     .string()
     .optional()
