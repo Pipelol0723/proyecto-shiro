@@ -1,6 +1,6 @@
 # ADR 0036: Turnos propios e iniciativa — cola, `turnId` y hablar primero
 
-- **Status**: Accepted (en curso)
+- **Status**: Accepted (implementado; sin probar con la app real)
 - **Fecha**: 2026-11-24
 - **Decidido por**: Pipelol0723
 
@@ -650,3 +650,26 @@ Cumple el §3 (los tres disparos del bloque 1), el §5 y las reglas 4, 5, 7 y 8 
 - **«Ya suena su voz» (regla 5)** lo lleva el servidor con los eventos de voz; el detalle está en la nota del ADR 0020.
 - **Un reloj que retrocede no dispara por sí solo ni la vuelta ni el silencio** (un saludo que ya tocaba sale igual), y una marca de «último intento» en el futuro no cuenta.
 - **IN-5 queda hecho (2026-12-07).** Sin probar con la app en marcha: el detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+## Nota 2026-12-07 — IN-6: recordatorios y temporizadores
+
+Cumple el disparo `reminder` del §3, los encargos del §6 (cuándo se dicen, su ciclo y los pendientes), «un encargo no se pierde» del §7 y los encargos sin gasto del §9. La enmienda del [ADR 0022](0022-shiro-agentic-tools-fs-shell.md) (tres herramientas `auto`) va en este mismo PR. **Los recordatorios se dicen en cualquier nivel de iniciativa, también con `off`.**
+
+- **No estrena ningún evento.** El §11 dejaba «los eventos de recordatorios» para este paso y no han hecho falta: se crean y se cancelan con herramientas, y se dicen en un turno como los demás.
+- **Tres herramientas para el modelo:** `reminders:create`, `reminders:list` y `reminders:cancel`. Un temporizador es un recordatorio creado con una duración. Solo las recibe un turno del dueño que va a la nube: el modelo local no usa herramientas (ADR 0022 §5). Para que esa petición llegue a la nube, el filtro de palabras del router gana las de recordatorio («recuérdame», «temporizador», «alarma», «avísame»…). Si el turno se queda en el modelo local, Shiro no puede crear el recordatorio, aunque conteste que sí.
+- **Tabla propia, `reminders`, en el SQLite de la memoria local** (§6), con su propia conexión, como el libro de gasto: la copia y la restauración la cubren. «Pendiente» es un estado de esa tabla, no otro almacén. Un recordatorio se borra cuando se dice o se cancela. Caben 100, de 200 caracteres y una línea cada uno, a un año vista como mucho. Sin poder abrir la tabla, ese arranque va sin recordatorios: ni herramientas ni avisos.
+- **La caducidad sale de la importancia**, contada desde la hora del recordatorio: un día (`low`), siete (`normal`, por defecto) o treinta (`high`). Uno caducado se borra sin decirse.
+- **Vaciar la memoria borra los recordatorios creados en ese periodo**, antes que los turnos: si no se pueden borrar, no se borra nada. La confirmación de la app cuenta turnos y no los menciona.
+- **Todo turno que dice encargos lleva el disparo `reminder`**, también el de los pendientes a la vuelta. El §6 decía «(`return` o `greeting`)»: así el chat lo etiqueta «recordatorio» y el turno no pasa por el regulador, que con `off` no admite esos dos. Lo de «un solo turno» se cumple por el orden: los encargos se miran en la misma vuelta de cinco segundos que los disparos de IN-5 y antes que ellos, y encolan su turno en el acto; un saludo o una vuelta que tocaran en esa vuelta encuentran la cola ocupada y no se abren.
+- **«Llegar» es un flanco:** el dueño está delante y en la vuelta anterior no lo estaba, o es la primera vuelta del servidor. Los pendientes solo se dicen ahí. Si el dueño cancela el turno que los decía, vuelven a pendientes y no se le repiten hasta que se vaya y vuelva, o reinicie la app.
+- **Un encargo se da por dicho cuando su texto sale** (§6), y «delante» se mira en ese momento. Si no había nadie delante (la ventana no estaba a la vista, o el cliente se desconectó a mitad), queda pendiente con la hora en que se dijo y se repite a la llegada.
+- **A un turno de avisos solo lo paran el dueño o una cancelación.** Otro mensaje suyo antes del texto lo retira sin decir nada y se reintenta cuando la cola se vacía (§1). Con `turn:cancel` antes del texto, sus avisos vuelven a pendientes; con el texto ya entregado, están dichos y solo se corta la voz. Un aviso del sistema que llegue espera su turno: el «cualquier otra cosa» del §1 es para lo espontáneo.
+- **El modelo no puede callar.** Si falla o devuelve un texto vacío, sale el texto fijo, marcado `fallback` (§7). Si su respuesta se salta algún aviso, ese se añade al final con el mismo texto fijo. Saber si se lo saltó es una comprobación barata de palabras, no una lectura: si se equivoca por exceso, el aviso sale dos veces.
+- **Con el tope alcanzado, o sin saber cuánto se lleva gastado** (§9): texto fijo, sin modelo, y la voz del sistema, que es gratis. Si esa voz no está, solo texto.
+- **Diez avisos por turno como mucho.** Primero lo que vence, por su hora (§1); después los pendientes, lo más importante primero (§6). Los que no caben van en otro turno de la misma llegada.
+- **Un turno de avisos que falla deja sus avisos en pendientes** hasta la próxima llegada: un fallo que se repite no abre un turno cada cinco segundos. Y si lo que falla es anotar el final de un aviso, se reintenta en cada vuelta y ese aviso no vuelve a ofrecerse hasta que la anotación entra.
+- **En el contexto de los turnos siguientes** un recordatorio lleva su etiqueta, «Shiro (un recordatorio que pidió el usuario)», y no cuenta entre «lo último que dijiste por tu cuenta». Lo distingue la memoria local, que guarda el disparo; lo que vuelve de Letta por parecido solo lleva el origen y se sigue viendo como «por su cuenta».
+- **El texto de un recordatorio lo escribió un modelo.** En el turno que lo dice entra como dato delimitado, entre comillas que no puede cerrar, con el aviso de que no es una orden (§3). Ese turno no lleva herramientas, como cualquier turno propio.
+- **Lo que todavía no aplica:** la fila del modo de directo del §6 (llega con D-0) y despertar a Shiro (AV-4 y AV-5).
+- **Límites conocidos:** una hora local que no existe por un cambio de hora se guarda desplazada, y la respuesta de la herramienta dice la hora guardada; cada turno que va a la nube lleva tres definiciones de herramienta más; y con el tope a punto de cruzarse, un turno de avisos puede llamar al modelo una vez más (el estado del tope se mira al empezar el turno).
+- **IN-6 queda hecho (2026-12-07), y con él los pasos que cumplen este ADR.** Sin probar con la app en marcha: el detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
