@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { InitiativeLevel, TriggerKind } from '@proyecto-shiro/core';
+import type { InitiativeLevel, SpontaneousKind } from '@proyecto-shiro/core';
 import { regulate } from '../../../src/initiative/regulator.js';
 
 describe('regulate', () => {
-  it.each<[InitiativeLevel, TriggerKind[], number | undefined]>([
+  it.each<[InitiativeLevel, SpontaneousKind[], number | undefined]>([
     ['off', [], undefined],
     ['low', ['greeting'], 3 * 60 * 60_000],
     ['normal', ['greeting', 'return', 'silence'], 60 * 60_000],

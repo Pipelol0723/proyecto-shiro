@@ -4,13 +4,15 @@ import { turnTrigger, type TriggerKind } from '@proyecto-shiro/core';
 import { ChatPanel } from '../../src/screens/Conversation/ChatPanel';
 
 it.each([
-  ['greeting', 'Lo dijo por su cuenta, al abrir la app.'],
-  ['return', 'Lo dijo por su cuenta, al verte volver.'],
-  ['silence', 'Lo dijo por su cuenta, tras un rato de silencio.'],
-  [undefined, 'Lo dijo por su cuenta, sin que le escribieras.'],
-] satisfies [TriggerKind | undefined, string][])(
+  ['greeting', 'por su cuenta', 'Lo dijo por su cuenta, al abrir la app.'],
+  ['return', 'por su cuenta', 'Lo dijo por su cuenta, al verte volver.'],
+  ['silence', 'por su cuenta', 'Lo dijo por su cuenta, tras un rato de silencio.'],
+  [undefined, 'por su cuenta', 'Lo dijo por su cuenta, sin que le escribieras.'],
+  // Un aviso que pidió el dueño no es algo que Shiro dijo por su cuenta (ADR 0036 §7).
+  ['reminder', 'recordatorio', 'Un aviso que le pediste.'],
+] satisfies [TriggerKind | undefined, string, string][])(
   'etiqueta solo el mensaje propio con disparo %s',
-  (kind, title) => {
+  (kind, label, title) => {
     const timestamp = '2026-12-05T12:00:00.000Z';
     render(
       <ChatPanel
@@ -29,7 +31,7 @@ it.each([
         ]}
       />,
     );
-    const marker = screen.getByText('por su cuenta');
+    const marker = screen.getByText(label);
     expect(marker.title).toBe(title);
     expect(marker.previousElementSibling?.textContent).toBe('Shiro');
     expect(marker.closest('li')).toBe(screen.getAllByRole('listitem')[0]);

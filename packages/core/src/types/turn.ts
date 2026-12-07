@@ -19,12 +19,28 @@ export type TurnOrigin = 'user' | 'shiro' | 'system';
 export type TurnOutcome = 'replied' | 'silent' | 'failed' | 'cancelled';
 
 /**
- * Los disparos espontáneos del bloque 1 y el sentido del que sale cada uno
- * (ADR 0036 §3). Listas cerradas: lo que no esté aquí no es un disparo.
+ * Los disparos del bloque 1 y el sentido del que sale cada uno (ADR 0036 §3).
+ * Listas cerradas: lo que no esté aquí no es un disparo.
  */
-export const TURN_TRIGGERS = { greeting: 'app', return: 'app', silence: 'clock' } as const;
+export const TURN_TRIGGERS = {
+  greeting: 'app',
+  return: 'app',
+  silence: 'clock',
+  reminder: 'clock',
+} as const;
 export type TriggerKind = keyof typeof TURN_TRIGGERS;
 export type TriggerSense = (typeof TURN_TRIGGERS)[TriggerKind];
+
+/**
+ * Los disparos espontáneos: los empieza Shiro y los regulan el §6 y el §8. El
+ * resto son encargos (`reminder`): los pidió el dueño y se dicen siempre.
+ */
+export const SPONTANEOUS_KINDS = [
+  'greeting',
+  'return',
+  'silence',
+] as const satisfies readonly TriggerKind[];
+export type SpontaneousKind = (typeof SPONTANEOUS_KINDS)[number];
 
 /** Qué disparó un turno propio. */
 export interface TurnTrigger {
