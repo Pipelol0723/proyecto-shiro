@@ -64,6 +64,13 @@ it('normaliza el texto antes de comprobar sus límites', ({ onTestFinished }) =>
   expect(store.count()).toBe(2);
 });
 
+it('cuenta caracteres, no unidades UTF-16: un emoji ocupa uno', ({ onTestFinished }) => {
+  const store = openStore(onTestFinished);
+  const maxText = '😀'.repeat(REMINDER_TEXT_MAX);
+  expect(store.create({ ...input, text: maxText }).text).toBe(maxText);
+  expect(() => store.create({ ...input, text: `${maxText}😀` })).toThrow(RangeError);
+});
+
 for (const value of [-1, 1.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
   it(`rechaza el tiempo no válido ${String(value)} antes de modificar los recordatorios`, ({
     onTestFinished,
@@ -118,6 +125,8 @@ it('ordena por vencimiento y luego por creación, y solo devuelve programados en
   ]);
   expect(store.due(99)).toEqual([]);
   expect(store.due(100)).toStrictEqual([older, newer]);
+  // `later` se creó antes que `newer`: manda la hora, no la creación.
+  expect(store.due(101)).toStrictEqual([older, newer, later]);
   expect(store.pending(100)).toStrictEqual([{ ...pending, state: 'pending' }]);
 });
 
@@ -162,8 +171,11 @@ for (const [importance, ttl] of [
     const expiresAt = input.dueAt + ttl;
     expect(REMINDER_TTL_MS[importance]).toBe(ttl);
     expect(store.pending(expiresAt - 1)).toHaveLength(1);
+    expect(store.due(expiresAt - 1)).toStrictEqual([scheduled]);
     expect(store.purgeExpired(expiresAt - 1)).toBe(0);
     expect(store.pending(expiresAt)).toEqual([]);
+    // Aunque nadie purgue antes, uno caducado no se ofrece para decirse.
+    expect(store.due(expiresAt)).toEqual([]);
     expect(store.count()).toBe(2);
     expect(store.purgeExpired(expiresAt)).toBe(2);
     expect(store.get(scheduled.id)).toBeUndefined();
@@ -202,6 +214,15 @@ it('conserva los recordatorios y la memoria al reabrir ambas conexiones', ({ onT
   store.close();
   memory.close();
 
+  // El almacén solo: sin `LocalMemory` detrás que pueda reponer la versión.
+  new ReminderStore({ dbPath }).close();
+  const raw = new Database(dbPath, { readonly: true });
+  try {
+    expect(raw.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
+  } finally {
+    raw.close();
+  }
+
   const reopenedMemory = new LocalMemory({ dbPath });
   onTestFinished(() => reopenedMemory.close());
   const reopenedStore = openStore(onTestFinished, { dbPath });
@@ -226,7 +247,9 @@ it('ignora las filas inválidas, avisa una sola vez y las conserva', ({ onTestFi
         ('00000002', 'texto', 10, 'low', 10, 'unknown', NULL),
         ('00000003', 'texto', -1, 'low', 10, 'scheduled', NULL),
         ('00000004', 'texto', 10, 'low', 1.5, 'scheduled', NULL),
-        ('00000005', 'texto', 10, 'low', 10, 'pending', 'ayer');
+        ('00000005', 'texto', 10, 'low', 10, 'pending', 'ayer'),
+        ('', 'texto', 10, 'low', 10, 'scheduled', NULL),
+        ('00000006', '   ', 10, 'low', 10, 'scheduled', NULL);
     `);
     expect(store.get('00000001')).toBeUndefined();
     expect(store.list()).toStrictEqual([valid]);
@@ -234,10 +257,28 @@ it('ignora las filas inválidas, avisa una sola vez y las conserva', ({ onTestFi
     expect(store.pending(input.dueAt)).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(store.purgeExpired(30 * day)).toBe(1);
-    expect(store.count()).toBe(5);
+    expect(store.count()).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM reminders').get()).toStrictEqual({ n: 7 });
   } finally {
     db.close();
   }
+});
+
+it('las filas inválidas no ocupan hueco en el tope', ({ onTestFinished }) => {
+  const dbPath = filePath(onTestFinished);
+  const store = openStore(onTestFinished, { dbPath });
+  const db = new Database(dbPath);
+  try {
+    const insert = db.prepare(
+      "INSERT INTO reminders VALUES (?, 'texto', 10, 'urgent', 10, 'scheduled', NULL)",
+    );
+    for (let i = 0; i < REMINDERS_MAX; i++) insert.run(`x${String(i)}`);
+  } finally {
+    db.close();
+  }
+  expect(store.count()).toBe(0);
+  expect(() => store.create(input)).not.toThrow();
+  expect(store.count()).toBe(1);
 });
 
 it('prueba otro id si el primero choca', ({ onTestFinished }) => {
