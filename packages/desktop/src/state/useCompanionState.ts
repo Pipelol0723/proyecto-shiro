@@ -18,6 +18,7 @@
  *   turn:ended       → TURN_ENDED
  *   router:routed    → ROUTED
  *   llm:responded    → SHIRO_REPLY (con el origen y el disparo conocido)
+ *   initiative:changed → INITIATIVE_CHANGED (nivel y tope del servidor)
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar)
  *   memory:cleared   → MEMORY_CLEARED (el dueño borró memoria: el chat pierde lo mismo)
@@ -49,7 +50,7 @@
  */
 
 import { useReducer } from 'react';
-import { isTurnFailureReason, isTurnTrigger } from '@proyecto-shiro/core';
+import { isInitiativeLevel, isTurnFailureReason, isTurnTrigger } from '@proyecto-shiro/core';
 import { useBus, useBusEvent } from '../use-bus';
 import {
   companionReducer,
@@ -114,6 +115,15 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
       origin: p.origin,
       ...(isTurnTrigger(p.trigger) ? { trigger: p.trigger } : {}),
     });
+  });
+
+  useBusEvent('initiative:changed', (p) => {
+    // Llega de fuera: un servidor más nuevo puede mandar un nivel que este
+    // cliente no conoce. Entonces se queda con lo último que entendió.
+    const level: unknown = p.level;
+    const capReached: unknown = p.capReached;
+    if (!isInitiativeLevel(level) || typeof capReached !== 'boolean') return;
+    dispatch({ type: 'INITIATIVE_CHANGED', level, capReached });
   });
 
   useBusEvent('turn:measured', (p) => {
