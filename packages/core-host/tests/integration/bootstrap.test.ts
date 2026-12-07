@@ -366,6 +366,82 @@ describe('core-host bootstrap end-to-end', () => {
     },
   );
 
+  it('crea y dice un recordatorio una sola vez con la iniciativa apagada', async () => {
+    const reply: LLMResponse = { text: 'Acuérdate de sacar la pizza.', emotion: 'neutral' };
+    const cloud = makeFakeLLM('llm:cloud-fake', {
+      response: reply,
+      toolScript: [{ name: 'reminders_create', args: { text: 'sacar la pizza', in_seconds: 1 } }],
+    });
+    result = await bootstrap({
+      port: 0,
+      config: loadFixtureConfig(),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      registerModules: withFakes({ cloud, tier: 'cloud' }),
+    });
+    const { presence, reminders, transport } = result;
+    expect(reminders).toBeDefined();
+    const client = new WebSocketTransport({
+      url: `ws://127.0.0.1:${transport.port}/bus`,
+      logger: makeLogger(),
+      webSocketCtor: WebSocket as unknown as WebSocketCtor,
+    });
+    const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+    const accepted: EventMap['turn:accepted'][] = [];
+    const responded: EventMap['llm:responded'][] = [];
+    const ended: EventMap['turn:ended'][] = [];
+    clientBus.on('turn:accepted', (p) => {
+      accepted.push(p);
+    });
+    clientBus.on('llm:responded', (p) => {
+      responded.push(p);
+    });
+    clientBus.on('turn:ended', (p) => {
+      ended.push(p);
+    });
+
+    try {
+      await waitFor(() => client.getState() === 'open');
+      await clientBus.emit('presence:reported', {
+        visible: true,
+        muted: false,
+        composing: false,
+        userId: 'me',
+      });
+      await waitFor(() => presence.get().inFront);
+      await clientBus.emit('user:message', { text: 'Recuérdame sacar la pizza', userId: 'me' });
+      await waitFor(() => ended.length === 1);
+
+      expect(cloud.toolRequests).toHaveLength(1);
+      expect(cloud.toolRequests[0]?.tools.map(({ name }) => name)).toEqual(
+        expect.arrayContaining(['reminders_create', 'reminders_list', 'reminders_cancel']),
+      );
+      expect(cloud.toolOutcomes).toMatchObject([{ name: 'reminders_create', ok: true }]);
+
+      // El temporizador de un segundo vence; el tic se da a mano, sin esperar
+      // a la vuelta de cinco segundos.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      reminders?.tick();
+      await waitFor(() => ended.length === 2);
+
+      const tag = { turnId: accepted[1]?.turnId, origin: 'shiro' };
+      const trigger = { kind: 'reminder', sense: 'clock' };
+      expect(accepted[1]).toMatchObject({ ...tag, trigger });
+      expect(responded[1]).toMatchObject({ ...tag, trigger, text: reply.text });
+      expect(ended[1]).toMatchObject({ ...tag, outcome: 'replied' });
+      expect(cloud.toolRequests).toHaveLength(1);
+      expect(cloud.requests).toHaveLength(1);
+      expect(cloud.requests[0]).not.toHaveProperty('allowSilent');
+
+      reminders?.tick();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(accepted).toHaveLength(2);
+    } finally {
+      await client.close();
+    }
+  });
+
   it.each([
     { name: 'con iniciativa normal, Shiro saluda al abrir la app', enabled: true },
     { name: 'con la iniciativa apagada por defecto, Shiro no abre un turno', enabled: false },
