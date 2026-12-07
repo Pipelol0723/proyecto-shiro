@@ -23,8 +23,21 @@ export { MEMORY_CLEAR_SCOPES, isMemoryClearScope } from './memory-clear.js';
 export type { InitiativeLevel } from './initiative.js';
 export { INITIATIVE_LEVELS, isInitiativeLevel } from './initiative.js';
 
-export type { TriggerKind, TriggerSense, TurnOrigin, TurnOutcome, TurnTrigger } from './turn.js';
-export { TURN_TRIGGERS, isOwnTurnEntry, isTurnTrigger, turnTrigger } from './turn.js';
+export type {
+  SpontaneousKind,
+  TriggerKind,
+  TriggerSense,
+  TurnOrigin,
+  TurnOutcome,
+  TurnTrigger,
+} from './turn.js';
+export {
+  SPONTANEOUS_KINDS,
+  TURN_TRIGGERS,
+  isOwnTurnEntry,
+  isTurnTrigger,
+  turnTrigger,
+} from './turn.js';
 
 export type { TurnFailureReason } from './turn-failure.js';
 export { TURN_FAILURE_REASONS, classifyTurnFailure, isTurnFailureReason } from './turn-failure.js';

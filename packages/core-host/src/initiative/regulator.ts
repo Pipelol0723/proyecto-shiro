@@ -8,7 +8,11 @@
  * `initiative.kinds`). Sobre `off` no manda nada.
  */
 
-import { TURN_TRIGGERS, type InitiativeLevel, type TriggerKind } from '@proyecto-shiro/core';
+import {
+  SPONTANEOUS_KINDS,
+  type InitiativeLevel,
+  type SpontaneousKind,
+} from '@proyecto-shiro/core';
 import type { InitiativeSettings } from '@proyecto-shiro/core/node';
 
 const MINUTE_MS = 60_000;
@@ -17,12 +21,12 @@ const LEVEL_DEFAULTS = {
   low: { kinds: ['greeting'], minutes: 180 },
   normal: { kinds: ['greeting', 'return', 'silence'], minutes: 60 },
   high: { kinds: ['greeting', 'return', 'silence'], minutes: 20 },
-} satisfies Record<InitiativeLevel, { kinds: readonly TriggerKind[]; minutes?: number }>;
+} satisfies Record<InitiativeLevel, { kinds: readonly SpontaneousKind[]; minutes?: number }>;
 
 export interface Regulation {
   level: InitiativeLevel;
   /** Los tipos de disparo espontáneo que deja pasar. Vacío con `off`. */
-  kinds: ReadonlySet<TriggerKind>;
+  kinds: ReadonlySet<SpontaneousKind>;
   /** Intervalo mínimo entre dos intentos espontáneos. Falta con `off`. */
   minIntervalMs?: number;
 }
@@ -33,10 +37,10 @@ export function regulate(
   tuning: Pick<InitiativeSettings, 'min_interval_minutes' | 'kinds'>,
 ): Regulation {
   const defaults = LEVEL_DEFAULTS[level];
-  const kinds = new Set<TriggerKind>(defaults.kinds);
+  const kinds = new Set<SpontaneousKind>(defaults.kinds);
   if (level === 'off') return { level, kinds };
 
-  for (const kind of Object.keys(TURN_TRIGGERS) as TriggerKind[]) {
+  for (const kind of SPONTANEOUS_KINDS) {
     const enabled = tuning.kinds[kind];
     if (enabled === true) kinds.add(kind);
     if (enabled === false) kinds.delete(kind);

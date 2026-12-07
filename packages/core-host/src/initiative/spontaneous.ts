@@ -14,7 +14,13 @@
  * descarta: en el bloque 1 los disparos espontáneos no llegan a pendientes.
  */
 
-import type { EventMap, IEventBus, Logger, TriggerKind, TurnOutcome } from '@proyecto-shiro/core';
+import type {
+  EventMap,
+  IEventBus,
+  Logger,
+  SpontaneousKind,
+  TurnOutcome,
+} from '@proyecto-shiro/core';
 import type { InitiativePacing, InitiativeStore } from '@proyecto-shiro/core/node';
 import type { PresenceState } from '../presence/presence-tracker.js';
 import type { CapStatus } from '../usage/usage-meter.js';
@@ -23,7 +29,7 @@ import type { OwnTurn, OwnTurnSkip } from './own-turn.js';
 import type { Regulation } from './regulator.js';
 import { spontaneousBlock, type SpontaneousBlock } from './spontaneous-rules.js';
 
-const JUDGED_KINDS: ReadonlySet<TriggerKind> = new Set(['silence']);
+const JUDGED_KINDS: ReadonlySet<SpontaneousKind> = new Set(['silence']);
 
 /**
  * Por qué un disparo espontáneo no llegó a abrir turno. A los motivos del
@@ -62,9 +68,9 @@ export interface Spontaneous {
    * Lo que impide ahora mismo un intento de ese tipo, sin efectos ni log:
    * regulador, tope, cola y reglas 4, 5, 7 y 8. `undefined` si nada lo impide.
    */
-  check(kind: TriggerKind): SpontaneousSkip | undefined;
+  check(kind: SpontaneousKind): SpontaneousSkip | undefined;
   /** Intenta decir algo por un disparo. Resuelve cuando acaba; no rechaza. */
-  attempt(kind: TriggerKind): Promise<SpontaneousResult>;
+  attempt(kind: SpontaneousKind): Promise<SpontaneousResult>;
   /** Las cuentas de las reglas 7 y 8 (una copia). */
   pacing(): InitiativePacing;
   dispose(): void;
@@ -120,7 +126,7 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     if (pacing.unanswered !== 0) setUnanswered(0);
   });
 
-  function checkRules(kind: TriggerKind): SpontaneousSkip | undefined {
+  function checkRules(kind: SpontaneousKind): SpontaneousSkip | undefined {
     const { kinds, minIntervalMs = 0 } = regulation();
     if (!kinds.has(kind)) return 'regulator';
     const cap = capStatus();
@@ -136,16 +142,16 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     });
   }
 
-  function check(kind: TriggerKind): SpontaneousSkip | undefined {
+  function check(kind: SpontaneousKind): SpontaneousSkip | undefined {
     return running ? 'running' : checkRules(kind);
   }
 
-  function skip(kind: TriggerKind, reason: SpontaneousSkip): SpontaneousResult {
+  function skip(kind: SpontaneousKind, reason: SpontaneousSkip): SpontaneousResult {
     logger.debug('el disparo espontáneo no abre turno', { kind, reason });
     return { opened: false, reason };
   }
 
-  async function openTurn(kind: TriggerKind): Promise<SpontaneousResult> {
+  async function openTurn(kind: SpontaneousKind): Promise<SpontaneousResult> {
     let counted = false;
     try {
       if (JUDGED_KINDS.has(kind)) {
@@ -166,7 +172,7 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     }
   }
 
-  async function attempt(kind: TriggerKind): Promise<SpontaneousResult> {
+  async function attempt(kind: SpontaneousKind): Promise<SpontaneousResult> {
     try {
       const reason = check(kind);
       if (reason !== undefined) return skip(kind, reason);

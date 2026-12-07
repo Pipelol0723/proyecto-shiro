@@ -28,6 +28,7 @@ const TRIGGER_TITLES: Record<TriggerKind, string> = {
   greeting: 'Lo dijo por su cuenta, al abrir la app.',
   return: 'Lo dijo por su cuenta, al verte volver.',
   silence: 'Lo dijo por su cuenta, tras un rato de silencio.',
+  reminder: 'Un aviso que le pediste.',
 };
 
 /** El desglose del turno para el texto emergente: «elegir modelo 120 ms · memoria 35 ms · …». */
@@ -75,7 +76,7 @@ export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Elem
                         : TRIGGER_TITLES[msg.trigger.kind]
                     }
                   >
-                    por su cuenta
+                    {msg.trigger?.kind === 'reminder' ? 'recordatorio' : 'por su cuenta'}
                   </span>
                 )}
                 {msg.tier && <span className={styles.tag}>{msg.tier}</span>}
