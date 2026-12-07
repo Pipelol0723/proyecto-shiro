@@ -1,17 +1,18 @@
 # ADR 0037: Memoria con tipos y ámbitos — apuntes y memoria pública
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Fecha**: 2026-12-07
-- **Decidido por**: Pipelol0723 (pendiente de aceptar)
+- **Decidido por**: Pipelol0723
 
-> **Estado (2026-12-07):** propuesta escrita por un agente a partir de lo que
-> el dueño decidió el 2026-11-19. **Sin aceptar y sin implementar.** Es el paso
-> ME-0 de la
+> **Estado (2026-12-07):** el dueño aceptó la decisión el 2026-12-07, con cinco
+> respuestas que cambian dos puntos de la propuesta: están en «Lo que decidió
+> el dueño» y ya van aplicadas en el texto. **Sin implementar**: la cumplen los
+> pasos ME-1 a ME-4 de la
 > [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos)
-> del plan de mejora y abre su bloque 2, «memoria con forma», que también está
-> por aprobar. La tabla «Qué viene del dueño y qué propone el agente» separa lo
-> uno de lo otro, y «Lo que tiene que decidir el dueño» recoge las cinco
-> preguntas que conviene contestar al aceptarlo.
+> del plan de mejora. La propuesta la escribió un agente ese mismo día a partir
+> de lo que el dueño decidió el 2026-11-19. La tabla «Qué viene del dueño y qué
+> propone el agente» separa lo uno de lo otro; lo que propuso el agente quedó
+> aceptado con el ADR.
 
 ## Contexto
 
@@ -65,7 +66,7 @@ Cada apunte guarda:
 | `created_at`, `updated_at` | Cuándo se apuntó y cuándo cambió por última vez                                                                   |
 | `raised_at`, `raise_count` | Cuándo lo sacó Shiro por su cuenta la última vez, y cuántas veces lleva                                           |
 
-- **Días, no horas.** Un apunte trabaja con días, los del reloj local del servidor (el mismo con el que ya le dice la hora al modelo). Quien quiera una hora exacta pide un recordatorio (IN-6): un recordatorio es un encargo del dueño y se dice siempre; un apunte es cosa de Shiro y lo regula la iniciativa (§5).
+- **Días, no horas.** Un apunte trabaja con días, los del reloj local del servidor (el mismo con el que ya le dice la hora al modelo). Quien quiera una hora exacta pide un recordatorio (IN-6): un recordatorio es un encargo del dueño y se dice siempre; un apunte es cosa de Shiro, y que lo saque ella lo regula la iniciativa (§5).
 - **Nada se borra solo.** Los apuntes cerrados o descartados se quedan en la tabla, como los turnos; no entran en ningún contexto. Borrar es del dueño (§9).
 - **Límites de partida:** 50 apuntes abiertos, 200 caracteres y `due_on` a dos años vista como mucho. Con el cupo lleno, el repaso puede cerrar y corregir, pero no abrir.
 - **Caducidad de partida.** Un tema pasa a `dropped` a los 30 días sin cambios, contados desde su `due_on` si lo tiene y es posterior; también si Shiro lo sacó dos veces y el dueño no lo recogió. Una fecha vale su día y los dos siguientes; al tercero pasa a `closed` o, si es anual, salta al año siguiente y sigue abierta (un 29 de febrero cae en 28 los años que no lo tienen).
@@ -80,16 +81,16 @@ Los apuntes no los escribe el turno de conversación. Los escribe un **repaso**:
 - **Qué lee.** Los mensajes del dueño y las respuestas de Shiro del almacén privado que estén sin repasar, de la más antigua a la más reciente y 40 como mucho por repaso; los apuntes abiertos; y la fecha de hoy. Si quedan más, sigue en la pausa siguiente. Lo que lleve más de 7 días sin repasar se da por repasado: el repaso no se pone al día con lo viejo.
 - **Qué no lee.** Las acciones de herramientas (su salida puede ser un archivo entero, escrito por cualquiera). Las respuestas de Shiro de un turno que usó herramientas o que llevaba memoria pública en su contexto: se guardan marcadas para eso. Y nada del almacén público.
 - **Qué puede hacer.** El modelo propone cambios en los apuntes: abrir, corregir o cerrar (`closed` o `dropped`). El servidor valida cada uno y solo toca apuntes: el repaso no puede borrar nada ni cambiar un turno. Lo que no encaja se descarta sin tumbar el resto. Hasta dónde llegó se guarda junto con los cambios, en la misma operación.
-- **Quién lo hace.** Un ajuste, `reviewer`: `cloud` (por defecto), `local` o `none`. No lleva el prompt del personaje: es una tarea de extracción.
+- **Quién lo hace.** Un ajuste, `reviewer`: `cloud`, `local` o `none`. Por ahora, `cloud` (decisión del dueño, 2026-12-07). No lleva el prompt del personaje: es una tarea de extracción.
 - **Qué sale del equipo.** Con `cloud`, cada repaso manda al proveedor del modelo hasta 40 entradas de la conversación privada y los apuntes abiertos, **también las que contestó el modelo local**. Es un envío nuevo: hoy un turno que contesta el local no sale del equipo por sí solo.
-- **Cuándo está encendido.** Solo si la iniciativa no está en `off` (§5). Con la iniciativa apagada no hay repaso ni gasto.
-- **Gasto.** Se anota a nombre de Shiro y cuenta para su tope del mes. Amplía el ADR 0036 §9, que reserva ese tope a los turnos propios: el repaso no es un turno. Con el tope alcanzado, o si no se sabe cuánto lleva gastado, no hay repaso.
+- **Cuándo está encendido.** Siempre que `reviewer` no sea `none`, **también con la iniciativa apagada** (decisión del dueño, 2026-12-07: apuntar sí, retomar no). La iniciativa regula que Shiro saque los apuntes (§5), no que los escriba. Para que no apunte ni gaste: `reviewer: none`.
+- **Gasto.** Se anota a nombre de Shiro y cuenta para su tope del mes, con cualquier nivel de iniciativa. Amplía el ADR 0036 §9, que reserva ese tope a los turnos propios: el repaso no es un turno. Con el tope alcanzado, o si no se sabe cuánto lleva gastado, no hay repaso.
 - **Si falla.** No pasa nada a la vista: se anota en el log y se reintenta en la siguiente pausa. Tras tres fallos seguidos con las mismas entradas, se dan por repasadas para no atascarse.
 - **Dónde empieza.** En el momento de activarlo. No repasa hacia atrás lo que ya había guardado (§8).
 
 ### 4. Dónde se usan los apuntes
 
-- **En los turnos del dueño, en privado:** el contexto lleva, junto a lo que aporta la memoria, hasta 5 apuntes abiertos (primero las fechas de los próximos 7 días; después, por importancia). Así Shiro sabe qué hay pendiente aunque no lo saque ella, y si el dueño pregunta por una fecha la tiene delante. No hace otra llamada al modelo: se leen de SQLite y añaden unas líneas al turno. Vale también con la iniciativa apagada, con los apuntes que ya hubiera.
+- **En los turnos del dueño, en privado:** el contexto lleva, junto a lo que aporta la memoria, hasta 5 apuntes abiertos (primero las fechas de los próximos 7 días; después, por importancia). Así Shiro sabe qué hay pendiente aunque no lo saque ella, y si el dueño pregunta por una fecha la tiene delante. No hace otra llamada al modelo: se leen de SQLite y añaden unas líneas al turno. Vale también con la iniciativa apagada.
 - **En los turnos propios:** el apunte que motiva el turno (§5), y solo ese.
 - **Nunca en un turno público** (§6).
 - Entran igual que el resto de la memoria: como texto con su rótulo, en el mismo sitio. Hoy ese sitio es el de las instrucciones del modelo; separarlo es de P-33, que escribirá el ADR 0031.
@@ -103,7 +104,7 @@ Completa la fila «Memoria» de la tabla del ADR 0036 §3, que pasa a ser dos:
 | Memoria (`memory`) | Hoy es una fecha apuntada, o pasó hace dos días o menos | Consulta de la tabla de apuntes, cuando hay una ocasión | `date`           | `internal` | Espontáneo | ME-3 |
 | Memoria (`memory`) | A un tema abierto le toca                               | Consulta de la tabla de apuntes, cuando hay una ocasión | `topic`          | `internal` | Espontáneo | ME-3 |
 
-- **Son espontáneos.** Valen todas las reglas del ADR 0036 §6 (el dueño delante, sin mensaje a medias, la voz libre, el intervalo, no insistir), el regulador y el tope de gasto. Con la iniciativa en `off` Shiro no retoma nada.
+- **Son espontáneos.** Valen todas las reglas del ADR 0036 §6 (el dueño delante, sin mensaje a medias, la voz libre, el intervalo, no insistir), el regulador y el tope de gasto. Con la iniciativa en `off` Shiro no retoma nada, aunque siga apuntando (§3).
 - **No tienen reloj propio y no suben la frecuencia.** Solo se miran cuando ya había ocasión de decir algo espontáneo: al abrir la app, al volver o tras un silencio largo. Si en ese momento hay un apunte al que le toca, el turno se abre por el apunte en vez de por el motivo genérico: es un solo turno y un solo intento. «Alrededor de una vez por hora» sigue siendo lo que decidió el dueño.
 - **Hacen falta dos cosas encendidas:** el tipo del apunte (`date` o `topic`) y la ocasión (`greeting`, `return` o `silence`). Si el ajuste fino apaga una ocasión, tampoco sale un apunte en ella.
 - **Cuándo le toca a un tema:** llegó su `due_on`, o no lo tiene y lleva al menos 12 horas sin cambios (para no volver sobre lo que se acaba de hablar); no se sacó en los últimos 3 días; y se ha sacado menos de dos veces.
@@ -112,13 +113,13 @@ Completa la fila «Memoria» de la tabla del ADR 0036 §3, que pasa a ser dos:
 - **Pasan por el juicio barato** (ADR 0036 §5), que recibe el apunte: «¿sigue viniendo a cuento?». Un «no» aplaza ese apunte un día y gasta la ocasión, como cualquier «no» (regla 7 del §6): no se abre otro turno en su lugar. Con `initiative.judge: none` no se pregunta a nadie y el apunte va directo al turno propio, que todavía puede callar.
 - **Se da por sacado** en cuanto el turno entrega su texto, una sola vez, aunque después se corte la voz. Lo que el dueño conteste lo verá el siguiente repaso, que es quien cierra el apunte o lo deja abierto.
 - **Lo que no pudo decirse no se pierde.** El apunte sigue abierto en su tabla y se mira otra vez en la siguiente ocasión, con su importancia y su caducidad. Así cumple este ADR el «sí se guardarán» que el ADR 0036 §6 dejó dicho para los tipos del bloque 2: la tabla de apuntes hace de pendientes. El turno de pendientes sigue siendo solo de los encargos, que van primero.
-- **En qué nivel entra cada cosa** (lo pedía el ADR 0036 §8):
+- **En qué nivel entra cada cosa** (lo pedía el ADR 0036 §8). El repaso no depende del nivel (§3); los disparos, sí:
 
-| Nivel             | Qué añade este ADR                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------- |
-| `off`             | Nada: ni repaso ni disparos. Los apuntes que ya hubiera siguen entrando en los turnos del dueño |
-| `low`             | El repaso apunta. Shiro saluda como hasta ahora, pero no abre turnos por sus apuntes            |
-| `normal` y `high` | Además, saca las fechas y retoma los temas                                                      |
+| Nivel             | Qué añade este ADR                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `off`             | Shiro apunta y sus apuntes entran en los turnos del dueño. Ningún disparo: no saca nada por su cuenta |
+| `low`             | Lo mismo. Shiro saluda como hasta ahora, pero no abre turnos por sus apuntes                          |
+| `normal` y `high` | Además, saca las fechas y retoma los temas                                                            |
 
 El ajuste fino por tipo (`initiative.kinds`) gana `date` y `topic`, y manda sobre el nivel como ya hace con los demás tipos: con él se pueden tener, por ejemplo, fechas en `low`, que saldrían al abrir la app.
 
@@ -136,7 +137,7 @@ Lo que nazca del almacén público es `third-party`, como ya dice el ADR 0036 §
 
 - **Privado:** el de hoy (`memory.db` y su agente de Letta). **Público:** uno nuevo, con su propio archivo SQLite y su propio agente de Letta. Mismo código, dos instancias; no comparten tablas, ni agente, ni marcas de sincronización. El servidor no arranca si los dos apuntan al mismo archivo o al mismo agente.
 - **Cada turno tiene un ámbito**, `private` o `public`, que fija el servidor al aceptarlo y no cambia. Va con el turno, como su origen. **No lo decide el modelo ni el texto del mensaje.**
-- **Un turno es público** si el dueño tiene puesto el modo de actividad «en directo» (`streaming`, ADR 0035 §3), o si nace de un sentido que es público por naturaleza (el chat de un directo, un canal de Discord), cosa que declarará cada sentido (SE-0 y D-0). Todo lo demás es privado.
+- **Un turno es público** si el dueño tiene puesto un modo de actividad (ADR 0035 §3) de los que un ajuste marca como públicos, o si nace de un sentido que es público por naturaleza (el chat de un directo, un canal de Discord), cosa que declarará cada sentido (SE-0 y D-0). Todo lo demás es privado. Por ahora el ajuste solo marca «en directo» (`streaming`); el dueño puede añadir «jugando» (`gaming`) (decisión suya, 2026-12-07). En lo que sigue, «modo público» es cualquier modo de actividad marcado así.
 - **Lo que hace cada uno:**
 
 | Turno   | Lee                                                    | Guarda en       | Apuntes en su contexto |
@@ -147,17 +148,17 @@ Lo que nazca del almacén público es `third-party`, como ya dice el ADR 0036 §
 - **Separado por construcción, no por filtro.** El código de un turno no recibe «la memoria» sino una vista: la privada escribe en el privado y lee de los dos; la pública solo conoce el almacén público. Así, un filtro olvidado no puede meter un recuerdo privado en un turno público.
 - **Cómo se juntan los dos al leer en privado.** Lo reciente son los últimos N entre los dos almacenes, por hora, con el límite de hoy. Lo parecido se pide a cada almacén por separado, con su límite (de partida, 3 del privado y 2 del público).
 
-La vista no basta: hay más caminos por los que algo privado puede salir en un directo. ME-4 los cierra todos antes de dar el interruptor:
+La vista no basta: hay más caminos por los que algo privado puede salir en un directo. ME-4 los cierra todos antes de dar el control del modo:
 
 - **Lo que el servidor manda a la app.** Con el modo público puesto no salen ni el historial privado ni los apuntes: el servidor manda el historial público y una lista de apuntes vacía. Al cambiar de modo manda lo del ámbito nuevo, y la app sustituye lo que enseñaba. No vale con ocultarlo en la ventana.
-- **Lo que ya estaba en marcha.** Al poner el modo, los turnos privados en cola o a medias se cancelan como con `turn:cancel` (lo que no se entregó no sale, y la voz se corta). Solo entonces el servidor confirma el modo. Un encargo cortado así vuelve a pendientes.
-- **Lo espontáneo y los encargos.** Con el modo puesto, lo espontáneo calla (regla 6 del ADR 0036 §6) y los encargos esperan a que se quite (tabla del mismo §6). Las dos reglas están escritas y sin código: llegan con ME-4. Con ellas, hasta D-0, en público solo hay turnos del dueño y avisos del sistema.
+- **Lo que ya estaba en marcha.** Al poner un modo público, los turnos privados en cola o a medias se cancelan como con `turn:cancel` (lo que no se entregó no sale, y la voz se corta). Solo entonces el servidor confirma el modo. Un encargo cortado así vuelve a pendientes.
+- **Lo espontáneo y los encargos.** Lo espontáneo calla mientras el dueño juega o está en directo (regla 6 del ADR 0036 §6), y los encargos esperan a que se quite el modo público (la tabla del mismo §6 lo dice para el directo; vale igual para «jugando» si se marca como público). Las dos reglas están escritas y sin código: llegan con ME-4. Con ellas, hasta D-0, en público solo hay turnos del dueño y avisos del sistema.
 - **Las herramientas.** Un turno público no recibe ninguna hasta D-0. Hoy la de listar recordatorios diría en voz alta los privados, y la de leer archivos, cualquier archivo permitido.
 - **Los datos del momento.** El «cuánto hace del último mensaje» de un turno público cuenta solo mensajes públicos.
 
 Y dos límites:
 
-- **Ningún texto de terceros entra en ningún almacén hasta que P-33 esté hecho.** Hasta entonces el almacén público solo guarda lo que dicen el dueño y Shiro con el modo puesto. Quién más puede hablar ahí, y cómo se marca, lo decide D-0.
+- **Ningún texto de terceros entra en ningún almacén hasta que P-33 esté hecho.** Hasta entonces el almacén público solo guarda lo que dicen el dueño y Shiro con un modo público puesto. Quién más puede hablar ahí, y cómo se marca, lo decide D-0.
 - **Separa la memoria, no todo lo demás.** No separa el prompt del personaje, la pantalla ni lo que el dueño diga en voz alta.
 
 ### 7. Lectura filtrada
@@ -190,7 +191,7 @@ Y dos límites:
 | `turn:accepted`   | core → clientes | Gana `scope`               | ME-4 |
 | `memory:snapshot` | core → clientes | Cada entrada lleva `scope` | ME-4 |
 
-`notes:reported` sale al conectar un cliente y cuando cambia la lista; con el modo público puesto va vacío (§6). El modo «en directo» usa `presence:set` y `presence:changed`, que ya define el ADR 0035 §7.
+`notes:reported` sale al conectar un cliente y cuando cambia la lista; con el modo público puesto va vacío (§6). El modo de actividad usa `presence:set` y `presence:changed`, que ya define el ADR 0035 §7.
 
 ### 11. Qué queda fuera y con quién se reparte
 
@@ -220,30 +221,35 @@ Cada una viaja en el PR del paso que la cumple.
 
 ### Qué viene del dueño y qué propone el agente
 
-| Punto                     | Del dueño                                                          | Propuesta del agente                                                                           |
-| ------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Retomar temas y fechas    | Sí: su memoria es una de las fuentes de un turno suyo (2026-11-19) | Apuntes de dos tipos, con estado y día                                                         |
-| Cómo se apunta            | —                                                                  | Un repaso en las pausas; no en cada turno ni con herramientas                                  |
-| Quién hace el repaso      | Quien piensa sus turnos es ajustable; hoy la nube, después local   | La nube por defecto, sabiendo que le manda la conversación privada                             |
-| Cuándo está encendido     | —                                                                  | Va con la iniciativa: con `off`, nada; con `low`, apunta; con `normal` y `high`, además retoma |
-| Con qué frecuencia retoma | Alrededor de una vez por hora, ajustable                           | No sube: un apunte ocupa el turno espontáneo que ya tocaba                                     |
-| Confianza de un apunte    | —                                                                  | `internal`, con tres condiciones (§5)                                                          |
-| Memoria pública           | Separada; la interna lee la pública y no al revés                  | Dos almacenes completos (SQLite y agente de Letta) y vistas que lo imponen por construcción    |
-| Qué es «público»          | Directos, juegos y chats                                           | Por ahora, el modo «en directo» que pone el dueño; los chats, cuando existan sus sentidos      |
-| Herramientas en público   | En directo, lo que él pida se hace sin pedir permiso (para D-0)    | Ninguna hasta D-0                                                                              |
-| Lo ya guardado            | —                                                                  | Queda privado (ya propuesto en el plan). No se repasa hacia atrás                              |
-| Retención                 | Se guarda todo; borrar es suyo                                     | Los apuntes cerrados se quedan; caducar es cambiar de estado, no borrar                        |
-| Ver y borrar apuntes      | —                                                                  | Lista mínima en la app, con borrar uno                                                         |
-| Vaciar la memoria         | —                                                                  | Alcanza a los dos almacenes y a los apuntes                                                    |
-| Textos de terceros        | Contenido de terceros: modo limitado                               | No entran en ningún almacén hasta P-33                                                         |
+| Punto                         | Del dueño                                                                                   | Propuesta del agente                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Retomar temas y fechas        | Sí: su memoria es una de las fuentes de un turno suyo (2026-11-19)                          | Apuntes de dos tipos, con estado y día                                                         |
+| Cómo se apunta                | —                                                                                           | Un repaso en las pausas; no en cada turno ni con herramientas                                  |
+| Quién hace el repaso          | Ajustable; por ahora, la nube (2026-12-07)                                                  | Un ajuste, `reviewer` (`cloud`, `local`, `none`); con `cloud` se manda la conversación privada |
+| Cuándo apunta y cuándo retoma | Apunta también con la iniciativa apagada; retomar, no (2026-12-07)                          | Retoma con `normal` y `high`; `reviewer: none` apaga el repaso                                 |
+| Con qué frecuencia retoma     | Alrededor de una vez por hora, ajustable                                                    | No sube: un apunte ocupa el turno espontáneo que ya tocaba                                     |
+| Confianza de un apunte        | —                                                                                           | `internal`, con tres condiciones (§5)                                                          |
+| Memoria pública               | Separada; la interna lee la pública y no al revés                                           | Dos almacenes completos (SQLite y agente de Letta) y vistas que lo imponen por construcción    |
+| Qué es «público»              | Directos, juegos y chats (2026-11-19). Ajustable; por ahora, solo «en directo» (2026-12-07) | Un ajuste con los modos de actividad que son públicos; los chats, cuando existan sus sentidos  |
+| Modo de actividad             | Se adelanta a ME-4 (2026-12-07)                                                             | Solo su efecto en la memoria y en la iniciativa; el del avatar sigue en AV-4                   |
+| Herramientas en público       | En directo, lo que él pida se hace sin pedir permiso (para D-0)                             | Ninguna hasta D-0                                                                              |
+| Lo ya guardado                | —                                                                                           | Queda privado (ya propuesto en el plan). No se repasa hacia atrás                              |
+| Retención                     | Se guarda todo; borrar es suyo                                                              | Los apuntes cerrados se quedan; caducar es cambiar de estado, no borrar                        |
+| Ver y borrar apuntes          | —                                                                                           | Lista mínima en la app, con borrar uno                                                         |
+| Vaciar la memoria             | Borra también la pública (2026-12-07)                                                       | El mismo periodo en las dos, y los apuntes creados o cambiados en él                           |
+| Textos de terceros            | Contenido de terceros: modo limitado                                                        | No entran en ningún almacén hasta P-33                                                         |
 
-### Lo que tiene que decidir el dueño
+### Lo que decidió el dueño (2026-12-07)
 
-1. **¿El repaso va con la iniciativa?** Propuesta: sí. Sin iniciativa no se apunta nada ni se gasta. La otra opción es un interruptor propio, para tener apuntes con la iniciativa apagada.
-2. **¿Quién hace el repaso?** Propuesta: el modelo de la nube, que es el que hoy entiende bien una conversación. Supone mandarle la conversación privada en cada pausa, también lo que contestó el local. La otra opción es el modelo local: no sale nada del equipo, y apuntará peor.
-3. **¿Qué cuenta como público?** Propuesta: solo «en directo». Jugando sin directo, Shiro sigue con su memoria privada. La otra opción es que «jugando» también sea público.
-4. **¿Se adelanta el modo «en directo» a ME-4?** Hoy ese modo llega con AV-4, que está en el puesto 11 del orden de trabajo. Propuesta: sí, un interruptor en la app, con lo que el §6 pide antes de darlo. Si no, la memoria pública queda hecha y sin manera de usarla hasta AV-4.
-5. **¿Vaciar la memoria borra también la pública?** Propuesta: sí, el mismo periodo en las dos. La otra opción es elegir cuál.
+Al aceptar el ADR contestó a las cinco preguntas de la propuesta. Sus palabras van entre comillas.
+
+1. **¿El repaso va con la iniciativa?** Se proponía que sí. «Debe apuntar mas no retomar»: el repaso apunta también con la iniciativa apagada, y la iniciativa regula solo que Shiro saque los apuntes. Cambia los §3 y §5. (La frase contesta a «sin iniciativa no se apunta nada»; así la leyó el agente.)
+2. **¿Quién hace el repaso?** «Ajustable, por ahora nube.» Es el ajuste `reviewer` del §3, con `cloud` de partida.
+3. **¿Qué cuenta como público?** «Ajustable, por ahora solo directo.» Un ajuste dice qué modos de actividad son públicos; de partida, solo «en directo». Cambia el §6.
+4. **¿Se adelanta el modo de actividad a ME-4?** «Adelántalo.» Llega con ME-4 y no espera a AV-4.
+5. **¿Vaciar la memoria borra también la pública?** «Sí.»
+
+Una consecuencia de la primera respuesta: desde ME-2, y con los ajustes de partida, el repaso funciona aunque la iniciativa esté apagada, y en cada pausa manda la conversación privada al proveedor del modelo (§3). Se cambia con `reviewer: local` o `none`.
 
 ## Alternativas consideradas
 
@@ -268,7 +274,7 @@ Cada una viaja en el PR del paso que la cumple.
 ### Positivas
 
 - Shiro retoma temas y se acuerda de fechas sin hablar más a menudo que hoy.
-- En directo, un descuido en una lectura no saca la memoria privada, y los demás caminos conocidos quedan cerrados antes de dar el interruptor.
+- En directo, un descuido en una lectura no saca la memoria privada, y los demás caminos conocidos quedan cerrados antes de dar el control del modo.
 - El dueño ve qué tiene apuntado Shiro y puede borrarlo.
 - Los turnos no se tocan: lo ya guardado y sus copias siguen valiendo.
 - Los apuntes, la lectura con filtros y lo reciente de los dos almacenes salen de SQLite: funcionan con Letta apagado.
@@ -276,7 +282,7 @@ Cada una viaja en el PR del paso que la cumple.
 
 ### Negativas / Riesgos
 
-- **El repaso manda conversación privada a la nube sin que haya un turno de la nube** (§3). Es la opción por defecto y es un envío nuevo: por eso es una de las preguntas al dueño.
+- **El repaso manda conversación privada a la nube sin que haya un turno de la nube** (§3). Es un envío nuevo y ocurre también con la iniciativa apagada. El dueño lo aceptó así el 2026-12-07 («ajustable, por ahora nube»); se evita con `reviewer: local` o `none`.
 - **Un apunte equivocado** (una fecha mal entendida) hace que Shiro diga algo falso por su cuenta. Lo frenan el juicio barato, que el turno puede callar y que el dueño ve y borra los apuntes. No se ha probado con un modelo de verdad.
 - **Un recuerdo envenenado puede acabar en un apunte**, y un apunte entra después en turnos del dueño, que sí tienen herramientas. Es el riesgo que el ADR 0036 ya describe para cualquier recuerdo, con un camino más; las condiciones del §5 lo acotan y no lo cierran.
 - **«Público» depende de que el dueño ponga el modo.** Si se le olvida, los turnos de un directo son privados y se dicen en voz alta. Si se lo deja puesto, Shiro parece no acordarse de nada. Que lo detecte sola es el puesto 6 del orden de trabajo.
@@ -285,12 +291,12 @@ Cada una viaja en el PR del paso que la cumple.
 - **Dos agentes de Letta sin probar**, y el doble de trabajo de embeddings cuando haya turnos públicos.
 - **Vaciar los dos almacenes no es una sola operación**, y vaciar un periodo puede llevarse un apunte más antiguo.
 - **El esquema 2 no lo abre una versión anterior de la app** (a propósito: ADR 0017).
-- **Coste sin medir.** Una llamada por pausa de conversación, con hasta 40 entradas.
+- **Coste sin medir.** Una llamada por pausa de conversación, con hasta 40 entradas, también con la iniciativa apagada.
 - **Cualquier programa del equipo que llegue al bus puede pedir y borrar apuntes**, como hoy puede leer el historial o vaciar la memoria. P-39 valida lo que entra por el bus y el token (P-40) dirá quién puede entrar; qué cliente puede ver o borrar apuntes cuando haya más de uno queda para el protocolo multicliente (P-38, que escribirá el ADR 0033).
 
 ### Neutrales
 
-- La configuración gana un bloque para los apuntes y la ruta del almacén público. Los números de este ADR van ahí y se afinan con el uso.
+- La configuración gana un bloque para los apuntes (con quién hace el repaso), la ruta del almacén público y qué modos de actividad son públicos. Los números de este ADR van ahí y se afinan con el uso.
 - La copia de seguridad tiene un archivo más.
 - `IMemoryModule` gana una lectura opcional, como ya lo es la búsqueda por parecido.
 
@@ -301,7 +307,7 @@ Un mapa de dónde tocar, por paso. Cada paso son varios PR pequeños.
 - **ME-1 — base, sin cambio visible.** `packages/core/src/modules/memory/local-memory.ts`: versión 2 del esquema con la tabla `notes`, su migración probada sobre una base v1 y la lectura con filtros. `IMemoryModule` y `MemoryManager`: la lectura opcional. Enmienda del ADR 0017.
 - **ME-2 — apuntar.** El almacén de apuntes y el repaso, en `packages/core-host/src/` junto a la iniciativa: usa la cola (para saber si está vacía), el contador de gasto y los módulos de modelo que ya existen. La marca en las respuestas de los turnos que usaron herramientas. Los apuntes en el contexto de los turnos del dueño (`pipeline/conversation-flow.ts`). Los eventos `notes:*`, la lista en la app y el vaciado. Enmiendas de los ADR 0017 y 0036 (§9). Fila en la tabla SEC-xx.
 - **ME-3 — retomar.** `packages/core/src/types/turn.ts` (los tipos `date` y `topic`), `packages/core-host/src/initiative/` (disparos, juicio y turno propio) y el regulador. Enmienda del ADR 0036 (§3, §6 y §8).
-- **ME-4 — memoria pública.** Segunda instancia de `MemoryManager` con la comprobación de que no comparte archivo ni agente, las dos vistas, `scope` en el turno, y el modo «en directo» con todo lo que el §6 pide antes de dar su interruptor. El contrato del vaciado, y la copia con su ensayo. Enmiendas de los ADR 0017, 0018, 0035 y 0036. Fila en la tabla SEC-xx.
+- **ME-4 — memoria pública.** Segunda instancia de `MemoryManager` con la comprobación de que no comparte archivo ni agente, las dos vistas, `scope` en el turno, y el modo de actividad, con el ajuste de cuáles son públicos y todo lo que el §6 pide antes de dar su control. El contrato del vaciado, y la copia con su ensayo. Enmiendas de los ADR 0017, 0018, 0035 y 0036. Fila en la tabla SEC-xx.
 
 ## Referencias
 
