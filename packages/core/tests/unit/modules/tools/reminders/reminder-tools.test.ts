@@ -123,7 +123,6 @@ describe('herramientas de recordatorios', () => {
 
   it.each([
     { text: '', at },
-    { text: 'x'.repeat(REMINDER_TEXT_MAX + 1), at },
     { text, at: 123 },
     { text, in_seconds: 0 },
     { text, in_seconds: 1.5 },
@@ -131,6 +130,20 @@ describe('herramientas de recordatorios', () => {
   ])('rechaza los argumentos inválidos al crear', async (args) => {
     expectFailure(await create.execute(args, ctx), 'args inválidos');
     expect(store.count()).toBe(0);
+  });
+
+  it('el largo del texto lo decide el almacén: caracteres, ya normalizado', async () => {
+    expectFailure(
+      await create.execute({ text: 'x'.repeat(REMINDER_TEXT_MAX + 1), at }, ctx),
+      'el texto debe tener',
+    );
+    expect(store.count()).toBe(0);
+    // Un emoji cuenta un carácter, y los espacios de los lados no cuentan.
+    const emojis = await create.execute({ text: '😀'.repeat(REMINDER_TEXT_MAX), at }, ctx);
+    expect(emojis.ok).toBe(true);
+    const padded = await create.execute({ text: `  ${'x'.repeat(REMINDER_TEXT_MAX)}  `, at }, ctx);
+    expect(padded.ok).toBe(true);
+    expect(store.count()).toBe(2);
   });
 
   it('lista el almacén vacío', async () => {
