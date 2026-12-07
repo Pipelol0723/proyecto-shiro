@@ -18,7 +18,7 @@ export const OWN_COMMENTS_LIMIT = 3;
 export const OWN_TURN_PROMPT =
   '(Nadie te ha escrito: este turno lo abres tú. Lee «Turno propio» en el contexto.)';
 
-const TRIGGER_REASONS: Record<TriggerKind, string> = {
+export const TRIGGER_REASONS: Record<TriggerKind, string> = {
   greeting: 'el usuario acaba de abrir la app',
   return: 'el usuario vuelve tras un rato sin estar',
   silence: 'hace rato que nadie dice nada',
