@@ -20,6 +20,16 @@ export type {
 export type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
 export { MEMORY_CLEAR_SCOPES, isMemoryClearScope } from './memory-clear.js';
 
+export type { Note, NoteChange, NoteImportance, NoteKind, NoteState } from './notes.js';
+export {
+  NOTE_IMPORTANCES,
+  NOTE_KINDS,
+  NOTE_STATES,
+  addDays,
+  isNoteDay,
+  localDay,
+} from './notes.js';
+
 export type { InitiativeLevel } from './initiative.js';
 export { INITIATIVE_LEVELS, isInitiativeLevel } from './initiative.js';
 

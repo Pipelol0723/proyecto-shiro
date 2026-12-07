@@ -18,6 +18,13 @@ export { CharacterLoader, CharacterValidationError } from './character/character
 // Módulos con dependencias nativas / SDKs server-side — solo Node.
 export { LocalMemory, MemoryCursorNotFoundError } from './modules/memory/local-memory.js';
 export type { LocalMemoryOptions } from './modules/memory/local-memory.js';
+export { NoteStore, NOTE_LIMITS } from './modules/memory/note-store.js';
+export type {
+  NoteLimits,
+  ReviewMarker,
+  NoteApplyResult,
+  NoteRejectionReason,
+} from './modules/memory/note-store.js';
 
 export { UsageLedger } from './usage/usage-ledger.js';
 export type { UsageLedgerOptions, UsageMonthRow, UsageMonthSummary } from './usage/usage-ledger.js';
