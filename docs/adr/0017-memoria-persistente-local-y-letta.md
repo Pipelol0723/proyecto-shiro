@@ -401,10 +401,13 @@ Enmienda, implementada en el mismo PR. Completa la «marca de origen» del [ADR 
 Enmienda, implementada en el mismo PR. La anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12; es parte del paso ME-1 del [plan de mejora](../plan-mejora-2026-11.md).
 
 - **`PRAGMA user_version` pasa a valer 2.** La versión 2 añade la tabla `notes`, los apuntes del ADR 0037 §2. La tabla `messages` no cambia: los turnos siguen siendo el registro de la conversación.
-- **La migración solo crea la tabla.** Al abrir una base en la versión 1 con turnos, se deja antes la copia `memory.db.v1.bak`, con las reglas de la nota del 2026-11-19: no se pisa si ya existe y, si no se puede hacer, no se migra. Una base v0 llega a la 2 de una vez, con su copia `.v0.bak`.
+- **La migración solo crea la tabla.** Al abrir una base en la versión 1 con turnos, se deja antes la copia `memory.db.v1.bak`, con las reglas de la nota del 2026-11-19: no se pisa si ya existe y, si no se puede hacer, no se migra. Una base sin turnos se migra sin copia. Una base v0 llega a la 2 de una vez, con su copia `.v0.bak`.
+- **La tabla rechaza lo que no encaja:** un tipo, un estado o una importancia que no existen, un texto vacío o de más de una línea, una fecha sin día, un día que no está en el calendario, un tema que se repite cada año, un `source_ids` que no es una lista JSON y un `raise_count` que no es un entero. Los límites que se afinan con el uso (cuántos apuntes, cuánto mide el texto) no van en la tabla: son de la configuración y llegan con ME-2.
+- **Abrir la base es migrarla.** La migra cualquier programa de esta versión que la abra, también uno que solo consulta: `npm run reindex-memory` sin `--yes` no cambia ningún turno, pero deja la base en la versión 2.
 - **Una versión anterior del programa ya no abre la base**, y lo dice en vez de tocarla (misma nota). Para volver atrás está la copia.
 - **La copia `.v1.bak` guarda los turnos de ese momento**, también los que se borren después: vale para ella el aviso de la nota del 2026-11-28 sobre `memory.db.v0.bak`.
 - **Todavía nadie escribe ni lee apuntes**, y vaciar la memoria no los toca. Las dos cosas llegan con ME-2, con su enmienda.
+- **Lo que sigue sin cubrir**, igual que desde la nota del 2026-11-19: la copia y la migración están pensadas para un solo programa abriendo la base. Si dos arrancan a la vez sobre una base por migrar, no se coordinan: uno puede no arrancar (basta repetirlo) y la copia puede hacerse cuando la base ya está migrada. Y restaurar una copia de seguridad no aparta un `.v1.bak` que ya hubiera: si la base restaurada es anterior a la migración, el siguiente arranque la migra sin copiarla de nuevo; la copia de seguridad de la que salió sigue en su carpeta.
 
 ## Nota 2026-12-07 (2) — lectura con filtros (ME-1)
 

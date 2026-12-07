@@ -1023,6 +1023,31 @@ describe('LocalMemory — esquema 2: la tabla de apuntes (ME-1, ADR 0037 §2)', 
     });
   });
 
+  it('rechaza valores que no encajan con su campo', () => {
+    withMigratedDb((raw) => {
+      const insert = raw.prepare(INSERT_NOTE);
+      // Un apunte sin identificador.
+      expect(() => insert.run(note({ id: null }))).toThrow(/NOT NULL/);
+      // Un día que no existe en el calendario, o un mes que no existe.
+      expect(() => insert.run(note({ kind: 'date', due_on: '2027-02-29' }))).toThrow(/CHECK/);
+      expect(() => insert.run(note({ kind: 'date', due_on: '2026-13-01' }))).toThrow(/CHECK/);
+      // Un día con hora: los apuntes trabajan con días.
+      expect(() => insert.run(note({ due_on: '2026-12-11T10:00' }))).toThrow(/CHECK/);
+      // Un texto de más de una línea.
+      expect(() => insert.run(note({ text: 'una línea\ny otra' }))).toThrow(/CHECK/);
+      expect(() => insert.run(note({ text: 'una línea\ry otra' }))).toThrow(/CHECK/);
+
+      // Un 29 de febrero que sí existe.
+      insert.run(note({ kind: 'date', due_on: '2028-02-29', yearly: 1 }));
+      const update = raw.prepare('UPDATE notes SET source_ids = ?, raise_count = ?');
+      update.run('["a","b"]', 2);
+      // `source_ids` es una lista JSON; `raise_count`, un número entero.
+      expect(() => update.run('no es json', 0)).toThrow(/CHECK/);
+      expect(() => update.run('{"a":1}', 0)).toThrow(/CHECK/);
+      expect(() => update.run('[]', 0.5)).toThrow(/CHECK/);
+    });
+  });
+
   it('una DB v1 con turnos pasa a la 2: conserva todo, gana la tabla y deja una copia', () => {
     withTmpDb((dbPath) => {
       createV1Db(dbPath, [
@@ -1071,6 +1096,36 @@ describe('LocalMemory — esquema 2: la tabla de apuntes (ME-1, ADR 0037 §2)', 
       expect(tablesOf(dbPath)).toEqual(['messages', 'meta', 'notes']);
       expect(existsSync(`${dbPath}.v0.bak`)).toBe(true);
       expect(existsSync(`${dbPath}.v1.bak`)).toBe(false);
+    });
+  });
+
+  it('un arranque que se cortó tras crear la tabla se repite sin perder nada', () => {
+    withTmpDb((dbPath) => {
+      createV1Db(dbPath, [['a', 'user', '2026-05-29T12:00:00.000Z']]);
+      new LocalMemory({ dbPath }).close();
+      // El estado de un corte entre crear la tabla y anotar la versión: la
+      // tabla está (aquí, además, con un apunte) y la base sigue en la 1.
+      const raw = new Database(dbPath);
+      try {
+        raw.prepare(INSERT_NOTE).run(note());
+        raw.pragma('user_version = 1');
+      } finally {
+        raw.close();
+      }
+
+      const memory = new LocalMemory({ dbPath });
+      try {
+        expect(memory.schemaVersion()).toBe(2);
+        expect(memory.getPending().map((e) => e.id)).toEqual(['a']);
+      } finally {
+        memory.close();
+      }
+      const after = new Database(dbPath, { readonly: true });
+      try {
+        expect(after.prepare('SELECT id FROM notes').all()).toEqual([{ id: 'n1' }]);
+      } finally {
+        after.close();
+      }
     });
   });
 
