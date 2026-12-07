@@ -29,6 +29,20 @@ export {
 export type { InitiativeSettings } from './initiative/initiative-config.js';
 export { InitiativeStore } from './initiative/initiative-store.js';
 export type { InitiativePacing, InitiativeStoreOptions } from './initiative/initiative-store.js';
+export {
+  ReminderStore,
+  ReminderLimitError,
+  REMINDER_IMPORTANCES,
+  REMINDER_TTL_MS,
+  REMINDER_TEXT_MAX,
+  REMINDERS_MAX,
+} from './initiative/reminder-store.js';
+export type {
+  Reminder,
+  ReminderImportance,
+  ReminderState,
+  ReminderStoreOptions,
+} from './initiative/reminder-store.js';
 
 // LettaMemory usa el SDK de Letta (`@letta-ai/letta-client`) — server-side,
 // fuera del bundle browser. Ver ADR 0018.
