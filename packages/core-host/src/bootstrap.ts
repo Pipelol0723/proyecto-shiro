@@ -614,18 +614,26 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     triggers.clientConnected();
   });
 
-  // 7d. Los recordatorios (ADR 0036 §6).
+  // 7d. Los recordatorios (ADR 0036 §6): el turno que los dice y el ejecutor
+  //     que decide cuándo.
   let reminders: ReminderRunner | undefined;
   if (reminderStore !== undefined) {
+    // La voz gratis para cuando se alcanza el tope (§9) es la del sistema. Si
+    // ya es la voz activa, es esa misma, con su configuración; si no, una
+    // como la del final de la cadena. Sin ella, el aviso sale solo en texto.
+    const ttsSlot = options.config.modules.tts;
     let freeTts: ITTSModule | undefined;
-    try {
-      freeTts = loader.load<ITTSModule>(
-        'SystemTTS',
-        options.config.modules.tts.providers?.SystemTTS ?? {},
-        { logger, bus },
-      );
-    } catch (err) {
-      child.warn('sin voz del sistema para los recordatorios al llegar al tope', { err });
+    if (ttsSlot.active === 'SystemTTS') {
+      freeTts = primaryTts;
+    } else {
+      try {
+        freeTts = loader.load<ITTSModule>('SystemTTS', ttsSlot.providers?.SystemTTS ?? {}, {
+          logger,
+          bus,
+        });
+      } catch (err) {
+        child.warn('sin voz del sistema para los recordatorios al llegar al tope', { err });
+      }
     }
     const turn = createReminderTurn({
       bus,
