@@ -304,6 +304,15 @@ initiative:
   level: off
   # Qué modelo escribe lo que Shiro dice por su cuenta: cloud o local.
   voice: cloud
+  # Quién juzga si comentar un silencio: local, cloud o none (se salta el juicio).
+  # Con local hace falta Ollama en marcha. Si no contesta, Shiro no comenta los silencios.
+  judge: local
+  # Segundos de espera para el juicio. Si se agotan, Shiro no comenta el silencio.
+  # judge_timeout_seconds: 30
+  # Minutos sin ver la ventana o sin conexión para que cuente como una vuelta.
+  # return_after_minutes: 30
+  # Minutos sin clientes para que la siguiente conexión cuente como abrir la app.
+  # greeting_after_minutes: 240
   # Ajuste fino, opcional. Manda sobre lo que fija el nivel, salvo con off.
   # min_interval_minutes: 60
   # kinds: { greeting: true, return: true, silence: false }

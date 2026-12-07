@@ -1,5 +1,5 @@
 /**
- * El bloque `initiative:` de la configuración, entero (ADR 0036 §7 y §8).
+ * El bloque `initiative:` de la configuración, entero (ADR 0036 §3, §5, §7 y §8).
  *
  * El esquema de `ConfigLoader` solo conoce `monthly_cap_usd` y deja pasar lo
  * demás; aquí se valida todo el bloque, en la parte de Node, como `selfdev:`.
@@ -21,6 +21,10 @@ export const InitiativeSettingsSchema = z.strictObject({
   ...InitiativeConfigSchema.shape,
   level: z.enum(INITIATIVE_LEVELS).default('off'),
   voice: z.enum(['cloud', 'local']).default('cloud'),
+  judge: z.enum(['local', 'cloud', 'none']).default('local'),
+  judge_timeout_seconds: z.number().positive().default(30),
+  return_after_minutes: z.number().positive().default(30),
+  greeting_after_minutes: z.number().positive().default(240),
   min_interval_minutes: z.number().positive().optional(),
   kinds: z.partialRecord(TriggerKindSchema, z.boolean()).default({}),
 });
