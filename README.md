@@ -738,16 +738,17 @@ Con un nivel distinto de `off`, Shiro habla primero (§3, §5 y §6):
 - **Saluda al volver**, en `normal` y `high`: cuando la ventana vuelve a
   verse tras `return_after_minutes` sin verse o sin conexión (30).
 - **Comenta un silencio largo**, en `normal` y `high`: cuando pasa el
-  intervalo del nivel (60 minutos en `normal`, 20 en `high`) sin que nadie
-  diga nada. Antes pregunta a un modelo si merece la pena: `judge` dice a
+  intervalo del nivel (60 minutos en `normal`, 20 en `high`) sin ningún
+  turno, tuyo o suyo. Antes pregunta a un modelo si merece la pena: `judge` dice a
   cuál (`local`, por defecto; `cloud`; o `none`, que se salta la pregunta)
   y `judge_timeout_seconds`, cuánto se le espera (30). Con `local` hace
   falta Ollama en marcha: si no contesta, Shiro no comenta los silencios.
 
 Calla si no estás delante, si tienes un mensaje a medias, si ya suena una voz
 o si la voz está silenciada. Entre dos intentos deja pasar el intervalo del
-nivel, lo duplica con cada comentario que se queda sin respuesta y, tras tres
-seguidos, espera a que digas algo. Lo que no puede decir en el momento no lo
+nivel. Ese intervalo, también el del silencio, se duplica con cada cosa que
+dice por su cuenta y se queda sin respuesta; tras tres seguidas, espera a que
+digas algo. Lo que no puede decir en el momento no lo
 guarda para después. Falta probarlo con la app real: ver el paso IN-5 del
 [plan](docs/plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 

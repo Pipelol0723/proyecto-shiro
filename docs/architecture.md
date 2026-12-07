@@ -370,16 +370,16 @@ Al turno propio lo llaman los **disparos** (`triggers.ts`, en la misma
 carpeta), que el arranque mira cada cinco segundos: el saludo (una vez por
 arranque del servidor, o tras un rato largo sin ningún cliente), la vuelta (la
 ventana vuelve a verse tras un rato sin verse o sin conexión) y el silencio
-(pasa el intervalo del regulador sin que nadie diga nada). Cada disparo pasa
+(pasa el intervalo del regulador sin ningún turno, de quien sea). Cada disparo pasa
 por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
 §5 del ADR:
 
-1. **Las reglas**, sin modelo y sin coste (`spontaneous-rules.ts`): el
-   regulador, el tope y la cola, como en el turno propio, y además que el
-   dueño esté delante y sin un mensaje a medias, que no suene ya una voz ni
-   esté silenciada, que haya pasado el intervalo mínimo desde el último
-   intento (se duplica con cada comentario sin respuesta) y que no lleve tres
-   comentarios seguidos sin respuesta. Si suena una voz lo sabe
+1. **Las reglas**, sin modelo y sin coste: el regulador, el tope y la cola,
+   como en el turno propio, y además (`spontaneous-rules.ts`) que el dueño
+   esté delante y sin un mensaje a medias, que no suene ya una voz ni esté
+   silenciada, que no lleve tres turnos espontáneos seguidos sin respuesta y
+   que haya pasado el intervalo mínimo desde el último intento (se duplica
+   con cada uno sin respuesta). Si suena una voz lo sabe
    `packages/core-host/src/presence/voice-activity.ts`, por los eventos de
    voz del bus.
 2. **El juicio barato**, solo para el silencio (`judge.ts`): una pregunta de

@@ -648,5 +648,5 @@ Cumple el §3 (los tres disparos del bloque 1), el §5 y las reglas 4, 5, 7 y 8 
 - **Sin respuesta (regla 8):** suma uno cada turno espontáneo entregado sin que el dueño diga nada desde que empezó el intento. El intervalo es el mínimo del regulador por dos elevado a esa cuenta; a la tercera, nada más hasta que el dueño diga algo. «El dueño dice algo» es cualquier turno suyo que entra en la cola, escrito o dictado.
 - **Las cuentas de las reglas 7 y 8** van en una tabla propia, `initiative_pacing`, en el SQLite de la memoria local (§6). Si no se puede leer o escribir, se avisa y siguen en memoria hasta que el servidor se apague.
 - **«Ya suena su voz» (regla 5)** lo lleva el servidor con los eventos de voz; el detalle está en la nota del ADR 0020.
-- **Un reloj que retrocede no dispara nada**, y una marca de «último intento» en el futuro no cuenta.
+- **Un reloj que retrocede no dispara por sí solo ni la vuelta ni el silencio** (un saludo que ya tocaba sale igual), y una marca de «último intento» en el futuro no cuenta.
 - **IN-5 queda hecho (2026-12-07).** Sin probar con la app en marcha: el detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
