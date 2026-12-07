@@ -20,9 +20,9 @@
  * - Lo que dice se emite y se guarda con su origen y su disparo. No se guarda
  *   ninguna entrada del dueño.
  *
- * IN-4 cubre lo espontáneo y deja la pieza sin nadie que la llame. Los
- * disparos, el juicio barato, el intervalo mínimo y las reglas de presencia
- * llegan con IN-5; los encargos (recordatorios), con IN-6.
+ * Lo llama `spontaneous.ts`, que aplica antes las reglas de presencia, el
+ * intervalo mínimo y el juicio barato. Los encargos (recordatorios) llegan
+ * con IN-6.
  */
 
 import { randomUUID } from 'node:crypto';

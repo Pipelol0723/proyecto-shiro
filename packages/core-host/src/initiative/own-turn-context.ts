@@ -5,7 +5,7 @@
  *
  * Van con el contexto del turno, no en el prompt del personaje: los monta el
  * servidor y cambian en cada turno. Los pendientes, que el ADR pone en este
- * mismo bloque, llegan con IN-5.
+ * mismo bloque, llegan con los encargos, en IN-6.
  */
 
 import { isOwnTurnEntry } from '@proyecto-shiro/core';

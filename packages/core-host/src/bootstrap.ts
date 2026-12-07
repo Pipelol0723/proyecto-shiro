@@ -74,10 +74,17 @@ import { checkSystemHealth, resolveHealthTargets } from './health/system-health.
 import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
+import { createVoiceActivity } from './presence/voice-activity.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
+import { createJudge } from './initiative/judge.js';
 import { createOwnTurn, type OwnTurn } from './initiative/own-turn.js';
+import { createSpontaneous } from './initiative/spontaneous.js';
+import { createTriggers, type Triggers } from './initiative/triggers.js';
 import { wireInitiative } from './initiative/wire-initiative.js';
 import { saveSecretsEnv, SECRET_FIELD_TO_ENV, type ManagedKey } from './secrets/secrets-file.js';
+
+// Cada cuánto se mira si toca un disparo: el saludo tarda como mucho esto en salir.
+const TRIGGER_TICK_MS = 5_000;
 
 export interface BootstrapOptions {
   /** Puerto WS. `0` para que el SO asigne uno (útil en tests). */
@@ -126,11 +133,10 @@ export interface BootstrapResult {
   character: Character;
   /** System prompt pre-construido — se reutiliza turn a turn sin recomputar. */
   systemPrompt: string;
-  /**
-   * Intenta abrir un turno propio por un disparo (ADR 0036 §7). Hasta IN-5 no
-   * lo llama nadie en el servidor: los disparos todavía no existen.
-   */
+  /** Intenta abrir un turno propio por un disparo (ADR 0036 §7). */
   ownTurn: OwnTurn;
+  /** Para las pruebas y las demos: permite dar un tic sin esperar al temporizador. */
+  triggers: Triggers;
   /** Cierra todo limpiamente — útil para tests y para SIGINT en server. */
   shutdown: () => Promise<void>;
 }
@@ -525,8 +531,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   });
 
   // 7b. El turno propio (ADR 0036 §7): lo que Shiro dice sin que le escriban.
-  //     Pasa por la misma cola. Aquí solo queda montado: quién lo llama, y
-  //     cuándo, llega con los disparos de IN-5.
+  //     Pasa por la misma cola. Lo llaman los disparos del paso 7c.
   const ownTurn = createOwnTurn({
     bus,
     turns,
@@ -546,6 +551,51 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     logger,
     ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
   });
+
+  // 7c. Los disparos (ADR 0036 §3, §5 y §6).
+  const voiceActivity = createVoiceActivity({ bus, clientCount: () => transport.clientCount });
+  const judge = createJudge({
+    mode: initiativeSettings.judge,
+    llmCloud: modules.llmCloud,
+    llmLocal: modules.llmLocal,
+    memory: modules.memory,
+    memoryReads,
+    userId: snapshotUserId,
+    timeoutMs: initiativeSettings.judge_timeout_seconds * 1000,
+    logger,
+    ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
+  });
+  const spontaneous = createSpontaneous({
+    bus,
+    regulation: () => initiative.regulation(),
+    capStatus: () => usageMeter?.capStatus() ?? 'unknown',
+    queueIdle: () => turns.idle(),
+    presence: () => presence.get(),
+    voicePlaying: () => voiceActivity.playing(),
+    judge,
+    ownTurn,
+    ...(initiativeStore !== undefined ? { store: initiativeStore } : {}),
+    logger,
+  });
+  const triggers = createTriggers({
+    bus,
+    presence: () => presence.get(),
+    clientCount: () => transport.clientCount,
+    regulation: () => initiative.regulation(),
+    spontaneous,
+    returnAfterMs: initiativeSettings.return_after_minutes * 60_000,
+    greetingAfterMs: initiativeSettings.greeting_after_minutes * 60_000,
+    logger,
+  });
+  transport.onConnection(() => {
+    triggers.clientConnected();
+  });
+  // Los disparos se miran cada pocos segundos (ver `triggers.ts`). El
+  // temporizador no retiene el proceso.
+  const triggerTicker = setInterval(() => {
+    triggers.tick();
+  }, TRIGGER_TICK_MS);
+  triggerTicker.unref();
 
   // 8. Self-improvement (ADR 0023). Solo se activa con `selfdev.enabled: true`
   //    (apagado por defecto, P-01) y en entorno de desarrollo (repo clonado +
@@ -616,6 +666,11 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   }
 
   const shutdown = async (): Promise<void> => {
+    clearInterval(triggerTicker);
+    triggers.dispose();
+    spontaneous.dispose();
+    judge.dispose();
+    voiceActivity.dispose();
     disposeFlow();
     disposeSelfDev();
     turns.dispose();
@@ -662,6 +717,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     character: options.character,
     systemPrompt,
     ownTurn,
+    triggers,
     shutdown,
   };
 }
