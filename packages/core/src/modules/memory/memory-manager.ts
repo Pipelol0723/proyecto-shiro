@@ -39,6 +39,7 @@ import type {
   ClearOptions,
   IMemoryModule,
   MemoryEntry,
+  MemoryQuery,
   RecentOptions,
 } from '../../interfaces/IMemoryModule.js';
 import type { Logger } from '../../core/logger.js';
@@ -379,6 +380,18 @@ export class MemoryManager implements IMemoryModule {
     } catch (err) {
       this.logger.warn(`getRecent: la memoria local falló — devolviendo []. ${String(err)}`);
       return Promise.resolve([]);
+    }
+  }
+
+  query(filter: MemoryQuery): Promise<MemoryEntry[]> {
+    // De SQLite, como `getRecent`, y sin separar por usuario por lo mismo.
+    // A diferencia de `getRecent`, un fallo no se convierte en una lista
+    // vacía: quien filtra (el repaso de los apuntes, ADR 0037 §3) tiene que
+    // distinguir «no hay nada» de «no se pudo leer».
+    try {
+      return Promise.resolve(this.local.query(filter));
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }
   }
 

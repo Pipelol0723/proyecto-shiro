@@ -659,7 +659,10 @@ graph LR
   tiene todos los turnos, sincronizados o no, y funciona con Letta apagado. El
   recuerdo por parecido (`searchSemantic`) va a Letta; si Letta no está
   usable devuelve `[]` rápido y el turno sigue solo con lo reciente. El
-  mensaje que se está contestando no entra en su propio contexto.
+  mensaje que se está contestando no entra en su propio contexto. Hay además
+  una lectura con filtros (`query`: por rol, por periodo, a partir de una
+  entrada y por origen), también de SQLite; la usará el repaso de los apuntes
+  ([ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md) §7).
 - **SQLite es el registro completo**, no un WAL que se vacía: los turnos no
   se borran solos. Su esquema lleva versión (`PRAGMA user_version`) y se deja
   una copia antes de migrar. Ver la nota del 2026-11-19 del ADR 0017. Desde la

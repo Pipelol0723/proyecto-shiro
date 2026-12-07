@@ -405,3 +405,13 @@ Enmienda, implementada en el mismo PR. La anuncia el [ADR 0037](0037-memoria-con
 - **Una versión anterior del programa ya no abre la base**, y lo dice en vez de tocarla (misma nota). Para volver atrás está la copia.
 - **La copia `.v1.bak` guarda los turnos de ese momento**, también los que se borren después: vale para ella el aviso de la nota del 2026-11-28 sobre `memory.db.v0.bak`.
 - **Todavía nadie escribe ni lee apuntes**, y vaciar la memoria no los toca. Las dos cosas llegan con ME-2, con su enmienda.
+
+## Nota 2026-12-07 (2) — lectura con filtros (ME-1)
+
+Enmienda, implementada en el mismo PR. La anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y la describe su §7; es parte del paso ME-1 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **La memoria local se puede leer con filtros**, además de «los últimos N»: por rol, por periodo (desde, incluido; hasta, sin incluirlo), a partir de una entrada y por origen (lo que Shiro dijo por su cuenta, o todo menos eso), con un límite. `IMemoryModule` gana un método opcional, `query`, y `MemoryManager` lo sirve desde SQLite: funciona con Letta apagado y no separa por usuario, igual que el historial reciente.
+- **El orden es estable:** por hora y, a igual hora, por orden de guardado. El resultado sale siempre del más antiguo al más reciente; si hay más entradas que el límite, se elige quedarse con las más recientes (por defecto) o con las más antiguas.
+- **Un fallo no se convierte en una lista vacía.** A diferencia del historial reciente, si SQLite falla, o si la entrada desde la que se pide leer ya no existe, la lectura lo dice. Quien la usa para llevar la cuenta de por dónde va (el repaso de los apuntes) tiene que distinguir «no hay nada» de «no se pudo leer».
+- **Letta no gana filtros.** El recuerdo por parecido sigue igual.
+- **Nadie la usa todavía:** su primer uso es el repaso, en ME-2.
