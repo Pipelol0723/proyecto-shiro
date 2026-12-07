@@ -91,9 +91,12 @@ export interface RecentOptions {
 export interface MemoryQuery {
   /** Solo entradas con uno de estos roles. Sin él, todos. Con una lista vacía no sale nada. */
   roles?: readonly MemoryEntry['role'][];
-  /** Desde este instante, incluido (fecha ISO 8601 en UTC, como las que se guardan). */
+  /**
+   * Desde este instante, incluido. Una fecha ISO 8601 con su zona: se compara
+   * como instante, no como texto. Si no es una fecha, la lectura falla.
+   */
   since?: string;
-  /** Hasta este instante, sin incluirlo. */
+  /** Hasta este instante, sin incluirlo. Como `since`. */
   until?: string;
   /** Solo las entradas que van después de esta en el orden de la lectura. */
   afterId?: string;
