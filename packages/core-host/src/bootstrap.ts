@@ -75,6 +75,7 @@ import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
+import { createOwnTurn, type OwnTurn } from './initiative/own-turn.js';
 import { wireInitiative } from './initiative/wire-initiative.js';
 import { saveSecretsEnv, SECRET_FIELD_TO_ENV, type ManagedKey } from './secrets/secrets-file.js';
 
@@ -125,6 +126,11 @@ export interface BootstrapResult {
   character: Character;
   /** System prompt pre-construido — se reutiliza turn a turn sin recomputar. */
   systemPrompt: string;
+  /**
+   * Intenta abrir un turno propio por un disparo (ADR 0036 §7). Hasta IN-5 no
+   * lo llama nadie en el servidor: los disparos todavía no existen.
+   */
+  ownTurn: OwnTurn;
   /** Cierra todo limpiamente — útil para tests y para SIGINT en server. */
   shutdown: () => Promise<void>;
 }
@@ -518,6 +524,29 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     ...(audioCache !== undefined ? { audioCache } : {}),
   });
 
+  // 7b. El turno propio (ADR 0036 §7): lo que Shiro dice sin que le escriban.
+  //     Pasa por la misma cola. Aquí solo queda montado: quién lo llama, y
+  //     cuándo, llega con los disparos de IN-5.
+  const ownTurn = createOwnTurn({
+    bus,
+    turns,
+    regulation: () => initiative.regulation(),
+    capStatus: () => usageMeter?.capStatus() ?? 'unknown',
+    clientCount: () => transport.clientCount,
+    voice: initiativeSettings.voice,
+    llmCloud: modules.llmCloud,
+    llmLocal: modules.llmLocal,
+    memory: modules.memory,
+    memoryReads,
+    tts: ttsChain,
+    audioCache,
+    systemPrompt,
+    userId: snapshotUserId,
+    simulationSpeed: options.simulationSpeed ?? 1,
+    logger,
+    ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
+  });
+
   // 8. Self-improvement (ADR 0023). Solo se activa con `selfdev.enabled: true`
   //    (apagado por defecto, P-01) y en entorno de desarrollo (repo clonado +
   //    git/gh en el PATH); en el binario instalado queda apagado (lo
@@ -632,6 +661,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     logger,
     character: options.character,
     systemPrompt,
+    ownTurn,
     shutdown,
   };
 }

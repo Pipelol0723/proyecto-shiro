@@ -25,6 +25,7 @@ import {
   type Character,
   type EventMap,
   type ILLMModule,
+  type LLMResponse,
   type LLMTier,
   type ModuleLoader,
   type WebSocketCtor,
@@ -269,6 +270,101 @@ describe('core-host bootstrap end-to-end', () => {
       await client.close();
     }
   });
+
+  it(
+    'un turno propio llega al cliente con su origen y su disparo, y se guarda marcado',
+    { timeout: 20_000 },
+    async () => {
+      let reply: LLMResponse = { text: 'Buenas. ¿Seguimos con lo de ayer?', emotion: 'divertida' };
+      // Con `toolScript` el modelo sabe usar herramientas: si el turno propio
+      // se las diera, quedaría anotado.
+      const cloud = makeFakeLLM('llm:cloud-fake', { response: () => reply, toolScript: [] });
+      const local = makeFakeLLM('llm:local-fake');
+      const route = vi.fn(() => Promise.resolve<LLMTier>('local'));
+      result = await bootstrap({
+        port: 0,
+        config: loadFixtureConfig(),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: (loader) => {
+          withFakes({ cloud, local })(loader);
+          loader.register('HybridRouter', () => ({ id: 'router:fake', route }));
+        },
+      });
+      const { ownTurn } = result;
+
+      // Apagada, que es como arranca, no abre nada.
+      await expect(ownTurn('greeting')).resolves.toEqual({ opened: false, reason: 'regulator' });
+      // Encendida y sin nadie conectado, tampoco (ADR 0036 §10).
+      await result.bus.emit('initiative:set', { level: 'normal', userId: 'me' });
+      await expect(ownTurn('greeting')).resolves.toEqual({ opened: false, reason: 'no-client' });
+      expect(cloud.requests).toEqual([]);
+
+      const client = new WebSocketTransport({
+        url: `ws://127.0.0.1:${result.transport.port}/bus`,
+        logger: makeLogger(),
+        webSocketCtor: WebSocket as unknown as WebSocketCtor,
+      });
+      const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+      const accepted: EventMap['turn:accepted'][] = [];
+      const ended: EventMap['turn:ended'][] = [];
+      const responded: EventMap['llm:responded'][] = [];
+      const failed: EventMap['llm:failed'][] = [];
+      clientBus.on('turn:accepted', (p) => {
+        accepted.push(p);
+      });
+      clientBus.on('turn:ended', (p) => {
+        ended.push(p);
+      });
+      clientBus.on('llm:responded', (p) => {
+        responded.push(p);
+      });
+      clientBus.on('llm:failed', (p) => {
+        failed.push(p);
+      });
+
+      try {
+        await waitFor(() => result?.transport.clientCount === 1);
+
+        const spoken = await ownTurn('greeting');
+        if (!spoken.opened) throw new Error(`el turno propio no se abrió: ${spoken.reason}`);
+        expect(spoken.outcome).toBe('replied');
+        await waitFor(() => ended.length === 1);
+        // Los tres eventos son del mismo turno, el que devolvió la llamada.
+        const tag = { turnId: spoken.turnId, origin: 'shiro' };
+        const trigger = { kind: 'greeting', sense: 'app' };
+        expect(accepted).toMatchObject([{ ...tag, trigger }]);
+        expect(responded).toMatchObject([
+          { ...tag, text: reply.text, emotion: 'divertida', tier: 'cloud', trigger },
+        ]);
+        expect(ended).toMatchObject([{ ...tag, outcome: 'replied' }]);
+        // Sin router, sin herramientas y con permiso para callar.
+        expect(route).not.toHaveBeenCalled();
+        expect(cloud.toolRequests).toEqual([]);
+        expect(cloud.requests).toMatchObject([{ allowSilent: true }]);
+        expect(local.requests).toEqual([]);
+        // En la memoria queda lo que dijo, marcado, y ningún mensaje del dueño.
+        const saved = await result.orchestrator.getModules().memory.getRecent('default', 5);
+        expect(saved).toMatchObject([
+          { role: 'assistant', text: reply.text, metadata: { origin: 'shiro', trigger } },
+        ]);
+
+        // Si el modelo decide callar, al cliente no le llega nada que enseñar.
+        reply = { text: '', silent: true };
+        await expect(ownTurn('return')).resolves.toMatchObject({ opened: true, outcome: 'silent' });
+        await waitFor(() => ended.length === 2);
+        expect(ended[1]).toMatchObject({ origin: 'shiro', outcome: 'silent' });
+        expect(responded).toHaveLength(1);
+        expect(failed).toEqual([]);
+        await expect(
+          result.orchestrator.getModules().memory.getRecent('default', 5),
+        ).resolves.toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    },
+  );
 
   // P-11a: `npm run backup` anota cada copia al lado de la memoria.
   it('el informe de salud lleva la fecha de la última copia de la memoria', async () => {

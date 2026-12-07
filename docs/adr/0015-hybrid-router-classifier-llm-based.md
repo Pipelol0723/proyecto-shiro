@@ -159,3 +159,11 @@ El campo del YAML asumía un score 0-1. Como usamos clasificación binaria, **el
 - [ADR 0016](0016-pipeline-conversational-wiring.md) — quien invoca este router.
 - `IRouterModule` en `packages/core/src/interfaces/IRouterModule.ts`.
 - OllamaLLM (PR 5) — comparte el mismo backend pero usa schema distinto.
+
+## Nota 2026-12-05 — el turno propio no pasa por el router
+
+Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §7 y la anuncia en su §12; es parte del paso IN-4 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **Un turno que abre Shiro no se clasifica.** No hay mensaje del dueño que medir. Qué modelo lo escribe lo dice la configuración, `initiative.voice`: `cloud` (por defecto) o `local`. No se llama a `router.route` ni sale `router:routed`.
+- **Si ese modelo falla, no se prueba el otro.** El turno acaba sin decir nada (nota de esta fecha en el [ADR 0016](0016-pipeline-conversational-wiring.md)).
+- **El juicio barato** que el ADR 0036 §5 pone delante de algunos turnos espontáneos (`initiative.judge`, paso IN-5) es otra llamada, con el mismo patrón que este clasificador, y tampoco pasa por este router.
