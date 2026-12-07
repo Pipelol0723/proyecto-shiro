@@ -98,10 +98,6 @@ export function InitiativeSection({
           viene o hasta que subas el tope.
         </p>
       )}
-      {/* Se quita con IN-5, cuando existan los disparos. */}
-      <p className={styles.degraded}>
-        De momento el ajuste solo se guarda: todavía no hay nada que la haga hablar sola.
-      </p>
     </div>
   );
 }

@@ -366,6 +366,71 @@ describe('core-host bootstrap end-to-end', () => {
     },
   );
 
+  it.each([
+    { name: 'con iniciativa normal, Shiro saluda al abrir la app', enabled: true },
+    { name: 'con la iniciativa apagada por defecto, Shiro no abre un turno', enabled: false },
+  ])('$name', async ({ enabled }) => {
+    const defaults = loadFixtureConfig();
+    const config = enabled
+      ? ModulesConfigSchema.parse({ ...defaults, initiative: { level: 'normal', judge: 'none' } })
+      : defaults;
+    result = await bootstrap({
+      port: 0,
+      config,
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      simulationSpeed: 0,
+      registerModules: withFakes(),
+    });
+    const { bus, presence, transport, triggers } = result;
+    const accepted: EventMap['turn:accepted'][] = [];
+    const ended: EventMap['turn:ended'][] = [];
+    bus.on('turn:accepted', (event) => {
+      accepted.push(event);
+    });
+    bus.on('turn:ended', (event) => {
+      ended.push(event);
+    });
+    const client = new WebSocketTransport({
+      url: `ws://127.0.0.1:${transport.port}/bus`,
+      logger: makeLogger(),
+      webSocketCtor: WebSocket as unknown as WebSocketCtor,
+    });
+    const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+
+    try {
+      await waitFor(() => client.getState() === 'open');
+      await clientBus.emit('presence:reported', {
+        visible: true,
+        muted: false,
+        composing: false,
+        userId: 'me',
+      });
+      await waitFor(() => presence.get().inFront);
+
+      // El saludo se anuncia en el bus del servidor al encolarse, durante el tic.
+      triggers.tick();
+      if (!enabled) {
+        // Un margen corto: con la iniciativa apagada no hay nada que esperar.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(accepted).toHaveLength(0);
+        return;
+      }
+
+      await waitFor(() => accepted.length > 0);
+      expect(accepted).toMatchObject([{ origin: 'shiro', trigger: { kind: 'greeting' } }]);
+      await waitFor(() => ended.length > 0);
+      expect(ended).toMatchObject([
+        { turnId: accepted[0]?.turnId, origin: 'shiro', outcome: 'replied' },
+      ]);
+
+      triggers.tick();
+      expect(accepted).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  });
+
   // P-11a: `npm run backup` anota cada copia al lado de la memoria.
   it('el informe de salud lleva la fecha de la última copia de la memoria', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-backup-'));

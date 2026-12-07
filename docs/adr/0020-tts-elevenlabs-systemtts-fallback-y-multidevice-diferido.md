@@ -265,3 +265,13 @@ Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propi
 - **La cadena de voz no prueba otro proveedor** con la señal disparada. Antes, si el primero fallaba después del corte, se sintetizaba con el siguiente un texto que ya nadie iba a oír.
 - **`ElevenLabsTTS` corta su petición** al dispararse la señal. Y su tope de tiempo cubre ahora la llamada entera: antes solo llegaba hasta las cabeceras, y una descarga del audio a medias no acababa nunca.
 - **Mirar la señal es opcional.** `GeminiTTS` y `SystemTTS` no la miran todavía: su síntesis sigue hasta acabar o hasta su propio tope, y el audio se tira. El turno no las espera en ningún caso.
+
+## Nota 2026-12-07 — la iniciativa da por hecho un solo cliente con voz
+
+Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §10 y en su §12; es parte del paso IN-5 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **Los turnos que Shiro empieza sola dan por hecho un solo cliente con voz**, el de escritorio. Repartir la voz entre varios dispositivos sigue aplazado, como decidió este ADR: un turno propio emite `tts:audio` como cualquier otro y suena en todos los clientes conectados que no estén silenciados.
+- **Si ya suena una voz, Shiro no empieza a hablar por su cuenta.** Lo lleva el servidor con lo que pasa por el bus: una voz suena desde su `tts:audio` hasta su `tts:audio-ended` o su `tts:cancel`. Un `tts:audio-ended` sin `audioId` da por acabadas todas.
+- **No distingue clientes**: con dos conectados, el final que informa uno cierra esa voz para los dos.
+- **Una voz deja de contar a los dos minutos de emitirse**, aunque nadie informe de su final: un cliente que se cierra a media frase no deja a Shiro callada. Sin ningún cliente conectado, no cuenta ninguna.
+- **Lo que no cambia:** el contrato de `tts:audio`, `tts:audio-ended` y `tts:cancel`.

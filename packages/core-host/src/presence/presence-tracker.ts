@@ -3,8 +3,8 @@
  * cosas con `presence:reported` y aquí se guarda lo último que dijo, para que
  * los turnos que empiece Shiro sepan si tiene a quién hablarle.
  *
- * Todavía no lo consume nadie: lo usarán los pasos IN-4 e IN-5. No mira fuera
- * de la app ni manda nada a los clientes.
+ * Lo consultan las reglas de lo espontáneo y los disparos. No mira fuera de
+ * la app ni manda nada a los clientes.
  */
 import type { EventMap, IEventBus, Logger } from '@proyecto-shiro/core';
 

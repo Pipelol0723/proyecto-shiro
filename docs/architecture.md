@@ -366,11 +366,34 @@ pasan y al intervalo mínimo entre intentos. El nivel se elige en Setup con
 (`packages/core/src/initiative/initiative-store.ts`) y el servidor lo anuncia
 con `initiative:changed`. Por defecto está apagada.
 
+Al turno propio lo llaman los **disparos** (`triggers.ts`, en la misma
+carpeta), que el arranque mira cada cinco segundos: el saludo (una vez por
+arranque del servidor, o tras un rato largo sin ningún cliente), la vuelta (la
+ventana vuelve a verse tras un rato sin verse o sin conexión) y el silencio
+(pasa el intervalo del regulador sin ningún turno, de quien sea). Cada disparo pasa
+por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
+§5 del ADR:
+
+1. **Las reglas**, sin modelo y sin coste: el regulador, el tope y la cola,
+   como en el turno propio, y además (`spontaneous-rules.ts`) que el dueño
+   esté delante y sin un mensaje a medias, que no suene ya una voz ni esté
+   silenciada, que no lleve tres turnos espontáneos seguidos sin respuesta y
+   que haya pasado el intervalo mínimo desde el último intento (se duplica
+   con cada uno sin respuesta). Si suena una voz lo sabe
+   `packages/core-host/src/presence/voice-activity.ts`, por los eventos de
+   voz del bus.
+2. **El juicio barato**, solo para el silencio (`judge.ts`): una pregunta de
+   sí o no al modelo que diga `initiative.judge`, con un tiempo límite. Ante
+   la duda, no. Su gasto se anota a nombre de Shiro.
+3. **El turno propio**, que todavía puede callar.
+
+Las cuentas del intervalo y de los comentarios sin respuesta se guardan en la
+tabla `initiative_pacing` del mismo SQLite. Lo que no puede decirse en el
+momento se descarta: no hay pendientes hasta los encargos.
+
 Es la primera parte del [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md)
-(pasos IN-1 a IN-4, hechos). **Todavía nada llama al turno propio.** Faltan
-los disparos (saludar al abrir y al volver, comentar tras un silencio largo),
-las reglas de presencia y el intervalo entre intentos, que llegan con IN-5, y
-los encargos, como avisar de un recordatorio, con IN-6 del
+(pasos IN-1 a IN-5, hechos; IN-5 sin probar con la app real). Faltan los
+encargos, como avisar de un recordatorio, con IN-6 del
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero
