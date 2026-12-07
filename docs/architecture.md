@@ -662,7 +662,10 @@ graph LR
   mensaje que se está contestando no entra en su propio contexto.
 - **SQLite es el registro completo**, no un WAL que se vacía: los turnos no
   se borran solos. Su esquema lleva versión (`PRAGMA user_version`) y se deja
-  una copia antes de migrar. Ver la nota del 2026-11-19 del ADR 0017.
+  una copia antes de migrar. Ver la nota del 2026-11-19 del ADR 0017. Desde la
+  versión 2 trae además la tabla de apuntes (`notes`,
+  [ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md)), que todavía no usa
+  nadie.
 - **Letta** se usa como _archival store_ semántico (no invocamos su flujo de
   agente; el LLM es nuestro). Los embeddings son **locales vía Ollama**.
 - **Auto-provisión**: si no hay `agent_id` configurado, el manager crea el

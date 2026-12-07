@@ -32,10 +32,11 @@ import type { Logger } from '../../core/logger.js';
  * - 1: tablas `messages` (rol `user`, `assistant` o `tool`) y `meta`, con sus
  *   índices. Es el esquema que ya había al introducir la versión, más el
  *   índice por tiempo que usa el historial reciente.
+ * - 2: tabla `notes`, los apuntes del ADR 0037 §2. Los turnos no cambian.
  *
  * Para cambiar el esquema: sube este número y añade el paso en `migrate`.
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /**
  * Tope de la salida de una tool que se guarda en un turno `tool`. El resumen
@@ -118,6 +119,41 @@ const MESSAGES_COLUMNS_DDL = `
   timestamp  TEXT NOT NULL,
   metadata   TEXT,
   synced_at  TEXT
+`;
+
+/**
+ * Tabla de apuntes (ADR 0037 §2), que llega con la versión 2 del esquema. Un
+ * apunte es una línea que Shiro escribe sobre algo a lo que merece la pena
+ * volver: un tema abierto (`topic`) o una fecha (`date`). Aquí solo se crea
+ * la tabla: quién la escribe y quién la lee llega con ME-2.
+ *
+ * La tabla impone lo que no cambia: los valores de cada campo, que una fecha
+ * tiene día (`due_on`, año-mes-día del calendario local) y que solo una fecha
+ * se repite cada año. Los límites que se afinan con el uso (cuántos apuntes
+ * caben, cuánto mide el texto) son de la configuración, no de aquí.
+ * `source_ids` es una lista JSON con los ids de las entradas de `messages`
+ * de las que salió el apunte.
+ */
+const NOTES_DDL = `
+  CREATE TABLE IF NOT EXISTS notes (
+    id          TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK(kind IN ('topic', 'date')),
+    text        TEXT NOT NULL CHECK(text <> ''),
+    state       TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open', 'closed', 'dropped')),
+    due_on      TEXT CHECK(due_on IS NULL OR due_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    yearly      INTEGER NOT NULL DEFAULT 0 CHECK(yearly IN (0, 1)),
+    importance  TEXT NOT NULL DEFAULT 'normal' CHECK(importance IN ('low', 'normal', 'high')),
+    source_ids  TEXT NOT NULL DEFAULT '[]',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    raised_at   TEXT,
+    raise_count INTEGER NOT NULL DEFAULT 0 CHECK(raise_count >= 0),
+    CHECK(kind <> 'date' OR due_on IS NOT NULL),
+    CHECK(yearly = 0 OR kind = 'date')
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_notes_open_due
+    ON notes(due_on) WHERE state = 'open';
 `;
 
 export class LocalMemory {
@@ -468,16 +504,18 @@ export class LocalMemory {
   }
 
   /**
-   * Lleva la base a `SCHEMA_VERSION`. Una base nueva o anterior a la versión
-   * (v0) pasa a v1 con los pasos de siempre, que no hacen nada si ya están
-   * aplicados.
+   * Lleva la base a `SCHEMA_VERSION`, paso a paso desde la versión que tenga.
+   * Ningún paso hace nada si ya está aplicado, así que un arranque que se
+   * cortó a medias se repite sin daño: la versión solo se anota al final.
    */
   private migrate(dbPath: string): void {
     const current = this.schemaVersion();
     if (current === SCHEMA_VERSION) return;
     this.backupBeforeMigration(dbPath, current);
-    // v0 → v1.
-    this.initSchema();
+    // v0 → v1: una base nueva, o anterior a que el esquema llevara versión.
+    if (current < 1) this.initSchema();
+    // v1 → v2: la tabla de apuntes. Los turnos no se tocan.
+    if (current < 2) this.db.exec(NOTES_DDL);
     this.db.pragma(`user_version = ${String(SCHEMA_VERSION)}`);
   }
 
