@@ -23,7 +23,33 @@ it('empieza sin nivel y cada elección sustituye a la anterior', ({ onTestFinish
   expect(store.getLevel()).toBe('off');
 });
 
-it('comparte el SQLite con la memoria y conserva el nivel al reabrir tras borrarla', ({
+it('empieza sin intentos ni turnos sin respuesta y sustituye cada cuenta por separado', ({
+  onTestFinished,
+}) => {
+  const store = new InitiativeStore({ dbPath: ':memory:' });
+  onTestFinished(() => store.close());
+  expect(store.getPacing()).toStrictEqual({ unanswered: 0 });
+  store.recordAttemptEnd(100);
+  store.setUnanswered(1);
+  expect(store.getPacing()).toStrictEqual({ lastAttemptEndedAt: 100, unanswered: 1 });
+  store.recordAttemptEnd(200);
+  expect(store.getPacing()).toStrictEqual({ lastAttemptEndedAt: 200, unanswered: 1 });
+  store.setUnanswered(0);
+  expect(store.getPacing()).toStrictEqual({ lastAttemptEndedAt: 200, unanswered: 0 });
+});
+
+it('guarda el nivel y las cuentas de forma independiente', ({ onTestFinished }) => {
+  const store = new InitiativeStore({ dbPath: ':memory:' });
+  onTestFinished(() => store.close());
+  store.setLevel('high');
+  store.recordAttemptEnd(0);
+  store.setUnanswered(2);
+  expect(store.getLevel()).toBe('high');
+  store.setLevel('off');
+  expect(store.getPacing()).toStrictEqual({ lastAttemptEndedAt: 0, unanswered: 2 });
+});
+
+it('conserva el nivel y las cuentas al reabrir el SQLite tras borrar la memoria', ({
   onTestFinished,
 }) => {
   const dbPath = filePath(onTestFinished);
@@ -40,6 +66,8 @@ it('comparte el SQLite con la memoria y conserva el nivel al reabrir tras borrar
   };
   memory.save(entry);
   store.setLevel('normal');
+  store.recordAttemptEnd(100);
+  store.setUnanswered(2);
   expect(memory.schemaVersion()).toBe(SCHEMA_VERSION);
   expect(memory.getRecent(entry.userId, 1)).toEqual([entry]);
   store.close();
@@ -48,6 +76,7 @@ it('comparte el SQLite con la memoria y conserva el nivel al reabrir tras borrar
   const reopened = new InitiativeStore({ dbPath });
   onTestFinished(() => reopened.close());
   expect(reopened.getLevel()).toBe('normal');
+  expect(reopened.getPacing()).toStrictEqual({ lastAttemptEndedAt: 100, unanswered: 2 });
 });
 
 it('avisa e ignora un nivel guardado que no reconoce', ({ onTestFinished }) => {
@@ -67,3 +96,41 @@ it('avisa e ignora un nivel guardado que no reconoce', ({ onTestFinished }) => {
   expect(store.getLevel()).toBeUndefined();
   expect(warn).toHaveBeenCalledTimes(1);
 });
+
+it('avisa e ignora cada cuenta guardada que no es válida', ({ onTestFinished }) => {
+  const dbPath = filePath(onTestFinished);
+  const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  onTestFinished(() => {
+    warn.mockRestore();
+  });
+  const store = new InitiativeStore({ dbPath, logger: new Logger('error') });
+  onTestFinished(() => store.close());
+  const db = new Database(dbPath);
+  try {
+    db.exec("INSERT INTO initiative_pacing (key, value) VALUES ('last_attempt_ended_at', -5)");
+    store.setUnanswered(2);
+    expect(store.getPacing()).toStrictEqual({ unanswered: 2 });
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    store.recordAttemptEnd(100);
+    db.exec("UPDATE initiative_pacing SET value = 'mucho' WHERE key = 'unanswered'");
+    expect(store.getPacing()).toStrictEqual({ lastAttemptEndedAt: 100, unanswered: 0 });
+    expect(warn).toHaveBeenCalledTimes(2);
+  } finally {
+    db.close();
+  }
+});
+
+for (const value of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+  it(`rechaza ${value} al guardar una cuenta y conserva los valores anteriores`, ({
+    onTestFinished,
+  }) => {
+    const store = new InitiativeStore({ dbPath: ':memory:' });
+    onTestFinished(() => store.close());
+    store.recordAttemptEnd(100);
+    store.setUnanswered(2);
+    expect(() => store.recordAttemptEnd(value)).toThrow(RangeError);
+    expect(() => store.setUnanswered(value)).toThrow(RangeError);
+    expect(store.getPacing()).toStrictEqual({ lastAttemptEndedAt: 100, unanswered: 2 });
+  });
+}

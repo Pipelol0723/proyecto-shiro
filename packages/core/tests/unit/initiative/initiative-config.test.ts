@@ -6,6 +6,10 @@ describe('parseInitiativeConfig', () => {
     expect(parseInitiativeConfig(undefined)).toStrictEqual({
       level: 'off',
       voice: 'cloud',
+      judge: 'local',
+      judge_timeout_seconds: 30,
+      return_after_minutes: 30,
+      greeting_after_minutes: 240,
       kinds: {},
       monthly_cap_usd: 10,
     });
@@ -15,6 +19,10 @@ describe('parseInitiativeConfig', () => {
     const config = {
       level: 'high',
       voice: 'local',
+      judge: 'cloud',
+      judge_timeout_seconds: 15,
+      return_after_minutes: 45,
+      greeting_after_minutes: 180,
       kinds: { greeting: true, return: true, silence: false },
       min_interval_minutes: 45,
       monthly_cap_usd: 20,
@@ -22,9 +30,17 @@ describe('parseInitiativeConfig', () => {
     expect(parseInitiativeConfig(config)).toEqual(config);
   });
 
+  it('acepta saltarse el juicio barato', () => {
+    expect(parseInitiativeConfig({ judge: 'none' }).judge).toBe('none');
+  });
+
   it.each([
     [{ levle: 'low' }, 'levle'],
     [{ level: 'max' }, 'level'],
+    [{ judge: 'barato' }, 'judge'],
+    [{ judge_timeout_seconds: 0 }, 'judge_timeout_seconds'],
+    [{ return_after_minutes: -1 }, 'return_after_minutes'],
+    [{ greeting_after_minutes: 'mucho' }, 'greeting_after_minutes'],
     [{ kinds: { silense: true } }, 'kinds.silense'],
     [{ kinds: { silence: 'false' } }, 'kinds.silence'],
     [{ min_interval_minutes: 0 }, 'min_interval_minutes'],
