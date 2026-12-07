@@ -114,6 +114,15 @@ function toReminder(row: ReminderRow): Reminder | undefined {
   return reminder;
 }
 
+/**
+ * El texto de un recordatorio entre comillas angulares, para enseñárselo a un
+ * modelo como dato. Lo escribió un modelo: sus propias `«` y `»` se cambian
+ * por comillas simples, para que no pueda cerrar la cita.
+ */
+export function quoteReminderText(text: string): string {
+  return `«${text.replace(/[«»]/gu, "'")}»`;
+}
+
 function isExpired(reminder: Reminder, now: number): boolean {
   return reminder.dueAt <= now - REMINDER_TTL_MS[reminder.importance];
 }
@@ -202,7 +211,8 @@ export class ReminderStore {
     now: number;
   }): Reminder {
     const { dueAt, now, importance = 'normal' } = input;
-    const text = input.text.trim().replace(/\s+/gu, ' ');
+    // Una sola línea y sin caracteres de control: `\s` no los cubre todos (U+0085).
+    const text = input.text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
     // Caracteres, no unidades UTF-16: un emoji cuenta uno.
     const length = [...text].length;
     if (length === 0 || length > REMINDER_TEXT_MAX) {

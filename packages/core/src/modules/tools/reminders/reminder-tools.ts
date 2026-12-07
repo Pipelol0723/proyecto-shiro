@@ -9,8 +9,10 @@
  * modelo, así que más tarde entra en el turno que lo dice como dato
  * delimitado, no como instrucción (§3).
  *
- * No lanzan por errores esperables: los devuelven como `ok: false` para que
- * el modelo los vea y los explique. Node-only, como el almacén.
+ * No lanzan: un error esperable vuelve como `ok: false` para que el modelo lo
+ * vea y lo explique, y un fallo del almacén (el archivo bloqueado, por
+ * ejemplo), también, sin sus detalles, que van al log. Si lanzaran, fallaría
+ * el turno entero. Node-only, como el almacén.
  */
 
 import { z } from 'zod';
@@ -19,6 +21,8 @@ import {
   REMINDER_IMPORTANCES,
   REMINDER_TEXT_MAX,
   ReminderLimitError,
+  quoteReminderText,
+  type Reminder,
   type ReminderStore,
 } from '../../../initiative/reminder-store.js';
 import type { IToolModule, ToolContext, ToolResult } from '../../../interfaces/IToolModule.js';
@@ -139,7 +143,8 @@ export class RemindersCreateTool implements IToolModule {
       });
     } catch (err) {
       if (err instanceof ReminderLimitError || err instanceof RangeError) return fail(err.message);
-      throw err;
+      this.deps.logger.warn('no se pudo guardar el recordatorio', { err });
+      return fail('no se pudo guardar el recordatorio');
     }
   }
 }
@@ -151,16 +156,25 @@ export class RemindersListTool implements IToolModule {
   readonly schema = ListArgs;
   readonly permissionTier = 'auto' as const;
 
-  constructor(private readonly store: ReminderToolStore) {}
+  constructor(
+    private readonly store: ReminderToolStore,
+    private readonly deps: Pick<ReminderToolsDeps, 'logger'>,
+  ) {}
 
   async execute(args: unknown, _ctx: ToolContext): Promise<ToolResult> {
     const parsed = this.schema.safeParse(args, validationOptions);
     if (!parsed.success) return invalidArgs(parsed.error);
-    const reminders = this.store.list();
+    let reminders: Reminder[];
+    try {
+      reminders = this.store.list();
+    } catch (err) {
+      this.deps.logger.warn('no se pudieron leer los recordatorios', { err });
+      return fail('no se pudieron leer los recordatorios');
+    }
     const output = reminders
       .map(({ id, dueAt, text, state }) => {
         const status = state === 'pending' ? ' · pendiente de decir' : '';
-        return `${id} · ${formatDueAt(dueAt)} · «${text}»${status}`;
+        return `${id} · ${formatDueAt(dueAt)} · ${quoteReminderText(text)}${status}`;
       })
       .join('\n');
     return Promise.resolve({
@@ -188,7 +202,14 @@ export class RemindersCancelTool implements IToolModule {
     const parsed = this.schema.safeParse(args, validationOptions);
     if (!parsed.success) return invalidArgs(parsed.error);
     const { id } = parsed.data;
-    if (!this.store.remove(id)) return fail('no existe ningún recordatorio con ese id');
+    let removed: boolean;
+    try {
+      removed = this.store.remove(id);
+    } catch (err) {
+      this.deps.logger.warn('no se pudo cancelar el recordatorio', { err, id });
+      return fail('no se pudo cancelar el recordatorio');
+    }
+    if (!removed) return fail('no existe ningún recordatorio con ese id');
     this.deps.logger.info('recordatorio cancelado', { id });
     return Promise.resolve({ ok: true, output: `Recordatorio ${id} cancelado.` });
   }
@@ -201,6 +222,6 @@ export function registerReminderTools(
   deps: ReminderToolsDeps,
 ): void {
   registry.register(new RemindersCreateTool(store, deps));
-  registry.register(new RemindersListTool(store));
+  registry.register(new RemindersListTool(store, deps));
   registry.register(new RemindersCancelTool(store, deps));
 }

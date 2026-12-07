@@ -185,15 +185,16 @@ describe('herramientas de recordatorios', () => {
       throw new Error('SQLITE_BUSY: database is locked');
     };
     const broken = { create: boom, list: boom, remove: boom };
-    const results = [
-      await new RemindersCreateTool(broken, deps).execute({ text, in_seconds: 60 }, ctx),
-      await new RemindersListTool(broken, deps).execute({}, ctx),
-      await new RemindersCancelTool(broken, deps).execute({ id: '00000000' }, ctx),
-    ];
-    expectFailure(results[0], 'no se pudo guardar el recordatorio');
-    expectFailure(results[1], 'no se pudieron leer los recordatorios');
-    expectFailure(results[2], 'no se pudo cancelar el recordatorio');
-    for (const result of results) expect(result.error).not.toContain('SQLITE');
+    const created = await new RemindersCreateTool(broken, deps).execute(
+      { text, in_seconds: 60 },
+      ctx,
+    );
+    const listed = await new RemindersListTool(broken, deps).execute({}, ctx);
+    const cancelled = await new RemindersCancelTool(broken, deps).execute({ id: '00000000' }, ctx);
+    expectFailure(created, 'no se pudo guardar el recordatorio');
+    expectFailure(listed, 'no se pudieron leer los recordatorios');
+    expectFailure(cancelled, 'no se pudo cancelar el recordatorio');
+    for (const result of [created, listed, cancelled]) expect(result.error).not.toContain('SQLITE');
     expect(warn).toHaveBeenCalledTimes(3);
   });
 

@@ -36,6 +36,7 @@ export {
   REMINDER_TTL_MS,
   REMINDER_TEXT_MAX,
   REMINDERS_MAX,
+  quoteReminderText,
 } from './initiative/reminder-store.js';
 export type {
   Reminder,
