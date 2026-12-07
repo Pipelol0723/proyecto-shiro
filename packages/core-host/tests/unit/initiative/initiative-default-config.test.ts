@@ -10,7 +10,7 @@ import { Logger } from '@proyecto-shiro/core';
 import { ConfigLoader, parseInitiativeConfig } from '@proyecto-shiro/core/node';
 
 describe('config/modules.config.yaml', () => {
-  it('trae la iniciativa apagada, con la nube y sin ajuste fino', () => {
+  it('trae la iniciativa apagada, con voz en la nube y juicio local', () => {
     const path = fileURLToPath(
       new URL('../../../../../config/modules.config.yaml', import.meta.url),
     );
@@ -18,6 +18,10 @@ describe('config/modules.config.yaml', () => {
     expect(parseInitiativeConfig(config.initiative)).toStrictEqual({
       level: 'off',
       voice: 'cloud',
+      judge: 'local',
+      judge_timeout_seconds: 30,
+      return_after_minutes: 30,
+      greeting_after_minutes: 240,
       kinds: {},
       monthly_cap_usd: 10,
     });
