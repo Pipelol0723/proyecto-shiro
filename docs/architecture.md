@@ -399,7 +399,8 @@ temporizadores (§6 del ADR):
 - **Se crean con herramientas.** `reminders:create`, `reminders:list` y
   `reminders:cancel` (`packages/core/src/modules/tools/reminders/`), las tres
   sin ventana de permiso. Solo las recibe un turno del dueño que va a la nube;
-  el filtro de palabras del router manda allí los mensajes que piden uno.
+  el filtro de palabras del router manda allí los mensajes que nombran uno
+  («recuérdame», «temporizador», «alarma»…).
 - **Se guardan en la tabla `reminders`** del SQLite de la memoria local
   (`packages/core/src/initiative/reminder-store.ts`). «Pendiente» es un estado
   de esa tabla. Vaciar la memoria borra también los del periodo.
@@ -412,7 +413,7 @@ temporizadores (§6 del ADR):
 - **El turno de avisos** (`reminder-turn.ts`) lleva el disparo `reminder`, no
   tiene herramientas y no puede callar: si el modelo falla o se salta un
   aviso, sale el texto fijo; con el tope de gasto alcanzado no llama al modelo
-  y usa la voz del sistema.
+  y usa la voz del sistema, si está.
 
 Con esto están hechos los pasos que cumplen el
 [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md) (IN-1 a IN-6; IN-5 e IN-6

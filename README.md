@@ -757,9 +757,11 @@ Shiro los dice siempre, también con la iniciativa en `off`:
 
 - Se crean, se consultan y se cancelan hablando («recuérdame sacar la pizza
   en veinte minutos», «pon un temporizador de cinco minutos», «¿qué
-  recordatorios tengo?», «cancela el de la pizza»). Los apunta el modelo de
-  la nube: hace falta su clave. Si el turno se queda en el modelo local,
-  Shiro no puede apuntarlo aunque diga que sí.
+  recordatorios tengo?», «cancela el recordatorio de la pizza»). Los apunta
+  el modelo de la nube: hace falta su clave. Van allí seguro los mensajes
+  con palabras como «recuérdame», «recordatorio», «temporizador», «alarma»
+  o «avísame»; el resto lo decide el router. Si el turno se queda en el
+  modelo local, Shiro no puede apuntarlo aunque diga que sí.
 - Se guardan con la memoria local y sobreviven al reinicio. Caben 100, a un
   año vista como mucho.
 - Se dicen a su hora. Si hay un turno en curso, suena la voz o tienes un
@@ -770,7 +772,7 @@ Shiro los dice siempre, también con la iniciativa en `off`:
   no pudo decirse caduca: al día, a la semana o al mes de su hora, según la
   importancia que el modelo le puso.
 - Con el tope de gasto alcanzado se siguen diciendo, sin gastar: un texto
-  fijo («Recordatorio: …») con la voz del sistema.
+  fijo («Recordatorio: …») con la voz del sistema, si está.
 - Vaciar la memoria desde Setup borra también los recordatorios de ese
   periodo.
 
