@@ -12,7 +12,7 @@
  * Lo que no puede decirse en el momento se descarta. En el bloque 1 solo
  * los encargos llegan a pendientes (§6).
  */
-import type { EventMap, IEventBus, Logger, TriggerKind } from '@proyecto-shiro/core';
+import type { EventMap, IEventBus, Logger, SpontaneousKind } from '@proyecto-shiro/core';
 import type { PresenceState } from '../presence/presence-tracker.js';
 import type { Regulation } from './regulator.js';
 import { pacedIntervalMs } from './spontaneous-rules.js';
@@ -100,7 +100,7 @@ export function createTriggers(options: TriggersOptions): Triggers {
     // el disparo y, al encenderla, las marcas ya están al día.
     lastInFrontAt = t;
 
-    let kind: TriggerKind;
+    let kind: SpontaneousKind;
     if (greetingDue) {
       // Si coinciden el saludo y la vuelta, gana el saludo y la vuelta se consume.
       greetingDue = false;

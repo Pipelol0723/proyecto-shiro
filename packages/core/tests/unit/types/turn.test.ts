@@ -1,16 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { isOwnTurnEntry, isTurnTrigger, turnTrigger } from '../../../src/types/turn.js';
+import {
+  SPONTANEOUS_KINDS,
+  isOwnTurnEntry,
+  isReminderEntry,
+  isTurnTrigger,
+  turnTrigger,
+} from '../../../src/types/turn.js';
 import type { TurnTrigger } from '../../../src/types/turn.js';
 
 const triggers: TurnTrigger[] = [
   { kind: 'greeting', sense: 'app' },
   { kind: 'return', sense: 'app' },
   { kind: 'silence', sense: 'clock' },
+  { kind: 'reminder', sense: 'clock' },
 ];
 
 describe('turnTrigger', () => {
   it.each(triggers)('da el sentido de $kind', (trigger) => {
     expect(turnTrigger(trigger.kind)).toEqual(trigger);
+  });
+});
+
+describe('SPONTANEOUS_KINDS', () => {
+  it('lleva los disparos que empieza Shiro, no los encargos', () => {
+    expect(SPONTANEOUS_KINDS).toEqual(['greeting', 'return', 'silence']);
   });
 });
 
@@ -31,6 +44,28 @@ describe('isTurnTrigger', () => {
     { kind: 'silence', sense: 'app' },
   ])('rechaza %j', (value) => {
     expect(isTurnTrigger(value)).toBe(false);
+  });
+});
+
+describe('isReminderEntry', () => {
+  const reminder = { origin: 'shiro', trigger: { kind: 'reminder', sense: 'clock' } };
+
+  it('reconoce la respuesta de un turno de recordatorios', () => {
+    expect(isReminderEntry({ role: 'assistant', metadata: reminder })).toBe(true);
+  });
+
+  it.each([
+    ['otro disparo', { origin: 'shiro', trigger: { kind: 'greeting', sense: 'app' } }],
+    ['sin disparo (lo que vuelve de Letta)', { origin: 'shiro' }],
+    ['un disparo mal formado', { origin: 'shiro', trigger: { kind: 'reminder' } }],
+    ['otro origen', { ...reminder, origin: 'user' }],
+  ])('no marca una respuesta con %s', (_case, metadata) => {
+    expect(isReminderEntry({ role: 'assistant', metadata })).toBe(false);
+  });
+
+  it('no marca una entrada que no es de Shiro', () => {
+    expect(isReminderEntry({ role: 'user', metadata: reminder })).toBe(false);
+    expect(isReminderEntry({ role: 'assistant' })).toBe(false);
   });
 });
 

@@ -8,8 +8,8 @@
  * mismo bloque, llegan con los encargos, en IN-6.
  */
 
-import { isOwnTurnEntry } from '@proyecto-shiro/core';
-import type { MemoryEntry, TriggerKind } from '@proyecto-shiro/core';
+import { isOwnTurnEntry, isReminderEntry } from '@proyecto-shiro/core';
+import type { MemoryEntry, SpontaneousKind } from '@proyecto-shiro/core';
 
 /** Cuántos comentarios propios se le recuerdan al modelo. */
 export const OWN_COMMENTS_LIMIT = 3;
@@ -18,16 +18,19 @@ export const OWN_COMMENTS_LIMIT = 3;
 export const OWN_TURN_PROMPT =
   '(Nadie te ha escrito: este turno lo abres tú. Lee «Turno propio» en el contexto.)';
 
-export const TRIGGER_REASONS: Record<TriggerKind, string> = {
+export const TRIGGER_REASONS: Record<SpontaneousKind, string> = {
   greeting: 'el usuario acaba de abrir la app',
   return: 'el usuario vuelve tras un rato sin estar',
   silence: 'hace rato que nadie dice nada',
 };
 
-/** Los textos de lo último que Shiro dijo por su cuenta, del más antiguo al más reciente. */
+/**
+ * Los textos de lo último que Shiro dijo por su cuenta, del más antiguo al más
+ * reciente. Un recordatorio no cuenta: lo dijo porque se lo pidieron.
+ */
 export function lastOwnComments(recent: readonly MemoryEntry[]): string[] {
   return recent
-    .filter(isOwnTurnEntry)
+    .filter((entry) => isOwnTurnEntry(entry) && !isReminderEntry(entry))
     .slice(-OWN_COMMENTS_LIMIT)
     .map((entry) => entry.text);
 }
@@ -37,7 +40,7 @@ export function formatOwnTurn({
   kind,
   ownComments,
 }: {
-  kind: TriggerKind;
+  kind: SpontaneousKind;
   ownComments: readonly string[];
 }): string {
   const lines = [

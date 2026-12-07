@@ -6,16 +6,17 @@
  * Es estricto: una clave que no existe es un error y no se ignora, porque una
  * errata en un interruptor dejaría encendido lo que el dueño quiso apagar.
  *
- * Los interruptores de `kinds` salen de la lista cerrada de disparos: al
- * añadir un tipo no hay que tocar este archivo.
+ * Los interruptores de `kinds` salen de la lista cerrada de disparos
+ * espontáneos: al añadir uno no hay que tocar este archivo. Un encargo no
+ * tiene interruptor: se dice en cualquier nivel.
  */
 
 import { z } from 'zod';
 import { INITIATIVE_LEVELS } from '../types/initiative.js';
-import { TURN_TRIGGERS, type TriggerKind } from '../types/turn.js';
+import { SPONTANEOUS_KINDS } from '../types/turn.js';
 import { InitiativeConfigSchema } from '../usage/prices.js';
 
-const TriggerKindSchema = z.enum(Object.keys(TURN_TRIGGERS) as TriggerKind[]);
+const TriggerKindSchema = z.enum(SPONTANEOUS_KINDS);
 
 export const InitiativeSettingsSchema = z.strictObject({
   ...InitiativeConfigSchema.shape,
