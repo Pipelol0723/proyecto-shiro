@@ -36,8 +36,10 @@ function setup() {
   };
   let clock = start;
   let current: Deferred<ReminderTurnResult> | undefined;
+  let textOut = false;
   const turn = vi.fn<ReminderTurn>(() => {
     current = deferred<ReminderTurnResult>();
+    textOut = false;
     return current.promise;
   });
   const runner = createReminderRunner({
@@ -75,11 +77,19 @@ function setup() {
     add(text = 'sacar la pizza', inMs = 5_000, importance: Reminder['importance'] = 'normal') {
       return store.create({ text, dueAt: clock + inMs, now: clock, importance });
     },
+    /** El texto del turno sale ahora: el ejecutor mira si hay alguien delante. */
+    deliver() {
+      textOut = true;
+      request().onDelivered?.();
+    },
+    /** Acaba el turno. Si dijo algo y el texto no había salido antes, sale ahora. */
     async finish(result: Partial<Omit<ReminderTurnResult, 'turnId'>> = {}) {
       if (current === undefined) throw new Error('no hay turno en curso');
       const gate = current;
       current = undefined;
-      gate.resolve({ turnId: 'aviso', outcome: 'replied', said: request().reminders, ...result });
+      const said = result.said ?? request().reminders;
+      if (said.length > 0 && !textOut) request().onDelivered?.();
+      gate.resolve({ turnId: 'aviso', outcome: 'replied', ...result, said });
       await gate.promise;
     },
   };
@@ -115,6 +125,8 @@ describe('ejecutor de recordatorios', () => {
     expect(ctx.request().reminders).toEqual([
       { ...reminder, state: 'pending', saidAt: start + 10_000 },
     ]);
+    // Cuenta quién había cuando salió el texto, no cuando acabó la voz.
+    ctx.deliver();
     ctx.state.inFront = false;
     await ctx.finish();
     expect(ctx.store.get(reminder.id)).toBeUndefined();
@@ -122,6 +134,29 @@ describe('ejecutor de recordatorios', () => {
     ctx.state.inFront = true;
     ctx.tick();
     expect(ctx.turn).toHaveBeenCalledTimes(2);
+  });
+
+  it('si el cliente se desconecta antes de que salga el texto, la repetición sigue debida', async () => {
+    const ctx = setup();
+    ctx.state.inFront = false;
+    const reminder = ctx.add();
+    ctx.tick();
+    ctx.tick(5_000);
+    await ctx.finish();
+    expect(ctx.store.get(reminder.id)).toMatchObject({ state: 'pending', saidAt: start + 5_000 });
+    ctx.state.inFront = true;
+    ctx.tick();
+    expect(ctx.turn).toHaveBeenCalledTimes(2);
+    // El modelo sigue redactando la repetición y el texto ya no le llega a nadie.
+    ctx.state.clients = 0;
+    await ctx.finish();
+    expect(ctx.store.get(reminder.id)).toMatchObject({ state: 'pending' });
+    ctx.tick();
+    ctx.state.clients = 1;
+    ctx.tick();
+    expect(ctx.turn).toHaveBeenCalledTimes(3);
+    await ctx.finish();
+    expect(ctx.store.get(reminder.id)).toBeUndefined();
   });
 
   it('manda a pendientes lo que vence sin clientes y lo dice al llegar', async () => {
@@ -190,7 +225,7 @@ describe('ejecutor de recordatorios', () => {
     await ctx.finish();
   });
 
-  it('ordena por importancia y vencimiento, y deja el resto para el siguiente turno', async () => {
+  it('dice lo que vence por su hora, sin mirar la importancia, y deja el resto para el siguiente turno', async () => {
     const ctx = setup();
     const low = ctx.add('baja', 1_000, 'low');
     const lateHigh = ctx.add('alta tardía', 4_000, 'high');
@@ -200,10 +235,29 @@ describe('ejecutor de recordatorios', () => {
     );
     ctx.tick();
     ctx.tick(5_000);
-    expect(ctx.request().reminders).toEqual([earlyHigh, lateHigh, ...normal.slice(0, 8)]);
+    expect(ctx.request().reminders).toEqual([low, ...normal.slice(0, 9)]);
     await ctx.finish();
     ctx.tick();
-    expect(ctx.request().reminders).toEqual([...normal.slice(8), low]);
+    expect(ctx.request().reminders).toEqual([...normal.slice(9), earlyHigh, lateHigh]);
+    await ctx.finish();
+  });
+
+  it('a la llegada dice lo que vence y después los pendientes, lo más importante primero', async () => {
+    const ctx = setup();
+    ctx.state.inFront = false;
+    const low = ctx.add('baja', 0, 'low');
+    const high = ctx.add('alta', 0, 'high');
+    const normal = ctx.add('normal', 0);
+    const due = ctx.add('vence ahora', 5_000, 'low');
+    ctx.tick();
+    ctx.state.inFront = true;
+    ctx.tick(5_000);
+    expect(ctx.request().reminders.map(({ id }) => id)).toEqual([
+      due.id,
+      high.id,
+      normal.id,
+      low.id,
+    ]);
     await ctx.finish();
   });
 
@@ -310,9 +364,58 @@ describe('ejecutor de recordatorios', () => {
     expect(ctx.turn).toHaveBeenCalledTimes(1);
     ctx.state.idle = true;
     ctx.tick();
-    expect(ctx.request().reminders.map(({ id }) => id)).toEqual([pending.id, due.id]);
+    expect(ctx.request().reminders.map(({ id }) => id)).toEqual([due.id, pending.id]);
     await ctx.finish();
   });
+
+  it('una llegada durante un turno que falla sigue valiendo, pero solo una vez', async () => {
+    const ctx = setup();
+    ctx.add();
+    ctx.tick();
+    ctx.tick(5_000);
+    ctx.state.inFront = false;
+    ctx.tick();
+    ctx.state.inFront = true;
+    ctx.tick();
+    await ctx.finish({ outcome: 'failed', said: [] });
+    ctx.tick();
+    expect(ctx.turn).toHaveBeenCalledTimes(2);
+    await ctx.finish({ outcome: 'failed', said: [] });
+    ctx.tick();
+    expect(ctx.turn).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['borrar', 'aplazar'] as const)(
+    'si no puede %s el aviso al acabar, no lo repite y reintenta la anotación',
+    async (write) => {
+      const ctx = setup();
+      const reminder = ctx.add();
+      ctx.tick();
+      ctx.tick(5_000);
+      let busy = true;
+      const remove = ctx.store.remove.bind(ctx.store);
+      const markPending = ctx.store.markPending.bind(ctx.store);
+      vi.spyOn(ctx.store, 'remove').mockImplementation((id) => {
+        if (busy) throw new Error('almacén ocupado');
+        return remove(id);
+      });
+      vi.spyOn(ctx.store, 'markPending').mockImplementation((id, saidAt) => {
+        if (busy) throw new Error('almacén ocupado');
+        return markPending(id, saidAt);
+      });
+      await ctx.finish(write === 'borrar' ? {} : { outcome: 'failed', said: [] });
+      expect(ctx.store.get(reminder.id)).toEqual(reminder);
+      ctx.tick(5_000);
+      ctx.tick(5_000);
+      expect(ctx.turn).toHaveBeenCalledTimes(1);
+      busy = false;
+      ctx.tick(5_000);
+      expect(ctx.turn).toHaveBeenCalledTimes(1);
+      expect(ctx.store.get(reminder.id)).toEqual(
+        write === 'borrar' ? undefined : { ...reminder, state: 'pending' },
+      );
+    },
+  );
 
   it.each(['fallido', 'rechazado'] as const)(
     'aplaza un turno %s y avisa en el log',
