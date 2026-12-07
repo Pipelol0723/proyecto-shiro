@@ -22,7 +22,7 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database, { type Database as DatabaseInstance, type Statement } from 'better-sqlite3';
-import type { MemoryEntry, RecentOptions } from '../../interfaces/IMemoryModule.js';
+import type { MemoryEntry, MemoryQuery, RecentOptions } from '../../interfaces/IMemoryModule.js';
 import type { Logger } from '../../core/logger.js';
 
 /**
@@ -162,6 +162,30 @@ const NOTES_DDL = `
   CREATE INDEX IF NOT EXISTS idx_notes_open_due
     ON notes(due_on) WHERE state = 'open';
 `;
+
+/**
+ * La entrada que se dio como `afterId` a {@link LocalMemory.query} no existe:
+ * se borró, o nunca se guardó. Es un error con nombre para que quien lleva
+ * la cuenta de por dónde va (el repaso de los apuntes) pueda reconocerlo y
+ * empezar de nuevo, en vez de quedarse leyendo una lista vacía.
+ */
+export class MemoryCursorNotFoundError extends Error {
+  override readonly name = 'MemoryCursorNotFoundError';
+}
+
+/**
+ * Lleva un límite de periodo a la forma en que se guardan las marcas de
+ * tiempo (la de `toISOString()`). Las marcas se comparan como texto, y el
+ * mismo instante se puede escribir de varias maneras (sin milésimas, con otra
+ * zona): sin esto, `…12:00:00Z` dejaría fuera lo guardado a esa hora en punto.
+ */
+function toStoredInstant(value: string, name: 'since' | 'until'): string {
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) {
+    throw new RangeError(`LocalMemory.query: «${name}» no es una fecha: ${value}`);
+  }
+  return new Date(ms).toISOString();
+}
 
 export class LocalMemory {
   private readonly db: DatabaseInstance;
@@ -330,6 +354,74 @@ export class LocalMemory {
       limit,
     }) as MessageRow[];
     return rows.reverse().map(rowToEntry);
+  }
+
+  /**
+   * Lectura con filtros (ADR 0037 §7), de toda la conversación, hable quien
+   * hable. El orden es estable: por `timestamp` y, a igual marca, por orden
+   * de guardado. El resultado sale siempre del más antiguo al más reciente;
+   * `keep` solo decide con cuáles se queda si hay más que `limit`.
+   *
+   * Lanza {@link MemoryCursorNotFoundError} si `afterId` no existe, también
+   * con un `limit` que no valga, y `RangeError` si `since` o `until` no son
+   * una fecha. Un `limit` que no sea un entero positivo no devuelve nada.
+   */
+  query({ roles, since, until, afterId, ownTurn, limit, keep }: MemoryQuery): MemoryEntry[] {
+    const sinceAt = since === undefined ? undefined : toStoredInstant(since, 'since');
+    const untilAt = until === undefined ? undefined : toStoredInstant(until, 'until');
+
+    // La entrada de partida y las filas se leen en una sola transacción: las
+    // dos lecturas ven el mismo estado de la base aunque otro programa borre
+    // entre medias.
+    const read = this.db.transaction((): MemoryEntry[] => {
+      const conditions: string[] = [];
+      const params: (string | number | bigint)[] = [];
+      if (afterId !== undefined) {
+        const cursor = this.db
+          .prepare('SELECT timestamp, rowid FROM messages WHERE id = ?')
+          .safeIntegers()
+          .get(afterId) as { timestamp: string; rowid: bigint } | undefined;
+        if (cursor === undefined) {
+          throw new MemoryCursorNotFoundError(`No existe la entrada de memoria con id ${afterId}`);
+        }
+        conditions.push('(timestamp, rowid) > (?, ?)');
+        params.push(cursor.timestamp, cursor.rowid);
+      }
+      // Después de buscar la entrada de partida: que no exista se dice siempre.
+      if (!isUsableLimit(limit)) return [];
+      if (roles !== undefined) {
+        conditions.push('role IN (SELECT value FROM json_each(?))');
+        params.push(JSON.stringify(roles));
+      }
+      if (sinceAt !== undefined) {
+        conditions.push('timestamp >= ?');
+        params.push(sinceAt);
+      }
+      if (untilAt !== undefined) {
+        conditions.push('timestamp < ?');
+        params.push(untilAt);
+      }
+      if (ownTurn !== undefined) {
+        conditions.push(
+          "COALESCE(role = 'assistant' AND json_extract(metadata, '$.origin') = 'shiro', 0) = ?",
+        );
+        params.push(Number(ownTurn));
+      }
+
+      const where = conditions.length === 0 ? '' : `WHERE ${conditions.join(' AND ')}`;
+      const direction = keep === 'oldest' ? 'ASC' : 'DESC';
+      const rows = this.db
+        .prepare(
+          `SELECT id, user_id, role, text, timestamp, metadata, synced_at
+           FROM messages ${where}
+           ORDER BY timestamp ${direction}, rowid ${direction}
+           LIMIT ?`,
+        )
+        .all(...params, limit) as MessageRow[];
+      if (direction === 'DESC') rows.reverse();
+      return rows.map(rowToEntry);
+    });
+    return read();
   }
 
   /**

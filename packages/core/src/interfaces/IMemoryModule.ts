@@ -87,6 +87,30 @@ export interface RecentOptions {
   excludeId?: string;
 }
 
+/** Filtros de {@link IMemoryModule.query}. Todos son opcionales menos `limit`. */
+export interface MemoryQuery {
+  /** Solo entradas con uno de estos roles. Sin él, todos. Con una lista vacía no sale nada. */
+  roles?: readonly MemoryEntry['role'][];
+  /**
+   * Desde este instante, incluido. Una fecha ISO 8601 con su zona: se compara
+   * como instante, no como texto. Si no es una fecha, la lectura falla.
+   */
+  since?: string;
+  /** Hasta este instante, sin incluirlo. Como `since`. */
+  until?: string;
+  /** Solo las entradas que van después de esta en el orden de la lectura. */
+  afterId?: string;
+  /**
+   * `true`: solo lo que Shiro dijo por su cuenta (la respuesta de un turno propio).
+   * `false`: todo menos eso. Sin él, no se mira.
+   */
+  ownTurn?: boolean;
+  /** Cuántas entradas como mucho. */
+  limit: number;
+  /** Si hay más que `limit`, cuáles se quedan: las más recientes (por defecto) o las más antiguas. */
+  keep?: 'newest' | 'oldest';
+}
+
 /** Qué borra {@link IMemoryModule.clear}. Sin `since`, toda la conversación. */
 export interface ClearOptions {
   /** Borra los turnos desde este instante (fecha ISO 8601), incluido. */
@@ -116,6 +140,16 @@ export interface IMemoryModule {
    * directo en el contexto del LLM).
    */
   getRecent(userId: string, limit: number, options?: RecentOptions): Promise<MemoryEntry[]>;
+
+  /**
+   * Lectura con filtros, de más antiguo a más reciente (ADR 0037 §7).
+   * Opcional — solo las implementaciones con almacén local la soportan.
+   *
+   * Si no se puede leer, o si `afterId` no existe, la promesa se rechaza: no
+   * devuelve una lista vacía, para que un fallo no se confunda con «no hay
+   * nada».
+   */
+  query?(filter: MemoryQuery): Promise<MemoryEntry[]>;
 
   /**
    * Búsqueda semántica por similitud (embeddings). Opcional —

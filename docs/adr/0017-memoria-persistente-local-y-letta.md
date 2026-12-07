@@ -408,3 +408,15 @@ Enmienda, implementada en el mismo PR. La anuncia el [ADR 0037](0037-memoria-con
 - **La copia `.v1.bak` guarda los turnos de ese momento**, también los que se borren después: vale para ella el aviso de la nota del 2026-11-28 sobre `memory.db.v0.bak`.
 - **Todavía nadie escribe ni lee apuntes**, y vaciar la memoria no los toca. Las dos cosas llegan con ME-2, con su enmienda.
 - **Lo que sigue sin cubrir**, igual que desde la nota del 2026-11-19: la copia y la migración están pensadas para un solo programa abriendo la base. Si dos arrancan a la vez sobre una base por migrar, no se coordinan: uno puede no arrancar (basta repetirlo) y la copia puede hacerse cuando la base ya está migrada. Y restaurar una copia de seguridad no aparta un `.v1.bak` que ya hubiera: si la base restaurada es anterior a la migración, el siguiente arranque la migra sin copiarla de nuevo; la copia de seguridad de la que salió sigue en su carpeta.
+
+## Nota 2026-12-07 (2) — lectura con filtros (ME-1)
+
+Enmienda, implementada en el mismo PR. La anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y la describe su §7; es parte del paso ME-1 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **La memoria local se puede leer con filtros**, además de «los últimos N»: por rol, por periodo (desde, incluido; hasta, sin incluirlo), a partir de una entrada y por origen (lo que Shiro dijo por su cuenta, o todo menos eso), con un límite. `IMemoryModule` gana un método opcional, `query`, y `MemoryManager` lo sirve desde SQLite: funciona con Letta apagado y no separa por usuario, igual que el historial reciente.
+- **El orden es estable:** por hora y, a igual hora, por orden de guardado. El resultado sale siempre del más antiguo al más reciente; si hay más entradas que el límite, se elige quedarse con las más recientes (por defecto) o con las más antiguas.
+- **Un fallo no se convierte en una lista vacía.** A diferencia del historial reciente, si SQLite falla, o si la entrada desde la que se pide leer ya no existe, la lectura lo dice. Quien la usa para llevar la cuenta de por dónde va (el repaso de los apuntes) tiene que distinguir «no hay nada» de «no se pudo leer».
+- **Los límites del periodo se comparan como instantes.** Las marcas de tiempo se guardan como texto, siempre en la misma forma; la lectura lleva a esa forma el «desde» y el «hasta» que recibe, así que el mismo momento vale igual escrito sin milésimas o en otra zona horaria. Si uno de los dos no es una fecha, la lectura falla.
+- **La entrada de partida y las filas se leen del mismo estado de la base**, en una sola transacción.
+- **Letta no gana filtros.** El recuerdo por parecido sigue igual.
+- **Nadie la usa todavía:** su primer uso es el repaso, en ME-2.

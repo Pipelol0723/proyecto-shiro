@@ -27,6 +27,7 @@ export type {
   MemoryEntry,
   ClearOptions,
   RecentOptions,
+  MemoryQuery,
   ToolTurnMetadata,
   SelfDevTurnMetadata,
 } from './IMemoryModule.js';

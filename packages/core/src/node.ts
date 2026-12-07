@@ -16,7 +16,7 @@ export { ConfigLoader, ConfigValidationError } from './config/config-loader.js';
 export { CharacterLoader, CharacterValidationError } from './character/character-loader.js';
 
 // Módulos con dependencias nativas / SDKs server-side — solo Node.
-export { LocalMemory } from './modules/memory/local-memory.js';
+export { LocalMemory, MemoryCursorNotFoundError } from './modules/memory/local-memory.js';
 export type { LocalMemoryOptions } from './modules/memory/local-memory.js';
 
 export { UsageLedger } from './usage/usage-ledger.js';
