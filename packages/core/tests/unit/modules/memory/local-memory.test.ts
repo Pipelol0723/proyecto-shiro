@@ -1206,6 +1206,60 @@ describe('LocalMemory — lectura con filtros (ME-1, ADR 0037 §7)', () => {
     expect(memory.query({ roles: [], limit: 10 })).toEqual([]);
   });
 
+  it('compara los límites del periodo como instantes, se escriban como se escriban', () => {
+    memory.save(makeEntry({ id: 'en punto', timestamp: middle }));
+
+    // El mismo instante sin milésimas, y dicho en otra zona horaria.
+    for (const instant of ['2026-05-29T12:00:00Z', '2026-05-29T14:00:00+02:00']) {
+      expect(memory.query({ since: instant, limit: 10 }).map((entry) => entry.id)).toEqual([
+        'en punto',
+      ]);
+      expect(memory.query({ until: instant, limit: 10 })).toEqual([]);
+    }
+  });
+
+  it('un límite de periodo que no es una fecha no se da por bueno', () => {
+    expect(() => memory.query({ since: 'ayer', limit: 10 })).toThrow(RangeError);
+    expect(() => memory.query({ until: '', limit: 10 })).toThrow(RangeError);
+  });
+
+  it('dice que la entrada de partida no existe aunque el límite no valga', () => {
+    expect(() => memory.query({ afterId: 'no-existe', limit: 0 })).toThrow(
+      MemoryCursorNotFoundError,
+    );
+  });
+
+  it('no confunde dos entradas vecinas cuando el orden de guardado pasa de 2^53', () => {
+    withTmpDb((dbPath) => {
+      new LocalMemory({ dbPath }).close();
+      const raw = new Database(dbPath);
+      try {
+        const insert = raw.prepare(
+          `INSERT INTO messages (rowid, id, user_id, role, text, timestamp)
+           VALUES (?, ?, 'me', 'user', 'hola', ?)`,
+        );
+        // Tres filas con la misma hora. Como número de coma flotante, las dos
+        // últimas posiciones valen lo mismo.
+        insert.run(9007199254740991n, 'g0', middle);
+        insert.run(9007199254740992n, 'g1', middle);
+        insert.run(9007199254740993n, 'g2', middle);
+      } finally {
+        raw.close();
+      }
+
+      const big = new LocalMemory({ dbPath });
+      try {
+        const after = (afterId: string): string[] =>
+          big.query({ afterId, limit: 10 }).map((entry) => entry.id);
+        expect(after('g0')).toEqual(['g1', 'g2']);
+        expect(after('g1')).toEqual(['g2']);
+        expect(after('g2')).toEqual([]);
+      } finally {
+        big.close();
+      }
+    });
+  });
+
   it('incluye el límite inferior y excluye el superior del periodo', () => {
     memory.save(makeEntry({ id: 'antes', timestamp: early }));
     memory.save(makeEntry({ id: 'inicio', timestamp: middle }));
