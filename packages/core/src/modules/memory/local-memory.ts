@@ -127,27 +127,34 @@ const MESSAGES_COLUMNS_DDL = `
  * volver: un tema abierto (`topic`) o una fecha (`date`). Aquí solo se crea
  * la tabla: quién la escribe y quién la lee llega con ME-2.
  *
- * La tabla impone lo que no cambia: los valores de cada campo, que una fecha
- * tiene día (`due_on`, año-mes-día del calendario local) y que solo una fecha
- * se repite cada año. Los límites que se afinan con el uso (cuántos apuntes
- * caben, cuánto mide el texto) son de la configuración, no de aquí.
- * `source_ids` es una lista JSON con los ids de las entradas de `messages`
- * de las que salió el apunte.
+ * La tabla impone lo que no cambia: los valores de cada campo, que el texto
+ * es una sola línea, que una fecha tiene día (`due_on`, año-mes-día del
+ * calendario local, y un día que existe: `date()` devuelve otra cosa si no)
+ * y que solo una fecha se repite cada año. Los límites que se afinan con el
+ * uso (cuántos apuntes caben, cuánto mide el texto) son de la configuración,
+ * no de aquí. `source_ids` es una lista JSON con los ids de las entradas de
+ * `messages` de las que salió el apunte.
+ *
+ * `id` lleva `NOT NULL` a propósito: en SQLite una clave primaria de texto
+ * admite `NULL` si no se dice lo contrario.
  */
 const NOTES_DDL = `
   CREATE TABLE IF NOT EXISTS notes (
-    id          TEXT PRIMARY KEY,
+    id          TEXT PRIMARY KEY NOT NULL,
     kind        TEXT NOT NULL CHECK(kind IN ('topic', 'date')),
-    text        TEXT NOT NULL CHECK(text <> ''),
+    text        TEXT NOT NULL
+                CHECK(text <> '' AND instr(text, char(10)) = 0 AND instr(text, char(13)) = 0),
     state       TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open', 'closed', 'dropped')),
-    due_on      TEXT CHECK(due_on IS NULL OR due_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    due_on      TEXT CHECK(due_on IS NULL OR date(due_on) IS due_on),
     yearly      INTEGER NOT NULL DEFAULT 0 CHECK(yearly IN (0, 1)),
     importance  TEXT NOT NULL DEFAULT 'normal' CHECK(importance IN ('low', 'normal', 'high')),
-    source_ids  TEXT NOT NULL DEFAULT '[]',
+    source_ids  TEXT NOT NULL DEFAULT '[]'
+                CHECK(CASE WHEN json_valid(source_ids) THEN json_type(source_ids) = 'array' ELSE 0 END),
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
     raised_at   TEXT,
-    raise_count INTEGER NOT NULL DEFAULT 0 CHECK(raise_count >= 0),
+    raise_count INTEGER NOT NULL DEFAULT 0
+                CHECK(typeof(raise_count) = 'integer' AND raise_count >= 0),
     CHECK(kind <> 'date' OR due_on IS NOT NULL),
     CHECK(yearly = 0 OR kind = 'date')
   );
