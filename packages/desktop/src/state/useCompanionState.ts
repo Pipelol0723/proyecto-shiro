@@ -17,7 +17,7 @@
  *   turn:accepted    → TURN_ACCEPTED (solo turnos del dueño)
  *   turn:ended       → TURN_ENDED
  *   router:routed    → ROUTED
- *   llm:responded    → SHIRO_REPLY
+ *   llm:responded    → SHIRO_REPLY (con el origen y el disparo conocido)
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar)
  *   memory:cleared   → MEMORY_CLEARED (el dueño borró memoria: el chat pierde lo mismo)
@@ -49,7 +49,7 @@
  */
 
 import { useReducer } from 'react';
-import { isTurnFailureReason } from '@proyecto-shiro/core';
+import { isTurnFailureReason, isTurnTrigger } from '@proyecto-shiro/core';
 import { useBus, useBusEvent } from '../use-bus';
 import {
   companionReducer,
@@ -111,6 +111,8 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
       ...(p.tier !== undefined && { tier: p.tier }),
       latencyMs: p.latencyMs,
       turnId: p.turnId,
+      origin: p.origin,
+      ...(isTurnTrigger(p.trigger) ? { trigger: p.trigger } : {}),
     });
   });
 

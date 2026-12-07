@@ -13,7 +13,15 @@
  * (sección Mapeo state ↔ EventBus).
  */
 
-import type { Emotion, EventMap, MemoryEntry, TurnFailureReason } from '@proyecto-shiro/core';
+import {
+  isTurnTrigger,
+  type Emotion,
+  type EventMap,
+  type MemoryEntry,
+  type TurnFailureReason,
+  type TurnOrigin,
+  type TurnTrigger,
+} from '@proyecto-shiro/core';
 
 export type LLMTier = 'local' | 'cloud';
 
@@ -29,6 +37,10 @@ export interface CompanionMessage {
   messageId?: string;
   /** Compartido por el mensaje aceptado y su respuesta. */
   turnId?: string;
+  /** De quién fue el turno, si se sabe. */
+  origin?: TurnOrigin;
+  /** Solo en lo que Shiro dijo por su cuenta: qué lo disparó. */
+  trigger?: TurnTrigger;
   /** ms hasta que llegó el texto de la respuesta. */
   latencyMs?: number;
   /** ms hasta que la voz de la respuesta quedó lista (`turn:measured`). */
@@ -130,6 +142,8 @@ export type CompanionAction =
       tier?: LLMTier;
       latencyMs: number;
       turnId?: string;
+      origin?: TurnOrigin;
+      trigger?: TurnTrigger;
     }
   | { type: 'TURN_MEASURED'; turnId: string; stages: TurnStages; totalMs: number }
   | { type: 'TURN_FAILED'; reason: TurnFailureReason; tier: LLMTier }
@@ -153,7 +167,7 @@ export type CompanionAction =
  * cambio sutil: `MemoryEntry.role` es `'user' | 'assistant' | 'tool'` y el
  * chat de la UI usa `'user' | 'shiro'`. Los turnos `tool` (acciones agénticas,
  * ADR 0022 §6) son memoria interna y se filtran antes de llegar aquí. La
- * metadata rica (emoción, tier, latencia) viaja en `MemoryEntry.metadata`;
+ * metadata rica (emoción, tier, latencia, origen y disparo) viaja en `MemoryEntry.metadata`;
  * aquí la desempacamos.
  */
 function entryToMessage(entry: MemoryEntry): CompanionMessage {
@@ -173,6 +187,10 @@ function entryToMessage(entry: MemoryEntry): CompanionMessage {
     }
     if (typeof meta.latencyMs === 'number') {
       message.latencyMs = meta.latencyMs;
+    }
+    if (meta.origin === 'shiro') {
+      message.origin = 'shiro';
+      if (isTurnTrigger(meta.trigger)) message.trigger = meta.trigger;
     }
   }
   return message;
@@ -288,6 +306,8 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
             ...(action.tier !== undefined && { tier: action.tier }),
             latencyMs: action.latencyMs,
             ...(action.turnId !== undefined && { turnId: action.turnId }),
+            ...(action.origin !== undefined ? { origin: action.origin } : {}),
+            ...(action.trigger !== undefined ? { trigger: action.trigger } : {}),
             timestamp: new Date().toISOString(),
           },
         ],

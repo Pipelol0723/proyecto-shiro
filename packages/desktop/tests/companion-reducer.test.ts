@@ -98,6 +98,21 @@ describe('companionReducer', () => {
   });
 
   describe('SHIRO_REPLY', () => {
+    it('guarda el origen y disparo si llegan y omite las claves si faltan', () => {
+      const action = {
+        type: 'SHIRO_REPLY',
+        text: 'hola',
+        emotion: 'neutral',
+        latencyMs: 0,
+      } as const;
+      const trigger = { sense: 'app', kind: 'greeting' } as const;
+      const own = companionReducer(baseState, { ...action, origin: 'shiro', trigger });
+      expect(own.history[0]).toMatchObject({ origin: 'shiro', trigger });
+      const ordinary = companionReducer(baseState, action);
+      expect(ordinary.history[0]).not.toHaveProperty('origin');
+      expect(ordinary.history[0]).not.toHaveProperty('trigger');
+    });
+
     it('apaga thinking, activa speaking, actualiza emotion/subtitle, añade al historial', () => {
       const result = companionReducer(
         { ...baseState, thinking: true, routedTo: 'local' },
@@ -249,6 +264,33 @@ describe('companionReducer', () => {
   });
 
   describe('HYDRATE_FROM_MEMORY', () => {
+    it('recupera el origen propio y solo los disparos válidos', () => {
+      const assistant = {
+        role: 'assistant' as const,
+        text: 'hola',
+        timestamp: '2026-05-30T12:00:05.000Z',
+        userId: 'me',
+      };
+      const trigger = { sense: 'clock', kind: 'silence' };
+      const result = companionReducer(baseState, {
+        type: 'HYDRATE_FROM_MEMORY',
+        entries: [
+          { ...assistant, id: '1', metadata: { origin: 'shiro', trigger } },
+          {
+            ...assistant,
+            id: '2',
+            metadata: { origin: 'shiro', trigger: { sense: 'app', kind: 'new' } },
+          },
+          { ...assistant, id: '3', metadata: { origin: 'user' } },
+        ],
+      });
+      expect(result.history[0]).toMatchObject({ origin: 'shiro', trigger });
+      expect(result.history[1]).toHaveProperty('origin', 'shiro');
+      expect(result.history[1]).not.toHaveProperty('trigger');
+      expect(result.history[2]).not.toHaveProperty('origin');
+      expect(result.history[2]).not.toHaveProperty('trigger');
+    });
+
     const entries = [
       {
         id: 'm1',

@@ -2,9 +2,10 @@
  * ChatPanel — historial de conversación colapsable.
  *
  * Lateral derecho. Lista los mensajes (user + shiro) con un chip
- * indicando tier/latencia/emoción si están disponibles.
+ * indicando origen, tier, latencia y emoción si están disponibles.
  */
 
+import type { TriggerKind } from '@proyecto-shiro/core';
 import type { CompanionMessage, TurnStages } from '../../state/companion-reducer';
 import styles from './ChatPanel.module.css';
 
@@ -22,6 +23,12 @@ const STAGE_LABELS: [keyof TurnStages, string][] = [
   ['persist', 'guardar'],
   ['tts', 'voz'],
 ];
+
+const TRIGGER_TITLES: Record<TriggerKind, string> = {
+  greeting: 'Lo dijo por su cuenta, al abrir la app.',
+  return: 'Lo dijo por su cuenta, al verte volver.',
+  silence: 'Lo dijo por su cuenta, tras un rato de silencio.',
+};
 
 /** El desglose del turno para el texto emergente: «elegir modelo 120 ms · memoria 35 ms · …». */
 function describeStages(stages: TurnStages | undefined, totalMs: number): string {
@@ -59,6 +66,18 @@ export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Elem
             >
               <div className={styles.head}>
                 <span className={styles.role}>{msg.role === 'user' ? 'Tú' : 'Shiro'}</span>
+                {msg.role === 'shiro' && msg.origin === 'shiro' && (
+                  <span
+                    className={styles.tag}
+                    title={
+                      msg.trigger === undefined
+                        ? 'Lo dijo por su cuenta, sin que le escribieras.'
+                        : TRIGGER_TITLES[msg.trigger.kind]
+                    }
+                  >
+                    por su cuenta
+                  </span>
+                )}
                 {msg.tier && <span className={styles.tag}>{msg.tier}</span>}
                 {msg.latencyMs !== undefined && (
                   <span className={styles.tag} title="Tiempo hasta tener el texto de la respuesta">
