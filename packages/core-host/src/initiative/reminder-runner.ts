@@ -8,8 +8,10 @@
  * - Los pendientes se dicen solo cuando el dueño **llega**: está delante y en
  *   el tic anterior no lo estaba (o es el primer tic). Lo que venció con la
  *   app cerrada pasa a pendientes al arrancar.
- * - Si se dijo sin nadie delante, queda pendiente con la hora en que se dijo y
- *   se repite una vez a la llegada.
+ * - En un turno van primero los que vencen, por su hora (§1), y después los
+ *   pendientes, lo más importante primero (§6).
+ * - Si el texto salió sin nadie delante, queda pendiente con la hora en que
+ *   se dijo y se repite a la llegada.
  * - Si el dueño cancela el turno antes del texto, vuelve a pendientes hasta la
  *   próxima llegada. Si lo que llega es otro mensaje suyo, se reintenta en
  *   cuanto la cola se vacía.
@@ -18,11 +20,12 @@
  * - Los caducados se borran sin decirse.
  *
  * Un tic nunca lanza: un fallo del almacén se anota y se vuelve a mirar en el
- * siguiente.
+ * siguiente. Si lo que falla es anotar el final de un aviso, ese aviso no
+ * vuelve a decirse hasta que la anotación entra.
  */
 
 import type { Logger } from '@proyecto-shiro/core';
-import { REMINDER_IMPORTANCES, type Reminder, type ReminderStore } from '@proyecto-shiro/core/node';
+import type { Reminder, ReminderStore } from '@proyecto-shiro/core/node';
 import type { PresenceState } from '../presence/presence-tracker.js';
 import type { ReminderTurn, ReminderTurnResult } from './reminder-turn.js';
 
@@ -53,26 +56,43 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
   let arrivalDue = false;
   let running = false;
   let disposed = false;
+  /**
+   * Anotaciones que el almacén no aceptó. Se reintentan en cada tic y, hasta
+   * que entran, su aviso no se ofrece: si no, uno ya dicho se repetiría (y se
+   * pagaría) cada pocos segundos mientras durase el fallo.
+   */
+  const unrecorded = new Map<string, () => void>();
 
   function record(id: string, write: () => void): void {
     try {
       write();
+      unrecorded.delete(id);
     } catch (err) {
-      logger.warn('no se pudo actualizar el recordatorio', { id, err });
+      if (!unrecorded.has(id)) logger.warn('no se pudo actualizar el recordatorio', { id, err });
+      unrecorded.set(id, write);
     }
   }
 
   async function deliver(
     reminders: readonly Reminder[],
     muted: boolean,
-    includedPending: boolean,
+    arrivalConsumed: boolean,
     pendingOverflow: boolean,
   ): Promise<void> {
     try {
       let result: ReminderTurnResult | undefined;
       let failure: unknown;
+      // Si había alguien delante cuando salió el texto: lo que cuenta en el §6.
+      let witnessed = false;
       try {
-        result = await turn({ reminders, muted, stillWanted: (id) => store.get(id) !== undefined });
+        result = await turn({
+          reminders,
+          muted,
+          stillWanted: (id) => store.get(id) !== undefined,
+          onDelivered: () => {
+            witnessed = presence().inFront;
+          },
+        });
       } catch (err) {
         failure = err;
       }
@@ -80,19 +100,19 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
       // que quede sin anotar se dirá otra vez al arrancar (§6).
       if (disposed) return;
       const { outcome = 'failed', said = [], stoppedBy, turnId } = result ?? {};
-      const { inFront } = presence();
       const finishedAt = now();
       const saidIds = new Set(said.map(({ id }) => id));
-      for (const { id, saidAt } of said) {
+      for (const { id } of said) {
         record(id, () => {
-          if (saidAt !== undefined || inFront || stoppedBy === 'cancel') store.remove(id);
+          // Quien para la voz estaba delante. Sin nadie delante, se repite a la llegada.
+          if (witnessed || stoppedBy === 'cancel') store.remove(id);
           else store.markPending(id, finishedAt);
         });
       }
 
       if (outcome === 'failed' || (outcome === 'cancelled' && stoppedBy === 'cancel')) {
-        // Un aviso recién aplazado espera otra llegada, aunque esta solo tuviera vencimientos.
-        arrivalDue = false;
+        // Lo que no llegó a decirse espera otra llegada. La de este turno ya
+        // se gastó al abrirlo; una que llegue mientras tanto sigue valiendo.
         for (const { id } of reminders) {
           if (!saidIds.has(id))
             record(id, () => {
@@ -106,8 +126,9 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
           });
         }
       } else if (outcome === 'cancelled' && stoppedBy === 'owner') {
-        if (includedPending) arrivalDue = true;
-      } else if ((outcome === 'replied' || stoppedBy === 'empty') && pendingOverflow && inFront) {
+        // Se reintenta en cuanto la cola se vacíe: la llegada no se ha gastado.
+        if (arrivalConsumed) arrivalDue = true;
+      } else if (pendingOverflow && presence().inFront) {
         // El tope del lote deja parte de esta llegada para el siguiente tic.
         arrivalDue = true;
       }
@@ -121,6 +142,7 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
   function tick(): void {
     if (disposed) return;
     try {
+      for (const [id, write] of [...unrecorded]) record(id, write);
       const at = now();
       if (firstTick) {
         firstTick = false;
@@ -145,27 +167,22 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
       }
       if (running) return;
 
-      const due = store.due(at);
-      const pending = arrivalDue && inFront ? store.pending(at) : [];
-      const pendingIds = new Set(pending.map(({ id }) => id));
-      const eligible = new Map([...due, ...pending].map((reminder) => [reminder.id, reminder]));
-      const reminders = [...eligible.values()]
-        .sort(
-          (a, b) =>
-            REMINDER_IMPORTANCES.indexOf(b.importance) -
-              REMINDER_IMPORTANCES.indexOf(a.importance) || a.dueAt - b.dueAt,
-        )
-        .slice(0, REMINDER_BATCH_MAX);
+      const offered = ({ id }: Reminder): boolean => !unrecorded.has(id);
+      const arriving = arrivalDue && inFront;
+      // Primero lo que vence, por su hora; después los pendientes, por importancia.
+      const due = store.due(at).filter(offered);
+      const pending = arriving ? store.pending(at).filter(offered) : [];
+      const reminders = [...due, ...pending].slice(0, REMINDER_BATCH_MAX);
       if (reminders.length === 0) {
         if (inFront) arrivalDue = false;
         return;
       }
       if (!queueIdle() || voicePlaying() || composing) return;
 
-      const pendingInBatch = reminders.filter(({ id }) => pendingIds.has(id)).length;
-      if (pendingInBatch > 0) arrivalDue = false;
+      if (arriving) arrivalDue = false;
+      const pendingInBatch = Math.max(0, reminders.length - due.length);
       running = true;
-      void deliver(reminders, muted, pendingInBatch > 0, pendingInBatch < pendingIds.size);
+      void deliver(reminders, muted, arriving, pendingInBatch < pending.length);
     } catch (err) {
       logger.warn('no se pudieron revisar los recordatorios', { err });
     }
