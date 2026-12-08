@@ -1,10 +1,12 @@
 /** El juicio barato de un disparo espontáneo (ADR 0036 §5 y §9). */
 
-import type { LLMCallUsage, LLMResponse } from '@proyecto-shiro/core';
+import type { LLMCallUsage, LLMResponse, Note } from '@proyecto-shiro/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createJudge,
   isYes,
+  JUDGE_NOTE_PROMPT,
+  JUDGE_NOTE_SYSTEM_PROMPT,
   JUDGE_PROMPT,
   JUDGE_SYSTEM_PROMPT,
   type JudgeOptions,
@@ -12,6 +14,18 @@ import {
 import type { UsageMeter } from '../../../src/usage/usage-meter.js';
 import { deferred, makeFakeLLM, makeFakeMemory, makeLogger } from '../../helpers/pipeline-fakes.js';
 
+const note: Note = {
+  id: 'a1',
+  kind: 'topic',
+  text: 'Iba a probar la voz nueva',
+  state: 'open',
+  yearly: false,
+  importance: 'normal',
+  sourceIds: [],
+  createdAt: '2026-12-01T12:00:00Z',
+  updatedAt: '2026-12-01T12:00:00Z',
+  raiseCount: 0,
+};
 const timeoutMs = 100;
 
 function setup(options: Partial<Pick<JudgeOptions, 'mode' | 'usage'>> = {}) {
@@ -19,6 +33,8 @@ function setup(options: Partial<Pick<JudgeOptions, 'mode' | 'usage'>> = {}) {
   const child = makeLogger();
   const warn = vi.spyOn(child, 'warn');
   const debug = vi.spyOn(child, 'debug');
+  const info = vi.spyOn(child, 'info');
+  const error = vi.spyOn(child, 'error');
   vi.spyOn(logger, 'child').mockReturnValue(child);
   const llmLocal = makeFakeLLM('local', { response: { text: 'sí' } });
   const llmCloud = makeFakeLLM('cloud', { response: { text: 'no' } });
@@ -38,7 +54,7 @@ function setup(options: Partial<Pick<JudgeOptions, 'mode' | 'usage'>> = {}) {
     now: () => new Date('2026-12-05T15:00:00Z'),
     ...options,
   });
-  return { judge, llmLocal, llmCloud, memory, getRecent, searchSemantic, warn, debug };
+  return { judge, llmLocal, llmCloud, memory, getRecent, searchSemantic, warn, debug, info, error };
 }
 
 function makeUsage() {
@@ -64,6 +80,66 @@ describe('isYes', () => {
       expect(isYes(text)).toBe(false);
     },
   );
+});
+
+describe('veredicto', () => {
+  it.each([
+    ['local', 'yes'],
+    ['cloud', 'no'],
+    ['none', 'yes'],
+  ] as const)('devuelve %s como %s', async (mode, expected) => {
+    const ctx = setup({ mode });
+    await expect(ctx.judge.verdict('silence')).resolves.toBe(expected);
+    if (mode === 'none') expect(ctx.getRecent).not.toHaveBeenCalled();
+  });
+
+  it('distingue el plazo agotado, la consulta en marcha y el cierre', async () => {
+    vi.useFakeTimers();
+    const ctx = setup();
+    const answer = deferred<LLMResponse>();
+    const generate = vi.spyOn(ctx.llmLocal, 'generate').mockReturnValueOnce(answer.promise);
+    const pending = ctx.judge.verdict('silence');
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(ctx.judge.verdict('return')).resolves.toBe('unavailable');
+    expect(generate).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(timeoutMs);
+    await expect(pending).resolves.toBe('unavailable');
+    expect(generate.mock.calls[0]?.[0].signal?.aborted).toBe(false);
+    answer.resolve({ text: 'sí' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const second = deferred<LLMResponse>();
+    generate.mockReturnValueOnce(second.promise);
+    const aborted = ctx.judge.verdict('silence');
+    await vi.advanceTimersByTimeAsync(0);
+    ctx.judge.dispose();
+    await expect(aborted).resolves.toBe('unavailable');
+    await expect(ctx.judge.verdict('silence')).resolves.toBe('unavailable');
+    second.resolve({ text: 'sí' });
+  });
+
+  it('pregunta por el apunte y no deja su texto en el log', async () => {
+    const ctx = setup();
+    const motive = { occasion: 'greeting', note } as const;
+    await expect(ctx.judge.verdict(motive)).resolves.toBe('yes');
+    expect(ctx.llmLocal.requests).toMatchObject([
+      { text: JUDGE_NOTE_PROMPT, systemPrompt: JUDGE_NOTE_SYSTEM_PROMPT },
+    ]);
+    expect(ctx.llmLocal.requests[0]?.context).toContain(
+      '- Motivo: el usuario acaba de abrir la app.\n- Apunte que Shiro quiere sacar ahora: Tema: Iba a probar la voz nueva',
+    );
+    expect(ctx.debug).toHaveBeenCalledWith(expect.any(String), { kind: 'topic', yes: true });
+
+    const err = new Error('modelo caído');
+    vi.spyOn(ctx.llmLocal, 'generate').mockRejectedValueOnce(err);
+    await expect(ctx.judge.verdict(motive)).resolves.toBe('unavailable');
+    expect(ctx.warn).toHaveBeenCalledWith(expect.any(String), { err, kind: 'topic' });
+    for (const log of [ctx.debug, ctx.info, ctx.warn, ctx.error]) {
+      expect(log.mock.calls.flat(Infinity).map(String).join(' ')).not.toContain(note.text);
+      expect(JSON.stringify(log.mock.calls)).not.toContain(note.text);
+    }
+  });
 });
 
 describe('juicio previo', () => {
