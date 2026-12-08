@@ -1124,3 +1124,33 @@ describe('reindexar con un borrado sin aplicar (P-11b)', () => {
     local.close();
   });
 });
+
+describe('MemoryManager — el agente de Letta de su almacén (ADR 0037 §6)', () => {
+  const AUTO_CONFIG = { ...BASE_CONFIG, letta: { ...BASE_CONFIG.letta, agent_id: '' } };
+
+  it('con un agente fijo en la configuración, es ese', async () => {
+    const local = new LocalMemory({ dbPath: ':memory:' });
+    local.setMeta('letta_agent_id', 'agente-guardado');
+    const manager = new MemoryManager(BASE_CONFIG, makeDeps(), { local, letta: makeLetta() });
+
+    expect(manager.getAgentId()).toBe('test-agent');
+    await manager.stop();
+  });
+
+  it('sin agente fijo, es el que se guardó al crearlo', async () => {
+    const local = new LocalMemory({ dbPath: ':memory:' });
+    local.setMeta('letta_agent_id', 'agente-guardado');
+    const manager = new MemoryManager(AUTO_CONFIG, makeDeps(), { local, letta: makeLetta() });
+
+    expect(manager.getAgentId()).toBe('agente-guardado');
+    await manager.stop();
+  });
+
+  it('sin agente fijo ni guardado, todavía no hay ninguno', async () => {
+    const local = new LocalMemory({ dbPath: ':memory:' });
+    const manager = new MemoryManager(AUTO_CONFIG, makeDeps(), { local, letta: makeLetta() });
+
+    expect(manager.getAgentId()).toBeUndefined();
+    await manager.stop();
+  });
+});
