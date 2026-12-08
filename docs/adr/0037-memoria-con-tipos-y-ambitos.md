@@ -1,6 +1,6 @@
 # ADR 0037: Memoria con tipos y ámbitos — apuntes y memoria pública
 
-- **Status**: Accepted (en curso: ME-1 y ME-2 hechos)
+- **Status**: Accepted (en curso: ME-1 a ME-3 hechos)
 - **Fecha**: 2026-12-07
 - **Decidido por**: Pipelol0723
 
@@ -390,3 +390,52 @@ Límites conocidos:
 - **Coste:** la primera pasada fueron unos 1 900 tokens de entrada y 230 de salida, y la segunda, 1 700 y 140. Una llena (40 mensajes de 1200 caracteres) rondaría los 14 000 de entrada.
 
 Cómo se probó: los tests de cada pieza; un test del arranque que, con el repaso en la nube y en local, da un turno, espera la pausa y comprueba que el modelo que toca recibe una sola petición, que el apunte queda abierto y que se anuncia; y la app en el navegador contra el servidor de verdad con modelos de mentira, donde un mensaje acabó apuntado y a la vista en Setup → Apuntes sin recargar. **Sin probar con la app real del dueño.**
+
+## Nota 2026-12-08 — ME-3 queda hecho
+
+Shiro retoma. En seis PR (#286 a #291): los tipos `date` y `topic` y el regulador, el almacén (sacado, aplazado y descartado), la consulta de a qué apunte le toca, el turno propio con un apunte, el juicio y el intento, y el montaje en el arranque (§5). La enmienda que el §12 pedía a este paso está en la nota del 2026-12-08 «los disparos de la memoria» del [ADR 0036](0036-turnos-propios-e-iniciativa.md), y la fila SEC-19 de la [revisión de seguridad](../security-review-2026-07.md) recoge que un apunte abre turnos propios.
+
+Lo que este ADR no fijaba y decidió el agente al implementarlo:
+
+**A qué apunte le toca**
+
+- **Los tres días entre dos veces que se saca un tema se cuentan en días del calendario; las 12 horas sin cambios, en horas.** Con el «no antes del» cumplido, las 12 horas no se miran.
+- **Una fecha se saca dos veces como mucho cada vez que cae:** una en su día y otra después, como «¿cómo salió?». Si el día pasó sin ocasión, sale solo la segunda.
+- **Sacar un apunte no cuenta como cambio:** no mueve `updated_at`, así que no retrasa ni la caducidad ni las 12 horas.
+- **Un tema sacado dos veces que no cambió desde la última se descarta a los tres días de esa última vez** (cumple el «se descarta si Shiro lo sacó dos veces» del §2). Si el dueño contestó y el repaso no tocó el apunte, se descarta igual.
+
+**Aplazar**
+
+- **El aplazamiento no es una columna:** vive en la clave `notes_deferrals` de la tabla `meta` (apunte → primer día en que vuelve a mirarse), sin cambio de esquema. Al aplazar se olvidan los plazos vencidos y los de apuntes que ya no siguen abiertos.
+- **Vaciar toda la memoria olvida los aplazamientos;** vaciar un periodo, no: los que queden huérfanos se limpian en el siguiente aplazamiento.
+- **Un turno por un apunte que acaba callando aplaza el apunte un día**, como un «no» del juicio: el modelo ya dijo que no venía a cuento.
+
+**El juicio**
+
+- **Tres respuestas, no dos:** sí, no, o «no se pudo preguntar» (fallo, plazo agotado, otra consulta en marcha). **La tercera no cuenta como un «no» para el apunte:** no se aplaza, y la ocasión sigue como si no lo hubiera, sin preguntar otra vez. El saludo y la vuelta abren su turno de siempre; el silencio, que ya pedía juicio, no abre nada. Se aparta de la letra del ADR 0036 §5 («ante la duda o el fallo, no») porque, con `initiative.judge: local` y el modelo local apagado, un apunte pendiente se comería el saludo de cada día. **A revisar por el dueño.**
+- **Tras un «sí» se vuelve a leer el apunte:** si el repaso lo cerró o el dueño lo borró mientras se esperaba, no se abre nada.
+- **Tras el juicio se miran otra vez las reglas:** si el dueño habló o se puso a escribir entretanto, no se abre el turno. El apunte solo se aplaza si la respuesta fue «no».
+- **Un intento con un apunte cuenta siempre como intento** para el intervalo, abra turno o no.
+
+**El turno**
+
+- **El disparo del turno es el del apunte** (`date` o `topic`, sentido `memory`), no el de la ocasión: es lo que viaja en `turn:accepted` y lo que se guarda con la entrada. El regulador tiene que admitir los dos.
+- **El contexto lleva solo el apunte que motiva el turno** y qué se espera de él: avisar de una fecha que es hoy, sin darla por pasada; preguntar cómo salió una que ya pasó; o retomar un tema.
+- **La entrada guardada no lleva el identificador del apunte.**
+- **Al quedar sacado, el servidor anuncia la lista otra vez** (`notes:reported`).
+- **Los avisos del log llevan el error y el identificador del apunte, nunca su texto.**
+
+Límites conocidos:
+
+- **Un «no» del juicio aplaza el apunte aunque el motivo sea el momento y no el apunte.** Con el modelo real, el juicio dijo que no a un tema cuando Shiro llevaba dos comentarios seguidos sin respuesta: el tema quedó para el día siguiente.
+- Con un apunte al que le toca, el saludo y la vuelta esperan al juicio: hasta su plazo (30 segundos) si el modelo va lento. Con el de la nube tardó menos de un segundo.
+- Si el dueño habla mientras se espera al juicio y la respuesta no es un «no», esa consulta se pierde y se repite en la siguiente ocasión.
+- El log de depuración del juicio dice el tipo del apunte, no la ocasión, y marca igual un «no» que un juicio que no contestó.
+
+Cómo se probó:
+
+- Tests en cada pieza, y uno de integración que arranca el servidor entero con una fecha apuntada para hoy.
+- De punta a punta en el navegador, con el servidor de verdad, modelos de mentira y cuatro apuntes sembrados: la fecha de hoy al abrir, la de ayer tras un silencio y las tres respuestas del juicio.
+- Con el modelo real de la nube haciendo de juicio y de turno propio, sobre cuatro conversaciones y apuntes inventados: avisó de la fecha de hoy, preguntó por la de ayer, retomó un tema y, con un tema que el dueño ya había contado, el juicio dijo que no. De esa prueba salió un ajuste: sin decirle que de una fecha de hoy no se sabe si ya pasó, el modelo preguntaba «¿cómo fue?» por un examen de esa misma mañana.
+
+**Sin probar con el modelo local como juez ni con la app y la memoria reales del dueño.**

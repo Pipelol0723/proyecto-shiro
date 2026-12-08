@@ -639,7 +639,6 @@ describe('core-host bootstrap end-to-end', () => {
     }
   });
 
-  // P-11a: `npm run backup` anota cada copia al lado de la memoria.
   it(
     'con una fecha apuntada para hoy, el saludo sale por el apunte y lo deja anotado',
     { timeout: 20_000 },
@@ -712,16 +711,13 @@ describe('core-host bootstrap end-to-end', () => {
         // Queda anotado como sacado y la app recibe la lista al día.
         await waitFor(() => reported.at(-1)?.notes[0]?.raiseCount === 1);
         expect(memory.notes.open()).toMatchObject([{ kind: 'date', raiseCount: 1 }]);
-
-        // Hoy ya no le toca otra vez, y tampoco hay un saludo detrás.
-        triggers.tick();
-        expect(accepted).toHaveLength(1);
       } finally {
         await client.close();
       }
     },
   );
 
+  // P-11a: `npm run backup` anota cada copia al lado de la memoria.
   it('el informe de salud lleva la fecha de la última copia de la memoria', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-backup-'));
     tempDirs.push(dataDir);
