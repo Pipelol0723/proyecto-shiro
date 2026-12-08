@@ -27,6 +27,7 @@
 
 import { randomUUID } from 'node:crypto';
 import {
+  localDay,
   turnTrigger,
   type EventMap,
   type IEventBus,
@@ -35,7 +36,8 @@ import {
   type ITTSModule,
   type LLMResponse,
   type Logger,
-  type OccasionKind,
+  type Note,
+  type SpontaneousKind,
   type TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
@@ -47,7 +49,14 @@ import {
 import { formatMoment } from '../pipeline/moment-context.js';
 import type { TurnQueue } from '../pipeline/turn-queue.js';
 import type { CapStatus, UsageMeter } from '../usage/usage-meter.js';
-import { formatOwnTurn, lastOwnComments, OWN_TURN_PROMPT } from './own-turn-context.js';
+import {
+  formatOwnTurn,
+  lastOwnComments,
+  motiveKind,
+  motiveOccasion,
+  OWN_TURN_PROMPT,
+  type Motive,
+} from './own-turn-context.js';
 import type { Regulation } from './regulator.js';
 
 /** Por qué no se abrió un turno propio. */
@@ -79,6 +88,8 @@ export interface OwnTurnOptions {
   simulationSpeed: number;
   logger: Logger;
   usage?: UsageMeter;
+  /** Un turno acaba de entregar su texto sobre ese apunte (ADR 0037 §5). */
+  onNoteRaised?: (note: Note) => void;
   /** Para los tests. Sin ella, `() => new Date()`. */
   now?: () => Date;
 }
@@ -87,7 +98,7 @@ export interface OwnTurnOptions {
  * Intenta abrir un turno propio por un disparo. Resuelve cuando el turno
  * acaba, o enseguida si no se abre. No rechaza.
  */
-export type OwnTurn = (kind: OccasionKind) => Promise<OwnTurnResult>;
+export type OwnTurn = (motive: Motive) => Promise<OwnTurnResult>;
 
 export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
   const {
@@ -105,15 +116,19 @@ export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
   } = options;
   const logger = options.logger.child({ module: 'OwnTurn' });
   const llm = voice === 'local' ? options.llmLocal : options.llmCloud;
-  const skip = (kind: OccasionKind, reason: OwnTurnSkip): OwnTurnResult => {
+  const skip = (kind: SpontaneousKind, reason: OwnTurnSkip): OwnTurnResult => {
     logger.debug('no se abre un turno propio', { kind, reason });
     return { opened: false, reason };
   };
 
-  return async (kind) => {
+  return async (motive) => {
+    const kind = motiveKind(motive);
+    const occasion = motiveOccasion(motive);
+    const note = typeof motive === 'string' ? undefined : motive.note;
     // Del más barato al más caro. Con la iniciativa apagada el regulador no
     // admite ningún tipo y no se mira nada más.
-    if (!options.regulation().kinds.has(kind)) return skip(kind, 'regulator');
+    const { kinds } = options.regulation();
+    if (!kinds.has(kind) || !kinds.has(occasion)) return skip(kind, 'regulator');
     const cap = options.capStatus();
     if (cap === 'reached') return skip(kind, 'cap');
     // Sin saber cuánto se lleva gastado, no se gasta más.
@@ -147,11 +162,16 @@ export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
         );
         if (stop.aborted) return 'cancelled';
 
+        const currentTime = now();
         const moment = formatMoment({
-          now: now(),
+          now: currentTime,
           ...(lastOwnerMessageAt !== undefined ? { lastOwnerMessageAt } : {}),
         });
-        const ownTurn = formatOwnTurn({ kind, ownComments: lastOwnComments(recent) });
+        const ownTurn = formatOwnTurn({
+          motive,
+          ownComments: lastOwnComments(recent),
+          today: localDay(currentTime),
+        });
         // Lo que cambia en cada turno va al final, como en el turno del dueño.
         const context = [...(memoryContext === '' ? [] : [memoryContext]), moment, ownTurn].join(
           '\n\n',
@@ -199,6 +219,13 @@ export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
           // guarda con la entrada.
           const metadata = { emotion, tier: voice, latencyMs, origin, trigger };
           await bus.emit('llm:responded', { text, userId, turnId, ...metadata });
+          if (note !== undefined) {
+            try {
+              options.onNoteRaised?.(note);
+            } catch (err) {
+              logger.warn('no se pudo anotar que el apunte se sacó', { err, turnId, kind });
+            }
+          }
           try {
             await memory.save({
               id: randomUUID(),

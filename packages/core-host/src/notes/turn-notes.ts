@@ -66,30 +66,32 @@ function formatDistance(day: string, today: string): string {
   return days > 1 ? `en ${String(days)} días` : `hace ${String(-days)} días`;
 }
 
+/** La línea de un apunte: su tipo, su día si lo lleva y su texto. */
+export function formatNoteLine(note: Note, today: string): string {
+  const noteText = note.text.replace(/[\r\n\u2028\u2029]+/gu, ' ');
+  if (note.kind === 'date') {
+    let label = 'Fecha';
+    if (note.dueOn !== undefined) {
+      const day = noteDay(note.dueOn, note.yearly, today);
+      label += `, ${formatDay(day, today)} (${formatDistance(day, today)})`;
+    }
+    if (note.yearly) label += ', cada año';
+    return `${label}: ${noteText}`;
+  }
+
+  const restriction =
+    note.dueOn !== undefined && note.dueOn > today
+      ? ` (no antes del ${formatDay(note.dueOn, today)})`
+      : '';
+  return `Tema${restriction}: ${noteText}`;
+}
+
 /** El bloque de contexto con esos apuntes, o `''` si no hay ninguno. */
 export function formatTurnNotes(notes: readonly Note[], today: string): string {
   if (notes.length === 0) return '';
 
-  const lines = [
+  return [
     'Apuntes tuyos sobre lo pendiente con el usuario (tenlos presentes; no los saques si no vienen a cuento):',
-  ];
-  for (const note of notes) {
-    const noteText = note.text.replace(/[\r\n\u2028\u2029]+/gu, ' ');
-    if (note.kind === 'date') {
-      let label = 'Fecha';
-      if (note.dueOn !== undefined) {
-        const day = noteDay(note.dueOn, note.yearly, today);
-        label += `, ${formatDay(day, today)} (${formatDistance(day, today)})`;
-      }
-      if (note.yearly) label += ', cada año';
-      lines.push(`- ${label}: ${noteText}`);
-    } else {
-      const restriction =
-        note.dueOn !== undefined && note.dueOn > today
-          ? ` (no antes del ${formatDay(note.dueOn, today)})`
-          : '';
-      lines.push(`- Tema${restriction}: ${noteText}`);
-    }
-  }
-  return lines.join('\n');
+    ...notes.map((note) => `- ${formatNoteLine(note, today)}`),
+  ].join('\n');
 }
