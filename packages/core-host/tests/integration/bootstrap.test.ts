@@ -22,6 +22,7 @@ import {
   Logger,
   ModulesConfigSchema,
   WebSocketTransport,
+  localDay,
   type Character,
   type EventMap,
   type ILLMModule,
@@ -639,6 +640,88 @@ describe('core-host bootstrap end-to-end', () => {
   });
 
   // P-11a: `npm run backup` anota cada copia al lado de la memoria.
+  it(
+    'con una fecha apuntada para hoy, el saludo sale por el apunte y lo deja anotado',
+    { timeout: 20_000 },
+    async () => {
+      const cloud = makeFakeLLM('llm:cloud-fake', {
+        response: { text: 'Hoy es el examen de redes. Suerte.', emotion: 'neutral' },
+      });
+      result = await bootstrap({
+        port: 0,
+        config: ModulesConfigSchema.parse({
+          ...loadFixtureConfig(),
+          initiative: { level: 'normal', judge: 'none' },
+        }),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes({ cloud }),
+      });
+      const { bus, presence, transport, triggers } = result;
+      const memory = result.orchestrator.getModules().memory;
+      if (!(memory instanceof MemoryManager)) throw new Error('la memoria no es MemoryManager');
+      const now = new Date();
+      const seeded = memory.notes.apply(
+        [{ op: 'open', kind: 'date', text: 'Examen de redes.', dueOn: localDay(now) }],
+        { today: localDay(now), now },
+      );
+      expect(seeded.opened).toHaveLength(1);
+
+      const accepted: EventMap['turn:accepted'][] = [];
+      const ended: EventMap['turn:ended'][] = [];
+      bus.on('turn:accepted', (event) => {
+        accepted.push(event);
+      });
+      bus.on('turn:ended', (event) => {
+        ended.push(event);
+      });
+      const client = new WebSocketTransport({
+        url: `ws://127.0.0.1:${transport.port}/bus`,
+        logger: makeLogger(),
+        webSocketCtor: WebSocket as unknown as WebSocketCtor,
+      });
+      const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+      const reported: EventMap['notes:reported'][] = [];
+      clientBus.on('notes:reported', (event) => {
+        reported.push(event);
+      });
+
+      try {
+        await waitFor(() => client.getState() === 'open');
+        await clientBus.emit('presence:reported', {
+          visible: true,
+          muted: false,
+          composing: false,
+          userId: 'me',
+        });
+        await waitFor(() => presence.get().inFront);
+
+        triggers.tick();
+        await waitFor(() => ended.length > 0);
+        // Un solo turno, y es el del apunte: ocupa el sitio del saludo.
+        expect(accepted).toMatchObject([
+          { origin: 'shiro', trigger: { kind: 'date', sense: 'memory' } },
+        ]);
+        expect(ended).toMatchObject([{ origin: 'shiro', outcome: 'replied' }]);
+        const context = cloud.requests.at(-1)?.context ?? '';
+        expect(context).toContain('- Motivo: el usuario acaba de abrir la app, y tienes apuntada');
+        expect(context).toContain('- Tu apunte: Fecha, ');
+        expect(context).toContain('Examen de redes.');
+
+        // Queda anotado como sacado y la app recibe la lista al día.
+        await waitFor(() => reported.at(-1)?.notes[0]?.raiseCount === 1);
+        expect(memory.notes.open()).toMatchObject([{ kind: 'date', raiseCount: 1 }]);
+
+        // Hoy ya no le toca otra vez, y tampoco hay un saludo detrás.
+        triggers.tick();
+        expect(accepted).toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
   it('el informe de salud lleva la fecha de la última copia de la memoria', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-backup-'));
     tempDirs.push(dataDir);

@@ -297,15 +297,17 @@ usage:
       gemini: { usd_per_minute: 0.0135 }
 
 initiative:
-  # Cuánto empieza Shiro por su cuenta (ADR 0036 §8): off (nada), low (saluda
-  # al abrir la app), normal (además saluda al volver y comenta tras un
-  # silencio largo) o high (lo mismo, más a menudo). Es el valor inicial: lo
-  # que se elija en la app se guarda y manda sobre este.
+  # Cuánto empieza Shiro por su cuenta (ADR 0036 §8 y 0037 §5): off (nada),
+  # low (saluda al abrir la app), normal (además saluda al volver, comenta
+  # tras un silencio largo y saca las fechas y los temas que tiene apuntados)
+  # o high (lo mismo, más a menudo). Es el valor inicial: lo que se elija en
+  # la app se guarda y manda sobre este.
   level: off
   # Qué modelo escribe lo que Shiro dice por su cuenta: cloud o local.
   voice: cloud
-  # Quién juzga si comentar un silencio: local, cloud o none (se salta el juicio).
-  # Con local hace falta Ollama en marcha. Si no contesta, Shiro no comenta los silencios.
+  # Quién juzga si comentar un silencio o sacar un apunte: local, cloud o none
+  # (se salta el juicio). Con local hace falta Ollama en marcha. Si no contesta,
+  # Shiro no comenta los silencios y deja el apunte para otra ocasión.
   judge: local
   # Segundos de espera para el juicio. Si se agotan, Shiro no comenta el silencio.
   # judge_timeout_seconds: 30
@@ -315,7 +317,7 @@ initiative:
   # greeting_after_minutes: 240
   # Ajuste fino, opcional. Manda sobre lo que fija el nivel, salvo con off.
   # min_interval_minutes: 60
-  # kinds: { greeting: true, return: true, silence: false }
+  # kinds: { greeting: true, return: true, silence: false, date: true, topic: false }
   # Tope mensual en dólares de lo que Shiro gasta por iniciativa propia.
   # Los turnos del dueño no se bloquean nunca.
   monthly_cap_usd: 10

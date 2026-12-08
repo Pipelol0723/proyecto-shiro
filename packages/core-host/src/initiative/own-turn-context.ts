@@ -66,7 +66,9 @@ function noteReason(note: Note, today: string): string {
   if (note.kind === 'topic') return ', y tienes apuntado un tema que quedó a medias: retómalo.';
   if (note.dueOn !== undefined) {
     const day = noteDay(note.dueOn, note.yearly, today);
-    if (day === today) return ', y tienes apuntada una fecha que es hoy.';
+    if (day === today) {
+      return ', y tienes apuntada una fecha que es hoy: no sabes si ya pasó o si aún falta.';
+    }
     if (day < today) return ', y tienes apuntada una fecha que ya pasó: pregunta cómo salió.';
   }
   return ', y tienes apuntada una fecha.';

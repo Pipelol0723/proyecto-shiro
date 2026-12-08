@@ -69,7 +69,7 @@ describe('motivo con apunte', () => {
     {
       apunte: 'fecha de hoy',
       fields: { kind: 'date', dueOn: '2026-12-08', text: 'Tiene un examen de cálculo' },
-      reason: 'tienes apuntada una fecha que es hoy.',
+      reason: 'tienes apuntada una fecha que es hoy: no sabes si ya pasó o si aún falta.',
       line: 'Fecha, martes 8 de diciembre (hoy): Tiene un examen de cálculo',
       comments: ['Buenos días'],
     },
