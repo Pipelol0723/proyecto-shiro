@@ -23,7 +23,7 @@ describe('parseInitiativeConfig', () => {
       judge_timeout_seconds: 15,
       return_after_minutes: 45,
       greeting_after_minutes: 180,
-      kinds: { greeting: true, return: true, silence: false },
+      kinds: { greeting: true, return: true, silence: false, date: true, topic: false },
       min_interval_minutes: 45,
       monthly_cap_usd: 20,
     };

@@ -7,8 +7,9 @@
  * errata en un interruptor dejaría encendido lo que el dueño quiso apagar.
  *
  * Los interruptores de `kinds` salen de la lista cerrada de disparos
- * espontáneos: al añadir uno no hay que tocar este archivo. Un encargo no
- * tiene interruptor: se dice en cualquier nivel.
+ * espontáneos, que incluye sacar un apunte (`date` y `topic`, ADR 0037 §5):
+ * al añadir uno no hay que tocar este archivo. Un encargo no tiene
+ * interruptor: se dice en cualquier nivel.
  */
 
 import { z } from 'zod';

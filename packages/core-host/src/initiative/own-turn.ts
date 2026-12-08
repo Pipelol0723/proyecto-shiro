@@ -35,7 +35,7 @@ import {
   type ITTSModule,
   type LLMResponse,
   type Logger,
-  type SpontaneousKind,
+  type OccasionKind,
   type TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
@@ -87,7 +87,7 @@ export interface OwnTurnOptions {
  * Intenta abrir un turno propio por un disparo. Resuelve cuando el turno
  * acaba, o enseguida si no se abre. No rechaza.
  */
-export type OwnTurn = (kind: SpontaneousKind) => Promise<OwnTurnResult>;
+export type OwnTurn = (kind: OccasionKind) => Promise<OwnTurnResult>;
 
 export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
   const {
@@ -105,7 +105,7 @@ export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
   } = options;
   const logger = options.logger.child({ module: 'OwnTurn' });
   const llm = voice === 'local' ? options.llmLocal : options.llmCloud;
-  const skip = (kind: SpontaneousKind, reason: OwnTurnSkip): OwnTurnResult => {
+  const skip = (kind: OccasionKind, reason: OwnTurnSkip): OwnTurnResult => {
     logger.debug('no se abre un turno propio', { kind, reason });
     return { opened: false, reason };
   };

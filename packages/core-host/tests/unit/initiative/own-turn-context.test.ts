@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MemoryEntry, SpontaneousKind } from '@proyecto-shiro/core';
+import type { MemoryEntry, OccasionKind } from '@proyecto-shiro/core';
 import { formatOwnTurn, lastOwnComments } from '../../../src/initiative/own-turn-context.js';
 
 const heading = 'Turno propio (lo abres tú; nadie te ha escrito):';
@@ -9,7 +9,7 @@ const instructions = [
 ];
 
 describe('formatOwnTurn', () => {
-  it.each<[SpontaneousKind, string]>([
+  it.each<[OccasionKind, string]>([
     ['greeting', 'el usuario acaba de abrir la app'],
     ['return', 'el usuario vuelve tras un rato sin estar'],
     ['silence', 'hace rato que nadie dice nada'],

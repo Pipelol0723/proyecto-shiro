@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  OCCASION_KINDS,
   SPONTANEOUS_KINDS,
   isOwnTurnEntry,
   isReminderEntry,
@@ -13,6 +14,8 @@ const triggers: TurnTrigger[] = [
   { kind: 'return', sense: 'app' },
   { kind: 'silence', sense: 'clock' },
   { kind: 'reminder', sense: 'clock' },
+  { kind: 'date', sense: 'memory' },
+  { kind: 'topic', sense: 'memory' },
 ];
 
 describe('turnTrigger', () => {
@@ -23,7 +26,13 @@ describe('turnTrigger', () => {
 
 describe('SPONTANEOUS_KINDS', () => {
   it('lleva los disparos que empieza Shiro, no los encargos', () => {
-    expect(SPONTANEOUS_KINDS).toEqual(['greeting', 'return', 'silence']);
+    expect(SPONTANEOUS_KINDS).toEqual(['greeting', 'return', 'silence', 'topic', 'date']);
+  });
+});
+
+describe('OCCASION_KINDS', () => {
+  it('lleva los momentos en que cabe decir algo, no los apuntes que se sacan en ellos', () => {
+    expect(OCCASION_KINDS).toEqual(['greeting', 'return', 'silence']);
   });
 });
 
@@ -42,6 +51,7 @@ describe('isTurnTrigger', () => {
     { kind: 'unknown', sense: 'app' },
     { kind: 'toString', sense: 'app' },
     { kind: 'silence', sense: 'app' },
+    { kind: 'date', sense: 'clock' },
   ])('rechaza %j', (value) => {
     expect(isTurnTrigger(value)).toBe(false);
   });

@@ -3,6 +3,7 @@
  * deja pasar cada nivel y cuánto hay que esperar entre dos intentos.
  *
  * Lógica pura. Regula lo espontáneo; los encargos se dicen en cualquier nivel.
+ * Sacar un apunte (`date` y `topic`) entra con `normal` (ADR 0037 §5).
  * Los números son los del ADR, un punto de partida que se afina con el uso
  * desde la configuración (`initiative.min_interval_minutes` e
  * `initiative.kinds`). Sobre `off` no manda nada.
@@ -19,8 +20,8 @@ const MINUTE_MS = 60_000;
 const LEVEL_DEFAULTS = {
   off: { kinds: [] },
   low: { kinds: ['greeting'], minutes: 180 },
-  normal: { kinds: ['greeting', 'return', 'silence'], minutes: 60 },
-  high: { kinds: ['greeting', 'return', 'silence'], minutes: 20 },
+  normal: { kinds: ['greeting', 'return', 'silence', 'date', 'topic'], minutes: 60 },
+  high: { kinds: ['greeting', 'return', 'silence', 'date', 'topic'], minutes: 20 },
 } satisfies Record<InitiativeLevel, { kinds: readonly SpontaneousKind[]; minutes?: number }>;
 
 export interface Regulation {

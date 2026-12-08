@@ -3,6 +3,7 @@
  */
 
 import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
+import { NOTE_KINDS } from './notes.js';
 
 /**
  * Quién abre un turno: el dueño con un mensaje (`user`), Shiro con un turno
@@ -19,7 +20,7 @@ export type TurnOrigin = 'user' | 'shiro' | 'system';
 export type TurnOutcome = 'replied' | 'silent' | 'failed' | 'cancelled';
 
 /**
- * Los disparos del bloque 1 y el sentido del que sale cada uno (ADR 0036 §3).
+ * Los disparos y el sentido del que sale cada uno (ADR 0036 §3 y ADR 0037 §5).
  * Listas cerradas: lo que no esté aquí no es un disparo.
  */
 export const TURN_TRIGGERS = {
@@ -27,18 +28,34 @@ export const TURN_TRIGGERS = {
   return: 'app',
   silence: 'clock',
   reminder: 'clock',
+  date: 'memory',
+  topic: 'memory',
 } as const;
 export type TriggerKind = keyof typeof TURN_TRIGGERS;
 export type TriggerSense = (typeof TURN_TRIGGERS)[TriggerKind];
 
 /**
- * Los disparos espontáneos: los empieza Shiro y los regulan el §6 y el §8. El
- * resto son encargos (`reminder`): los pidió el dueño y se dicen siempre.
+ * Las ocasiones: los momentos en que cabe decir algo espontáneo. Tienen su
+ * propio motivo (abrir la app, volver, un silencio largo).
  */
-export const SPONTANEOUS_KINDS = [
+export const OCCASION_KINDS = [
   'greeting',
   'return',
   'silence',
+] as const satisfies readonly TriggerKind[];
+export type OccasionKind = (typeof OCCASION_KINDS)[number];
+
+/**
+ * Los disparos espontáneos: los empieza Shiro y los regulan el §6 y el §8. El
+ * resto son encargos (`reminder`): los pidió el dueño y se dicen siempre.
+ *
+ * A las ocasiones se suman los apuntes (ADR 0037 §5), cuyo disparo se llama
+ * como su tipo. No tienen momento propio: un apunte al que le toca sale en una
+ * ocasión, en lugar de su motivo.
+ */
+export const SPONTANEOUS_KINDS = [
+  ...OCCASION_KINDS,
+  ...NOTE_KINDS,
 ] as const satisfies readonly TriggerKind[];
 export type SpontaneousKind = (typeof SPONTANEOUS_KINDS)[number];
 

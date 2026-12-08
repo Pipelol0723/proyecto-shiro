@@ -14,7 +14,7 @@
  * comenta el silencio y queda un aviso en el log.
  */
 
-import type { ILLMModule, IMemoryModule, Logger, SpontaneousKind } from '@proyecto-shiro/core';
+import type { ILLMModule, IMemoryModule, Logger, OccasionKind } from '@proyecto-shiro/core';
 import { fetchContext, type MemoryReadsConfig } from '../pipeline/conversation-flow.js';
 import { formatMoment } from '../pipeline/moment-context.js';
 import type { TurnUsage, UsageMeter } from '../usage/usage-meter.js';
@@ -31,7 +31,7 @@ export interface Judge {
    * ¿Merece la pena decir algo ahora por este disparo? No rechaza nunca:
    * ante la duda, el fallo o la tardanza, la respuesta es no.
    */
-  ask(kind: SpontaneousKind): Promise<boolean>;
+  ask(kind: OccasionKind): Promise<boolean>;
   /** Corta la consulta que esté en marcha, si la hay. */
   dispose(): void;
 }

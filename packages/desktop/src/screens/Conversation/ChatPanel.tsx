@@ -28,6 +28,8 @@ const TRIGGER_TITLES: Record<TriggerKind, string> = {
   greeting: 'Lo dijo por su cuenta, al abrir la app.',
   return: 'Lo dijo por su cuenta, al verte volver.',
   silence: 'Lo dijo por su cuenta, tras un rato de silencio.',
+  date: 'Lo dijo por su cuenta, por una fecha que tenía apuntada.',
+  topic: 'Lo dijo por su cuenta, para retomar algo que tenía apuntado.',
   reminder: 'Un aviso que le pediste.',
 };
 
