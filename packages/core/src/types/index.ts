@@ -35,6 +35,7 @@ export type { InitiativeLevel } from './initiative.js';
 export { INITIATIVE_LEVELS, isInitiativeLevel } from './initiative.js';
 
 export type {
+  OccasionKind,
   SpontaneousKind,
   TriggerKind,
   TriggerSense,
@@ -43,6 +44,7 @@ export type {
   TurnTrigger,
 } from './turn.js';
 export {
+  OCCASION_KINDS,
   SPONTANEOUS_KINDS,
   TURN_TRIGGERS,
   isOwnTurnEntry,

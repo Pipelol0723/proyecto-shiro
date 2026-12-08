@@ -9,7 +9,7 @@
  */
 
 import { isOwnTurnEntry, isReminderEntry } from '@proyecto-shiro/core';
-import type { MemoryEntry, SpontaneousKind } from '@proyecto-shiro/core';
+import type { MemoryEntry, OccasionKind } from '@proyecto-shiro/core';
 
 /** Cuántos comentarios propios se le recuerdan al modelo. */
 export const OWN_COMMENTS_LIMIT = 3;
@@ -18,7 +18,7 @@ export const OWN_COMMENTS_LIMIT = 3;
 export const OWN_TURN_PROMPT =
   '(Nadie te ha escrito: este turno lo abres tú. Lee «Turno propio» en el contexto.)';
 
-export const TRIGGER_REASONS: Record<SpontaneousKind, string> = {
+export const TRIGGER_REASONS: Record<OccasionKind, string> = {
   greeting: 'el usuario acaba de abrir la app',
   return: 'el usuario vuelve tras un rato sin estar',
   silence: 'hace rato que nadie dice nada',
@@ -40,7 +40,7 @@ export function formatOwnTurn({
   kind,
   ownComments,
 }: {
-  kind: SpontaneousKind;
+  kind: OccasionKind;
   ownComments: readonly string[];
 }): string {
   const lines = [
