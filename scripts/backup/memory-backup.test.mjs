@@ -618,3 +618,13 @@ test('la marca cubre también la instantánea pública, incluso cuando está vac
   assert.equal((await checkBackup(out)).publicTurns, 0);
   assert.equal(existsSync(join(out, 'snapshot.json')), false);
 });
+
+test('una copia con la misma memoria en los dos almacenes no se da por hecha', () => {
+  const privatePath = join(work, 'repetida.db');
+  openMemory(privatePath).close();
+  const out = join(work, 'repetida-copia');
+  const taken = cli(['snapshot', '--db', privatePath, '--out', out, '--public-db', privatePath]);
+  assert.equal(taken.code, 1);
+  assert.match(taken.err, /comparten un id de mensaje/);
+  assert.deepEqual(readdirSync(out), []);
+});

@@ -578,3 +578,13 @@ test('la memoria que el script copia por defecto es la del servidor de desarroll
 test('el script no depende de funciones que se pierden al lanzarlo desde PowerShell 7', () => {
   assert.doesNotMatch(readFileSync(SCRIPT, 'utf8'), /Get-FileHash/);
 });
+
+test('la memoria pública se busca con el nombre de la privada acabado en -public', { skip }, () => {
+  const db = makeMemory('otro-nombre', 1, 'shiro.db');
+  makeMemory('otro-nombre', 2, 'shiro-public.db');
+  const destination = join(work, 'otro-nombre-destino');
+  mkdirSync(destination);
+  const { code, output } = run(['-MemoryDb', db, '-Destination', destination]);
+  assert.equal(code, 0, output);
+  assert.equal(onlyCopy(destination).manifest.publicMemory.turns, 2);
+});
