@@ -420,3 +420,14 @@ Enmienda, implementada en el mismo PR. La anuncia el [ADR 0037](0037-memoria-con
 - **La entrada de partida y las filas se leen del mismo estado de la base**, en una sola transacción.
 - **Letta no gana filtros.** El recuerdo por parecido sigue igual.
 - **Nadie la usa todavía:** su primer uso es el repaso, en ME-2.
+
+## Nota 2026-12-07 (3) — vaciar la memoria borra también apuntes (ME-2)
+
+Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y que cumple su §9.
+
+- **Qué se borra.** `clear`, con periodo o sin él, borra en SQLite los turnos y, en la misma operación, los apuntes **creados o cambiados** desde ese instante: un apunte antiguo que se corrigió o se cerró con algo de lo borrado se borra entero. Sin periodo se borran todos.
+- **Una sola operación.** Turnos y apuntes van en la misma transacción: si falla, no se borra nada. Por eso el almacén de apuntes comparte la conexión de la memoria local.
+- **Caducar no es cambiar.** Un apunte al que solo se le pasó el plazo (un tema a los 30 días sin cambios, una fecha al tercer día) cambia de estado sin que se mueva su fecha de cambio, así que un vaciado reciente no se lo lleva.
+- **El repaso no se queda apuntando a algo borrado.** Hasta dónde llegó el repaso se guarda junto a los apuntes. Si la entrada en la que se quedó cae en el borrado, el repaso sigue desde el momento del vaciado: todo lo posterior a ella también se borró. Al vaciarlo todo pasa lo mismo.
+- **Lo que no cambia.** El recuento previo (`memory:clear-previewed`) y `memory:cleared` siguen hablando solo de turnos: los apuntes no se cuentan. El resto del contrato del vaciado con dos almacenes es de ME-4.
+- Las copias de seguridad ya hechas conservan los apuntes borrados, igual que los turnos.
