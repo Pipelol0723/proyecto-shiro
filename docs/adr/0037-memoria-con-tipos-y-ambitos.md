@@ -1,6 +1,6 @@
 # ADR 0037: Memoria con tipos y ámbitos — apuntes y memoria pública
 
-- **Status**: Accepted (en curso: ME-1 hecho)
+- **Status**: Accepted (en curso: ME-1 y ME-2 hechos)
 - **Fecha**: 2026-12-07
 - **Decidido por**: Pipelol0723
 
@@ -334,3 +334,59 @@ Lo que este ADR no fijaba y decidió el agente al implementarlo:
 - **Los límites de un periodo se comparan como instantes**, no como texto.
 
 Sin probar con la app real: son tests sobre SQLite en archivos temporales. La migración se ha probado con bases de prueba, no con la memoria real del dueño.
+
+## Nota 2026-12-08 — ME-2 queda hecho
+
+Shiro apunta. En nueve PR (#276 a #284): el almacén y la caducidad (§2), los eventos (§10), el repaso (§3), los apuntes en los turnos del dueño (§4) y la lista en la app con el borrado (§9). Las enmiendas que el §12 pedía a este paso están en la nota (3) del 2026-12-07 del [ADR 0017](0017-memoria-persistente-local-y-letta.md), en la del 2026-12-08 del [ADR 0036](0036-turnos-propios-e-iniciativa.md) y en la fila SEC-20 de la [revisión de seguridad](../security-review-2026-07.md).
+
+Lo que este ADR no fijaba y decidió el agente al implementarlo:
+
+**El almacén**
+
+- **`NoteStore` vive en `packages/core`** y comparte la conexión de la memoria local, no en `core-host` como apuntaban las notas de implementación: así los cambios del repaso y su marca van en una sola operación, y vaciar la memoria borra turnos y apuntes juntos.
+- **Los límites son constantes del código**, no ajustes: 50 apuntes abiertos, 200 caracteres, dos años vista y 20 mensajes de origen por apunte.
+- **Una fecha se acepta desde dos días antes de hoy**, que es lo que dura abierta.
+- **La caducidad no cuenta como cambio:** no mueve `updated_at`.
+- **Una fecha anual guarda el día que se dijo**; a qué año toca se calcula al leerla.
+- **«Se descarta si Shiro lo sacó dos veces»** (§2) queda para ME-3: hasta entonces nadie saca apuntes.
+- **El recuento previo al vaciado cuenta solo turnos.** Los apuntes del periodo se borran igual; enseñar cuántos son queda para el contrato del vaciado de ME-4.
+- **Si leer los apuntes falla**, se anuncia una lista vacía y queda en el log.
+
+**El repaso**
+
+- **El modelo no ve identificadores:** los mensajes y los apuntes le llegan con alias (`m1`, `n1`…) que el servidor traduce. Un cambio sobre un apunte que no existe se rechaza; un mensaje de origen que no existe se ignora.
+- **Cada mensaje se corta a 1200 caracteres, y de cada respuesta se leen 12 cambios como mucho.**
+- **La marca de «no se repasa»** es `metadata.unreviewable` en la respuesta de un turno que usó herramientas. Las respuestas anteriores no la llevan; no importa, porque el repaso empieza en la activación.
+- **Un repaso por pausa**, salga como salga: lo que falla o no cupo se retoma en la pausa siguiente.
+- **El tope de gasto solo se mira con el modelo de la nube.**
+- **Un fallo al leer la memoria no cuenta** para los tres fallos: no hay lote al que atribuirlo.
+- **El log lleva la clase del error y su código de estado, nunca su mensaje**, que puede citar la conversación.
+- **Agotar el plazo no aborta la petición:** se deja acabar para anotar su gasto, y mientras siga viva no se lanza otra. Ni un turno ni un vaciado la abortan; apagar el servidor, sí.
+- **Borrar un apunte desde la app corta la pasada en marcha**, que trabajaba con una lista que ya no vale.
+- **La lista se anuncia también cuando caduca un apunte** al empezar una pasada que llega a leer mensajes.
+- **El arranque devuelve el motor** (`review`) en su resultado, para que un test o una demostración den un tic sin esperar al reloj.
+
+**Los turnos**
+
+- **Cuáles cinco:** primero las fechas de los próximos 7 días y de los 2 anteriores (las que siguen abiertas); el resto, por importancia y después por el cambio más reciente.
+- **El bloque lleva un rótulo** que pide tenerlos presentes y no sacarlos si no vienen a cuento.
+
+**La app**
+
+- **El cliente desconfía del anuncio** (`notes:reported`): si no trae una lista lo ignora, y de la lista se queda con lo que tiene forma de apunte abierto.
+- **Orden de la lista:** primero las fechas, de la más próxima a la más lejana (una anual, por la próxima vez que cae); después los temas, el cambiado más recientemente primero. A igualdad, el orden del servidor.
+- **Al borrar, el apunte sigue en la lista**, con su botón en «Borrando…», hasta que el servidor anuncia otra lista. Cualquier lista nueva lo devuelve a «Borrar».
+- **La lista se conserva al reiniciar la conversación** en el cliente, como el nivel de iniciativa: el servidor solo la repite al conectar y cuando cambia.
+- **La app no enseña todavía de qué mensajes salió cada apunte** (`source_ids`), aunque se guardan.
+
+Límites conocidos:
+
+- **El contador de fallos vive en memoria.** Si el servidor se reinicia, un lote que hace fallar al modelo empieza la cuenta de nuevo; con reinicios muy seguidos se reintentaría en cada arranque hasta que sus mensajes cumplan 7 días.
+- **Al apagar, el repaso se corta sin esperar a que suelte.** Si había una petición al modelo en marcha, se aborta: lo que llevara gastado puede quedar sin anotar y puede salir un aviso en el log. No se pierde ningún apunte, porque nada se aplica después del corte.
+- **Con el tope de gasto alcanzado, el servidor vuelve a mirar el tope en cada vuelta de cinco segundos** mientras quede algo por repasar, en vez de esperar al mes siguiente.
+- **La app se entera de que un apunte caducó en el anuncio siguiente**, no en el momento: al conectar, al borrar uno, al vaciar la memoria o cuando un repaso llega a leer mensajes nuevos. Con la app abierta de un día para otro y sin hablar, un apunte caducado sigue en la lista hasta entonces. En los turnos no entra: ahí la caducidad se mira cada vez.
+- **El repaso empieza a contar en su primera pasada, no al arrancar.** La primera vez que se activa, lo dicho antes de esa pasada queda sin repasar: son los cinco segundos del primer tic, o la primera conversación entera si el dueño habla antes de ese tic.
+- **La calidad de lo que apunta está probada una vez**, con el modelo de la nube (`claude-sonnet-4-6`) y una conversación inventada de doce mensajes: apuntó las dos fechas y el tema, dejó fuera el relleno, y en la pausa siguiente cerró la fecha resuelta y corrigió el tema. No hay una evaluación con conversaciones reales, ni ninguna prueba con el modelo local.
+- **Coste:** la primera pasada fueron unos 1 900 tokens de entrada y 230 de salida, y la segunda, 1 700 y 140. Una llena (40 mensajes de 1200 caracteres) rondaría los 14 000 de entrada.
+
+Cómo se probó: los tests de cada pieza; un test del arranque que, con el repaso en la nube y en local, da un turno, espera la pausa y comprueba que el modelo que toca recibe una sola petición, que el apunte queda abierto y que se anuncia; y la app en el navegador contra el servidor de verdad con modelos de mentira, donde un mensaje acabó apuntado y a la vista en Setup → Apuntes sin recargar. **Sin probar con la app real del dueño.**
