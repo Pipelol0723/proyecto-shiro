@@ -319,3 +319,16 @@ initiative:
   # Tope mensual en dólares de lo que Shiro gasta por iniciativa propia.
   # Los turnos del dueño no se bloquean nunca.
   monthly_cap_usd: 10
+
+notes:
+  # Quién repasa la conversación en las pausas para apuntar temas y fechas a
+  # los que volver (ADR 0037 §3): cloud, local o none (no apunta ni gasta).
+  # Funciona también con la iniciativa apagada. Con cloud, cada repaso manda
+  # al proveedor del modelo hasta 40 mensajes de la conversación privada,
+  # también los que contestó el modelo local. Su gasto cuenta para el tope
+  # mensual de Shiro (initiative.monthly_cap_usd).
+  reviewer: cloud
+  # Minutos sin ningún turno para que empiece un repaso.
+  # review_after_minutes: 10
+  # Segundos de espera para la respuesta del modelo.
+  # review_timeout_seconds: 60

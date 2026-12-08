@@ -50,6 +50,7 @@ import {
   InitiativeStore,
   MemoryManager,
   parseInitiativeConfig,
+  parseNotesConfig,
   registerFsTools,
   registerReminderTools,
   registerShellTool,
@@ -76,6 +77,7 @@ import { checkSystemHealth, resolveHealthTargets } from './health/system-health.
 import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
 import { wireNotes } from './notes/wire-notes.js';
+import { createReviewRunner, type ReviewRunner } from './notes/review-runner.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { createVoiceActivity } from './presence/voice-activity.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
@@ -144,6 +146,8 @@ export interface BootstrapResult {
   triggers: Triggers;
   /** Para pruebas y demos: permite dar un tic. Falta si no se pudo abrir la tabla. */
   reminders?: ReminderRunner;
+  /** Para pruebas y demos: permite dar un tic. Falta con `notes.reviewer: none`. */
+  review?: ReviewRunner;
   /** Cierra todo limpiamente — útil para tests y para SIGINT en server. */
   shutdown: () => Promise<void>;
 }
@@ -169,6 +173,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // `initiative:` mal escrito el servidor no arranca. Una errata ahí podría
   // dejar encendido algo que el dueño apagó (ADR 0036 §8).
   const initiativeSettings = parseInitiativeConfig(options.config.initiative);
+  const notesSettings = parseNotesConfig(options.config.notes);
   const logger = options.logger ?? new Logger();
   const child = logger.child({ module: 'bootstrap' });
 
@@ -345,9 +350,11 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
 
   // 4c bis. Borrar memoria a petición del dueño (P-11b): recuento y, con su
   //     ficha, borrado. Ver `memory/clear-requests.ts`.
+  let review: ReviewRunner | undefined;
   const disposeMemoryClear = wireMemoryClear({
     bus,
     memory: memoryManager,
+    beforeClear: () => review?.stop() ?? Promise.resolve(),
     ...(reminderStore !== undefined ? { reminders: reminderStore } : {}),
     logger: child,
     userId: snapshotUserId,
@@ -546,6 +553,25 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   //    mensajes del dueño y los avisos del sistema.
   const modulesWithTtsChain = { ...modules, tts: ttsChain };
   const turns = createTurnQueue({ bus, logger });
+  if (notesSettings.reviewer !== 'none') {
+    review = createReviewRunner({
+      bus,
+      notes: memoryManager.notes,
+      query: (filter) => memoryManager.query(filter),
+      reviewer: notesSettings.reviewer,
+      llm: notesSettings.reviewer === 'local' ? modules.llmLocal : modules.llmCloud,
+      queueIdle: () => turns.idle(),
+      capStatus: () => usageMeter?.capStatus() ?? 'unknown',
+      ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
+      idleMs: notesSettings.review_after_minutes * 60_000,
+      timeoutMs: notesSettings.review_timeout_seconds * 1000,
+      userId: snapshotUserId,
+      logger,
+      onChanged: () => {
+        void notes.announce();
+      },
+    });
+  }
   const disposeFlow = wireConversationFlow({
     bus,
     modules: modulesWithTtsChain,
@@ -675,6 +701,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     // o una vuelta encuentran la cola ocupada (ADR 0036 §6).
     reminders?.tick();
     triggers.tick();
+    review?.tick();
   }, TRIGGER_TICK_MS);
   triggerTicker.unref();
 
@@ -748,6 +775,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
 
   const shutdown = async (): Promise<void> => {
     clearInterval(triggerTicker);
+    review?.dispose();
     reminders?.dispose();
     triggers.dispose();
     spontaneous.dispose();
@@ -803,6 +831,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     ownTurn,
     triggers,
     ...(reminders !== undefined ? { reminders } : {}),
+    ...(review !== undefined ? { review } : {}),
     shutdown,
   };
 }
