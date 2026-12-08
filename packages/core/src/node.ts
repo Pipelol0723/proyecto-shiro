@@ -54,6 +54,8 @@ export type {
 } from './modules/memory/public-memory-config.js';
 export { InitiativeStore } from './initiative/initiative-store.js';
 export type { InitiativePacing, InitiativeStoreOptions } from './initiative/initiative-store.js';
+export { PresenceStore } from './presence/presence-store.js';
+export type { PresenceStoreOptions } from './presence/presence-store.js';
 export {
   ReminderStore,
   ReminderLimitError,

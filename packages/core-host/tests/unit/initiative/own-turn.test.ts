@@ -312,7 +312,9 @@ describe('turno propio', () => {
       const reply = { text: `${voice} responde`, emotion: 'neutral', userId: 'u1' };
       const tag = { turnId, origin: 'shiro' };
 
-      expect(ctx.accepted.mock.calls).toEqual([[{ ...tag, userId: 'u1', trigger }]]);
+      expect(ctx.accepted.mock.calls).toEqual([
+        [{ ...tag, userId: 'u1', trigger, scope: 'private' }],
+      ]);
       expect(used.requests).toMatchObject([
         { text: OWN_TURN_PROMPT, allowSilent: true, systemPrompt: 'Shiro' },
       ]);

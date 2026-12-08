@@ -534,7 +534,9 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
 
     const turnId = responded[0]?.turnId;
     expect(turnId).toBeTruthy();
-    expect(accepted).toEqual([{ turnId, origin: 'user', userId: 'u1', messageId: 'm-1' }]);
+    expect(accepted).toEqual([
+      { turnId, origin: 'user', scope: 'private', userId: 'u1', messageId: 'm-1' },
+    ]);
     expect(ended).toEqual([{ turnId, origin: 'user', outcome: 'replied', userId: 'u1' }]);
   });
 

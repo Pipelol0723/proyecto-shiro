@@ -306,7 +306,7 @@ export interface EventMap {
    * El dueño duerme o despierta a Shiro, o pone su modo de actividad, desde
    * los controles de la app (ADR 0035 §7). De cliente a servidor. `activity`
    * solo viaja con la acción `activity`. El servidor atiende por ahora solo
-   * esa acción (ADR 0037 §6): dormir y despertar llegan con AV-4.
+   * esa acción (ADR 0037 §12): dormir y despertar llegan con AV-4.
    */
   'presence:set': {
     action: 'sleep' | 'wake' | 'activity';
