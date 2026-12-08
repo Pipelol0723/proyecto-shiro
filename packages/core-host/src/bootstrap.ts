@@ -553,6 +553,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     logger,
     simulationSpeed: options.simulationSpeed,
     memoryReads,
+    openNotes: () => notes.current(),
     turns,
     usage: usageMeter,
     ...(audioCache !== undefined ? { audioCache } : {}),
