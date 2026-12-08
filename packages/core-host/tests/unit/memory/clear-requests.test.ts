@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus, Logger, type EventMap } from '@proyecto-shiro/core';
+import { deferred } from '../../helpers/pipeline-fakes.js';
 import {
   memoryClearSince,
   wireMemoryClear,
@@ -21,6 +22,7 @@ function setup(
     count?: number;
     clearLocal?: () => { deleted: number; applied: Promise<void> };
     reminders?: MemoryClearOptions['reminders'];
+    beforeClear?: MemoryClearOptions['beforeClear'];
   } = {},
 ) {
   const logger = new Logger('error', { module: 'test' });
@@ -54,6 +56,7 @@ function setup(
     bus,
     memory,
     ...(options.reminders !== undefined ? { reminders: options.reminders } : {}),
+    ...(options.beforeClear !== undefined ? { beforeClear: options.beforeClear } : {}),
     logger,
     userId: USER,
     now: () => now,
@@ -93,6 +96,44 @@ describe('memoryClearSince', () => {
 });
 
 describe('wireMemoryClear', () => {
+  it('espera el corte del repaso después de validar la ficha y antes de borrar', async () => {
+    const stopped = deferred();
+    const started = deferred();
+    const beforeClear = vi.fn(() => {
+      started.resolve();
+      return stopped.promise;
+    });
+    const clear = vi.fn(() => 2);
+    const t = setup({ beforeClear, reminders: { clear } });
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+    await t.bus.emit('memory:clear', { token: 'otra-ficha', userId: 'me' });
+    expect(beforeClear).not.toHaveBeenCalled();
+
+    const clearing = t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+    await started.promise;
+    expect(clear).not.toHaveBeenCalled();
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
+    stopped.resolve();
+    await clearing;
+    expect(clear).toHaveBeenCalledOnce();
+    expect(t.memory.clearLocal).toHaveBeenCalledOnce();
+    expect(t.cleared).toHaveLength(1);
+  });
+
+  it('borra la memoria y los recordatorios aunque falle el corte del repaso', async () => {
+    const beforeClear = vi.fn().mockRejectedValue(new Error('no se pudo cortar'));
+    const clear = vi.fn(() => 2);
+    const t = setup({ beforeClear, reminders: { clear } });
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(beforeClear).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalledOnce();
+    expect(t.memory.clearLocal).toHaveBeenCalledOnce();
+    expect(t.cleared).toHaveLength(1);
+  });
+
   it.each(['all', 'today', 'week'] as const)(
     'borra los recordatorios antes de la memoria con alcance %s',
     async (scope) => {
