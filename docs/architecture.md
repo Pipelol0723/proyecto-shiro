@@ -225,6 +225,8 @@ acciones cuando el usuario actúa:
 | `MEMORY_CLEARED`        | `bus.on('memory:cleared')` — el dueño borró memoria: el chat pierde lo mismo                                                              | `memory:cleared`        |
 | `MEMORY_CLEAR_SENT`     | `bus.on('memory:clear')` — este cliente confirmó un borrado; si la respuesta se pierde, la instantánea de la reconexión sustituye al chat | `memory:clear`          |
 | `MEMORY_CLEAR_REJECTED` | `bus.on('memory:clear-rejected')` — el servidor lo rechazó sin borrar (salvo `failed`)                                                    | `memory:clear-rejected` |
+| `NOTES_REPORTED`        | `bus.on('notes:reported')` — los apuntes abiertos, al conectar y cuando cambian                                                           | `notes:reported`        |
+| (cliente origina)       | `bus.emit('notes:delete')` al borrar un apunte en Setup → Apuntes                                                                         | `notes:delete`          |
 
 > **Wiring voz → texto unificado**: `useCompanionState` re-emite
 > `user:message` al recibir `stt:transcribed` con texto no vacío. Así
@@ -661,7 +663,7 @@ graph LR
   usable devuelve `[]` rápido y el turno sigue solo con lo reciente. El
   mensaje que se está contestando no entra en su propio contexto. Hay además
   una lectura con filtros (`query`: por rol, por periodo, a partir de una
-  entrada y por origen), también de SQLite; la usará el repaso de los apuntes
+  entrada y por origen), también de SQLite; la usa el repaso de los apuntes
   ([ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md) §7).
 - **SQLite es el registro completo**, no un WAL que se vacía: los turnos no
   se borran solos. Su esquema lleva versión (`PRAGMA user_version`) y, si ya
@@ -669,8 +671,22 @@ graph LR
   2026-11-19 del ADR 0017. Desde la versión 2 trae además la tabla de apuntes
   (`notes`, [ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md)): la lleva
   `NoteStore`, que comparte la conexión de la memoria local, y vaciar la
-  memoria borra turnos y apuntes en la misma operación. El repaso que los
-  escribe todavía no está montado.
+  memoria borra turnos y apuntes en la misma operación.
+- **Los apuntes los escribe el repaso** (`packages/core-host/src/notes/`,
+  ADR 0037 §3), no el turno. `review-runner.ts` se mira en la vuelta de cinco
+  segundos del servidor: con la cola vacía, diez minutos sin turnos y algún
+  mensaje del dueño sin repasar, lee hasta 40 mensajes posteriores a su
+  marca, pide los cambios a un modelo (`notes.reviewer`: `cloud`, `local` o
+  `none`) sin el prompt del personaje y los aplica, ya validados, en la misma
+  operación que la marca nueva. Un turno, un vaciado de memoria o un apunte
+  borrado cortan la pasada, que se repite después. Con `cloud` la
+  conversación sale hacia el proveedor del modelo, también con la iniciativa
+  apagada, y el gasto cuenta para el tope de Shiro.
+- **Dónde se usan.** Los turnos privados del dueño llevan hasta cinco apuntes
+  abiertos en su contexto (`turn-notes.ts`). El servidor anuncia la lista a
+  los clientes con `notes:reported`, al conectar y cuando cambia, y borra uno
+  con `notes:delete` (`wire-notes.ts`); la app la enseña en Setup → Apuntes.
+  Que Shiro saque un apunte por su cuenta es del paso ME-3.
 - **Letta** se usa como _archival store_ semántico (no invocamos su flujo de
   agente; el LLM es nuestro). Los embeddings son **locales vía Ollama**.
 - **Auto-provisión**: si no hay `agent_id` configurado, el manager crea el
