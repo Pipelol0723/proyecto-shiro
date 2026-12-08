@@ -171,6 +171,11 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
       } catch {
         logger.warn('no se pudo cortar el repaso antes de borrar la memoria');
       }
+      // Mientras se cortaba el repaso pudo ponerse un modo público.
+      if (publicMode()) {
+        await bus.emit('memory:clear-rejected', { reason: 'public-mode', userId });
+        return;
+      }
     }
     try {
       // Los recordatorios van primero: si no se pueden borrar, la memoria
