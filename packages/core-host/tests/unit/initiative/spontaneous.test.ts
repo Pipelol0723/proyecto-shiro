@@ -1,6 +1,6 @@
-import { EventBus, Logger, type EventMap, type TurnOutcome } from '@proyecto-shiro/core';
+import { EventBus, Logger, type EventMap, type Note, type TurnOutcome } from '@proyecto-shiro/core';
 import { describe, expect, it, vi } from 'vitest';
-import type { Judge } from '../../../src/initiative/judge.js';
+import type { Judge, JudgeVerdict } from '../../../src/initiative/judge.js';
 import type { OwnTurn, OwnTurnResult } from '../../../src/initiative/own-turn.js';
 import { regulate } from '../../../src/initiative/regulator.js';
 import {
@@ -10,6 +10,19 @@ import {
   type SpontaneousSkip,
 } from '../../../src/initiative/spontaneous.js';
 import { deferred } from '../../helpers/pipeline-fakes.js';
+
+const note: Note = {
+  id: 'a1',
+  kind: 'topic',
+  text: 'Iba a probar la voz nueva',
+  state: 'open',
+  yearly: false,
+  importance: 'normal',
+  sourceIds: [],
+  createdAt: '2026-12-01T12:00:00Z',
+  updatedAt: '2026-12-01T12:00:00Z',
+  raiseCount: 0,
+};
 
 const hour = 60 * 60_000;
 const startTime = 10 * hour;
@@ -28,7 +41,16 @@ function setup() {
   const queueIdle = vi.fn(() => true);
   const presence = vi.fn(() => present);
   const voicePlaying = vi.fn(() => false);
-  const judge = { ask: vi.fn<Judge['ask']>().mockResolvedValue(true), dispose: vi.fn() };
+  const judge = {
+    ask: vi.fn<Judge['ask']>().mockResolvedValue(true),
+    verdict: vi.fn<Judge['verdict']>().mockResolvedValue('yes'),
+    dispose: vi.fn(),
+  };
+  const notes = {
+    pick: vi.fn<NonNullable<SpontaneousOptions['notes']>['pick']>().mockReturnValue(note),
+    refresh: vi.fn<NonNullable<SpontaneousOptions['notes']>['refresh']>().mockReturnValue(note),
+    defer: vi.fn<NonNullable<SpontaneousOptions['notes']>['defer']>(),
+  };
   const ownTurn = vi.fn<OwnTurn>().mockResolvedValue(replied);
   const store = {
     getPacing: vi.fn<PacingStore['getPacing']>().mockReturnValue({ unanswered: 0 }),
@@ -39,7 +61,7 @@ function setup() {
   const advance = (ms: number) => {
     time += ms;
   };
-  const start = (withStore = true) =>
+  const start = (withStore = true, withNotes = false) =>
     createSpontaneous({
       bus,
       regulation,
@@ -50,6 +72,7 @@ function setup() {
       judge,
       ownTurn,
       ...(withStore ? { store } : {}),
+      ...(withNotes ? { notes } : {}),
       logger,
       now: () => time,
     });
@@ -63,6 +86,7 @@ function setup() {
     store,
     ownTurn,
     judge,
+    notes,
     presence,
     voicePlaying,
     queueIdle,
@@ -269,6 +293,132 @@ describe('attempt', () => {
     turn.resolve(replied);
     await expect(attempt).resolves.toEqual(replied);
   });
+});
+
+describe('intento por un apunte', () => {
+  it.each([false, true])(
+    'conserva el juicio del silencio cuando no hay apunte (selector: %s)',
+    async (withNotes) => {
+      const { start, notes, judge, ownTurn } = setup();
+      notes.pick.mockReturnValue(undefined);
+      await expect(start(true, withNotes).attempt('silence')).resolves.toEqual(replied);
+      expect(notes.pick).toHaveBeenCalledTimes(withNotes ? 1 : 0);
+      expect(judge.ask.mock.calls).toEqual([['silence']]);
+      expect(judge.verdict).not.toHaveBeenCalled();
+      expect(ownTurn.mock.calls).toEqual([['silence']]);
+    },
+  );
+
+  it('elige con los tipos del regulador y abre el turno con el apunte refrescado', async () => {
+    const { start, notes, judge, ownTurn, regulation } = setup();
+    const fresh = { ...note, text: 'Ya probó la voz nueva, falta comentarla' };
+    const before = regulation();
+    const after = { ...before, kinds: new Set(['greeting', 'topic'] as const) };
+    notes.refresh.mockReturnValue(fresh);
+    judge.verdict.mockImplementationOnce(() => {
+      regulation.mockReturnValue(after);
+      return Promise.resolve('yes');
+    });
+
+    await expect(start(true, true).attempt('greeting')).resolves.toEqual(replied);
+    expect(notes.pick.mock.calls).toEqual([[before.kinds]]);
+    expect(judge.verdict.mock.calls).toEqual([[{ occasion: 'greeting', note }]]);
+    expect(notes.refresh.mock.calls).toEqual([[note, after.kinds]]);
+    expect(ownTurn.mock.calls).toEqual([[{ occasion: 'greeting', note: fresh }]]);
+    expect(judge.ask).not.toHaveBeenCalled();
+    expect(notes.defer).not.toHaveBeenCalled();
+  });
+
+  it('aplaza el apunte rechazado y consume la ocasión', async () => {
+    const { start, notes, judge, ownTurn, store } = setup();
+    judge.verdict.mockResolvedValue('no');
+    const spontaneous = start(true, true);
+
+    await expect(spontaneous.attempt('greeting')).resolves.toEqual({
+      opened: false,
+      reason: 'judge',
+    });
+    expect(notes.defer.mock.calls).toEqual([[note]]);
+    expect(notes.refresh).not.toHaveBeenCalled();
+    expect(ownTurn).not.toHaveBeenCalled();
+    expect(store.recordAttemptEnd.mock.calls).toEqual([[startTime]]);
+    expect(spontaneous.check('greeting')).toBe('interval');
+  });
+
+  it.each(['greeting', 'return', 'silence'] as const)(
+    'si el juicio no está disponible en %s, conserva las reglas de la ocasión',
+    async (occasion) => {
+      const { start, notes, judge, ownTurn, store } = setup();
+      judge.verdict.mockResolvedValue('unavailable');
+      await expect(start(true, true).attempt(occasion)).resolves.toEqual(
+        occasion === 'silence' ? { opened: false, reason: 'judge' } : replied,
+      );
+      expect(judge.verdict.mock.calls).toEqual([[{ occasion, note }]]);
+      expect(judge.ask).not.toHaveBeenCalled();
+      expect(notes.refresh).not.toHaveBeenCalled();
+      expect(notes.defer).not.toHaveBeenCalled();
+      expect(store.recordAttemptEnd.mock.calls).toEqual([[startTime]]);
+      if (occasion === 'silence') expect(ownTurn).not.toHaveBeenCalled();
+      else expect(ownTurn.mock.calls).toEqual([[occasion]]);
+    },
+  );
+
+  it('descarta el apunte si deja de tocarle al refrescarlo', async () => {
+    const { start, notes, ownTurn } = setup();
+    notes.refresh.mockReturnValue(undefined);
+
+    await expect(start(true, true).attempt('greeting')).resolves.toEqual({
+      opened: false,
+      reason: 'stale',
+    });
+    expect(ownTurn).not.toHaveBeenCalled();
+    expect(notes.defer).not.toHaveBeenCalled();
+  });
+
+  it.each(['yes', 'unavailable'] as const)(
+    'descarta el intento si el dueño habla antes del veredicto %s',
+    async (verdict) => {
+      const { start, notes, judge, ownTurn, accept, store } = setup();
+      const pending = deferred<JudgeVerdict>();
+      judge.verdict.mockReturnValue(pending.promise);
+      const attempt = start(true, true).attempt('greeting');
+      await accept('user');
+      pending.resolve(verdict);
+
+      await expect(attempt).resolves.toEqual({ opened: false, reason: 'stale' });
+      expect(notes.refresh).not.toHaveBeenCalled();
+      expect(notes.defer).not.toHaveBeenCalled();
+      expect(ownTurn).not.toHaveBeenCalled();
+      expect(store.recordAttemptEnd.mock.calls).toEqual([[startTime]]);
+    },
+  );
+
+  it('vuelve a comprobar las reglas de la ocasión tras el juicio', async () => {
+    const { start, notes, judge, presence, ownTurn } = setup();
+    const pending = deferred<JudgeVerdict>();
+    judge.verdict.mockReturnValue(pending.promise);
+    const attempt = start(true, true).attempt('greeting');
+    presence.mockReturnValue({ ...present, composing: true });
+    pending.resolve('yes');
+
+    await expect(attempt).resolves.toEqual({ opened: false, reason: 'composing' });
+    expect(notes.refresh).not.toHaveBeenCalled();
+    expect(ownTurn).not.toHaveBeenCalled();
+  });
+
+  it.each(['silent', 'replied', 'failed', 'cancelled'] as const)(
+    'solo aplaza el apunte si el turno acaba en silencio (%s)',
+    async (outcome) => {
+      const { start, notes, ownTurn } = setup();
+      const fresh = { ...note, text: 'Probar la voz nueva mañana' };
+      notes.refresh.mockReturnValue(fresh);
+      ownTurn.mockResolvedValue({ ...replied, outcome });
+
+      await expect(start(true, true).attempt('greeting')).resolves.toEqual({ ...replied, outcome });
+      if (outcome === 'silent') expect(notes.defer.mock.calls).toEqual([[fresh]]);
+      else expect(notes.defer).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('pacing', () => {
