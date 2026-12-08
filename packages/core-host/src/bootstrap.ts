@@ -78,6 +78,7 @@ import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
 import { wireNotes } from './notes/wire-notes.js';
 import { createReviewRunner, type ReviewRunner } from './notes/review-runner.js';
+import { createNoteRaiser } from './notes/note-raiser.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { createVoiceActivity } from './presence/voice-activity.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
@@ -586,7 +587,13 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   });
 
   // 7b. El turno propio (ADR 0036 §7): lo que Shiro dice sin que le escriban.
-  //     Pasa por la misma cola. Lo llaman los disparos del paso 7c.
+  //     Pasa por la misma cola. Lo llaman los disparos del paso 7c, que le
+  //     pasan un apunte cuando a alguno le toca (ADR 0037 §5).
+  const noteRaiser = createNoteRaiser({
+    current: () => notes.current(),
+    store: memoryManager.notes,
+    logger,
+  });
   const ownTurn = createOwnTurn({
     bus,
     turns,
@@ -605,6 +612,12 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     simulationSpeed: options.simulationSpeed ?? 1,
     logger,
     ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
+    // El apunte cuenta como sacado en cuanto el turno entrega su texto. La
+    // lista que tiene la app lleva esa cuenta: se le manda otra vez.
+    onNoteRaised: (note) => {
+      noteRaiser.markRaised(note);
+      void notes.announce();
+    },
   });
 
   // 7c. Los disparos (ADR 0036 §3, §5 y §6).
@@ -629,6 +642,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     voicePlaying: () => voiceActivity.playing(),
     judge,
     ownTurn,
+    notes: noteRaiser,
     ...(initiativeStore !== undefined ? { store: initiativeStore } : {}),
     logger,
   });
