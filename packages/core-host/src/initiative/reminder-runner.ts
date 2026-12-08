@@ -111,6 +111,9 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
       const finishedAt = now();
       const saidIds = new Set(said.map(({ id }) => id));
       // Cortado por el modo público: nadie paró la voz, la cortó el servidor.
+      // Se mira el modo de ahora, que es lo que hay: si el dueño lo puso y lo
+      // quitó antes de este punto, el corte cuenta como suyo. Lo dicho se da
+      // por oído y lo demás espera otra llegada; no se pierde nada.
       const cutByMode = outcome === 'cancelled' && publicMode();
       for (const { id } of said) {
         record(id, () => {

@@ -502,4 +502,20 @@ describe('wireMemoryClear — almacén público y modo público (ADR 0037 §9)',
     expect(beforeClear).not.toHaveBeenCalled();
     expect(t.memory.clearLocal).not.toHaveBeenCalled();
   });
+
+  it('si el modo público se pone mientras se corta el repaso, no borra nada', async () => {
+    const mode = { public: false };
+    const beforeClear = vi.fn(() => {
+      mode.public = true;
+      return Promise.resolve();
+    });
+    const t = setup({ beforeClear, extra: { publicMode: () => mode.public } });
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(t.rejected).toEqual([{ reason: 'public-mode', userId: USER }]);
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
+    expect(t.cleared).toEqual([]);
+  });
 });
