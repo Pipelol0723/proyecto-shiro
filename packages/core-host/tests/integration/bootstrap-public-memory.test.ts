@@ -10,7 +10,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CharacterSchema,
   EventBus,
@@ -30,7 +30,7 @@ import { MemoryManager, PublicMemoryConfigError } from '@proyecto-shiro/core/nod
 import { WebSocket } from 'ws';
 import { parse as parseYaml } from 'yaml';
 import { bootstrap, type BootstrapResult } from '../../src/bootstrap.js';
-import { makeFakeLLM, makeFakeRouter, type FakeLLM } from '../helpers/pipeline-fakes.js';
+import { deferred, makeFakeLLM, makeFakeRouter, type FakeLLM } from '../helpers/pipeline-fakes.js';
 
 const FIXTURE_YAML = `
 version: 1
@@ -215,6 +215,23 @@ describe('arranque con memoria pública y modo de actividad', () => {
     expect(again.server.transport.port).toBe(port);
   });
 
+  it('con los dos almacenes en el mismo archivo no arranca', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-public-'));
+    tempDirs.push(dataDir);
+    const dbPath = join(dataDir, 'memory.db').replaceAll('\\', '/');
+    const sameFile = makeConfig({
+      yaml: (yaml) =>
+        yaml
+          .replace(`db_path: ':memory:'`, `db_path: '${dbPath}'`)
+          .replace(
+            `agent_id: 'test-agent-public'`,
+            `agent_id: 'test-agent-public'\n        db_path: '${dbPath}'`,
+          ),
+    });
+
+    await expect(start(sameFile)).rejects.toThrow(/apuntan al mismo archivo/);
+  });
+
   it('con el modo de directo el turno es público: no ve lo privado y se guarda aparte', async () => {
     const { server, local } = await start();
     const privateMemory = privateMemoryOf(server);
@@ -327,7 +344,35 @@ describe('arranque con memoria pública y modo de actividad', () => {
     }
   });
 
-  it('el modo sobrevive a un reinicio y el almacén público tiene su propio archivo', async () => {
+  it('un historial privado que aún se leía al poner el modo de directo ya no se manda', async () => {
+    const { server } = await start();
+    const client = await connect(server);
+    await client.say('Mi clave del wifi es tulipán');
+    const privateMemory = privateMemoryOf(server);
+    const readRecent = privateMemory.getRecent.bind(privateMemory);
+    const gate = deferred();
+    const slowRead = vi.spyOn(privateMemory, 'getRecent').mockImplementation(async (...args) => {
+      await gate.promise;
+      return readRecent(...args);
+    });
+    try {
+      // Se conecta en privado y su historial se queda a medio leer.
+      const late = await connect(server);
+      await client.setMode('streaming');
+      await waitFor(() => late.snapshots.at(-1)?.scope === 'public');
+
+      gate.resolve();
+      // Un turno entero después, lo que fuera a llegar ya llegó.
+      await client.say('Hola, chat');
+
+      expect(late.snapshots.map(({ scope }) => scope)).toEqual(['public']);
+    } finally {
+      gate.resolve();
+      slowRead.mockRestore();
+    }
+  });
+
+  it('el modo sobrevive a un reinicio: quien conecta recibe solo lo público, que tiene su propio archivo', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'shiro-bootstrap-public-'));
     tempDirs.push(dataDir);
     const dbPath = join(dataDir, 'memory.db').replaceAll('\\', '/');
@@ -335,7 +380,13 @@ describe('arranque con memoria pública y modo de actividad', () => {
       yaml: (yaml) => yaml.replace(`db_path: ':memory:'`, `db_path: '${dbPath}'`),
     });
     const first = await start(config);
+    const now = new Date();
+    privateMemoryOf(first.server).notes.apply(
+      [{ op: 'open', kind: 'date', text: 'Examen de redes.', dueOn: localDay(now) }],
+      { today: localDay(now), now },
+    );
     const client = await connect(first.server);
+    await client.say('Mi clave del wifi es tulipán');
     await client.setMode('streaming');
     await client.say('Hola, chat');
     for (const open of clients.splice(0)) await open.close();
@@ -347,8 +398,9 @@ describe('arranque con memoria pública y modo de actividad', () => {
     const again = await connect(second.server);
 
     expect(again.changed[0]).toMatchObject({ activity: 'streaming', scope: 'public' });
-    await waitFor(() => again.snapshots.length > 0);
-    expect(again.snapshots[0]?.scope).toBe('public');
+    await waitFor(() => again.snapshots.length > 0 && again.reported.length > 0);
+    expect(again.snapshots.map(({ scope }) => scope)).toEqual(['public']);
     expect(texts(again.snapshots[0]?.entries ?? [])).toEqual(['Hola, chat', 'Vale.']);
+    expect(again.reported.map(({ notes }) => notes)).toEqual([[]]);
   });
 });

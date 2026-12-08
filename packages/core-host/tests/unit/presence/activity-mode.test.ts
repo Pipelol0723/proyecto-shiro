@@ -115,6 +115,24 @@ describe('modo de actividad', () => {
     expect(log).toEqual(['cancel', 'changed streaming public', 'scope public']);
   });
 
+  it('un anuncio pedido con el corte a medias no confirma el modo público antes de tiempo', async () => {
+    const cancelGate = deferred();
+    const { activity, changed, log, set } = setup({ cancelGate });
+
+    const setting = set('streaming');
+    await vi.waitFor(() => {
+      expect(log).toEqual(['cancel']);
+    });
+    // Un cliente que se conecta ahora pide el anuncio, y el anuncio llega a todos.
+    await activity.announce();
+    expect(changed).toEqual([]);
+
+    cancelGate.resolve();
+    await setting;
+
+    expect(log).toEqual(['cancel', 'changed streaming public', 'scope public']);
+  });
+
   it('un modo que no es público se anuncia sin cortar nada ni cambiar de ámbito', async () => {
     const { activity, log, cancelPrivateTurns, onScopeChanged, set } = setup();
 
