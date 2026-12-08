@@ -72,6 +72,8 @@ modules:
       drainer:
         interval_ms: 60000
         batch_size: 10
+      public:
+        agent_id: 'test-agent-public'
   avatar:
     active: Live2DAvatar
     config: {}
