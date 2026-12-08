@@ -25,6 +25,7 @@ import type {
   LLMTier,
   LoadedModules,
   MemoryEntry,
+  Note,
 } from '@proyecto-shiro/core';
 import { wireConversationFlow } from '../../src/pipeline/conversation-flow.js';
 import { AudioCache } from '../../src/audio/audio-cache.js';
@@ -579,6 +580,95 @@ describe('wireConversationFlow', () => {
     const moment =
       'Datos del momento (tenlos en cuenta; no los menciones si no vienen a cuento):\n' +
       '- Ahora: viernes, 4 de diciembre de 2026, 00:12.';
+
+    const exam: Note = {
+      id: 'examen',
+      kind: 'date',
+      text: 'Tiene un examen',
+      state: 'open',
+      dueOn: '2026-12-04',
+      yearly: false,
+      importance: 'normal',
+      sourceIds: [],
+      createdAt: '2026-12-01T12:00:00.000Z',
+      updatedAt: '2026-12-01T12:00:00.000Z',
+      raiseCount: 0,
+    };
+    const notesBlock =
+      'Apuntes tuyos sobre lo pendiente con el usuario (tenlos presentes; no los saques si no vienen a cuento):\n' +
+      '- Fecha, viernes 4 de diciembre (hoy): Tiene un examen';
+    const readError = new Error('falló la lectura de apuntes');
+
+    it.each([
+      {
+        name: 'incluye los apuntes entre la memoria y el momento',
+        openNotes: () => [exam],
+        expectedBlock: notesBlock,
+      },
+      {
+        name: 'con la lista vacía conserva el contexto anterior',
+        openNotes: () => [],
+        expectedBlock: '',
+      },
+      {
+        name: 'si falla la lectura, advierte y contesta con el contexto anterior',
+        openNotes: () => {
+          throw readError;
+        },
+        expectedBlock: '',
+        expectedError: readError,
+      },
+    ])('$name', async ({ openNotes, expectedBlock, expectedError }) => {
+      const bus = new EventBus<EventMap>({ logger: makeLogger() });
+      const logger = makeLogger();
+      const child = logger.child({ module: 'ConversationFlow' });
+      vi.spyOn(logger, 'child').mockReturnValue(child);
+      const warn = vi.spyOn(child, 'warn');
+      const generate = vi.fn<(req: LLMRequest) => Promise<LLMResponse>>().mockResolvedValue({
+        text: 'ok',
+        emotion: 'neutral',
+      });
+      const responded = vi.fn();
+      bus.on('llm:responded', responded);
+      const modules = makeModules({
+        llmLocal: { id: 'llm:spy', generate },
+        memory: makeMemory({
+          recent: [
+            {
+              id: 'previo',
+              role: 'assistant',
+              text: 'lo de antes',
+              timestamp: '2026-12-01T12:00:00.000Z',
+              userId: 'u1',
+            },
+          ],
+        }),
+      });
+      const dispose = wireConversationFlow({
+        bus,
+        modules,
+        systemPrompt: 'Eres Shiro.',
+        logger,
+        simulationSpeed: 0,
+        now: fixedNow,
+        openNotes,
+      });
+      onTestFinished(dispose);
+
+      await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+      const memoryBlock = 'Conversación reciente:\n- Shiro: lo de antes';
+      expect(generate).toHaveBeenCalledOnce();
+      expect(generate.mock.calls[0]?.[0].context).toBe(
+        [memoryBlock, expectedBlock, moment].filter(Boolean).join('\n\n'),
+      );
+      expect(responded).toHaveBeenCalledWith(expect.objectContaining({ text: 'ok' }));
+      if (expectedError !== undefined) {
+        expect(warn).toHaveBeenCalledWith('no se pudieron preparar los apuntes del turno', {
+          err: expectedError,
+        });
+      }
+    });
 
     it('persiste el user msg al recibir user:message', async () => {
       const bus = new EventBus<EventMap>({ logger: makeLogger() });

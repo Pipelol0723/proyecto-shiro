@@ -36,7 +36,12 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { classifyTurnFailure, isOwnTurnEntry, isReminderEntry } from '@proyecto-shiro/core';
+import {
+  classifyTurnFailure,
+  isOwnTurnEntry,
+  isReminderEntry,
+  localDay,
+} from '@proyecto-shiro/core';
 import type {
   EventMap,
   IEventBus,
@@ -46,10 +51,12 @@ import type {
   LoadedModules,
   Logger,
   MemoryEntry,
+  Note,
   TurnOrigin,
   TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
+import { formatTurnNotes, pickTurnNotes } from '../notes/turn-notes.js';
 import type { TurnUsage, UsageMeter } from '../usage/usage-meter.js';
 import { buildToolDefs, makeToolExecutor } from './tool-loop.js';
 import { TurnTiming, formatTurnTiming } from './turn-timing.js';
@@ -94,6 +101,8 @@ export interface WireConversationFlowOptions {
    * `MemoryManager.getPipelineConfig()`.
    */
   memoryReads?: MemoryReadsConfig;
+  /** Los apuntes abiertos, para el contexto del turno (ADR 0037 §4). Sin ella, el turno va sin apuntes. */
+  openNotes?: () => readonly Note[];
   /**
    * Cache de buffers de audio TTS + origin HTTP del server. Cuando se
    * pasa, el pipeline sintetiza con `modules.tts`, cachea el buffer y
@@ -145,6 +154,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     now = () => new Date(),
     simulationSpeed = 1,
     memoryReads = DEFAULT_MEMORY_READS,
+    openNotes,
     audioCache,
   } = options;
   const child = logger.child({ module: 'ConversationFlow' });
@@ -293,11 +303,20 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         fetchContext(modules.memory, payload.text, payload.userId, userEntryId, memoryReads, child),
       );
       if (cancelled()) return endCancelled();
+      const today = localDay(turnStartedAt);
+      let notesBlock = '';
+      try {
+        notesBlock = formatTurnNotes(pickTurnNotes(openNotes?.() ?? [], today), today);
+      } catch (err) {
+        child.warn('no se pudieron preparar los apuntes del turno', { err });
+      }
       const moment = formatMoment({
         now: turnStartedAt,
         lastOwnerMessageAt: previousOwnerMessageAt ?? lastOwnerMessageAt,
       });
-      const context = memoryContext === '' ? moment : `${memoryContext}\n\n${moment}`;
+      const context = [memoryContext, notesBlock, moment]
+        .filter((block) => block !== '')
+        .join('\n\n');
 
       // 3. LLM correspondiente responde. Si el tier es cloud y el slot cloud
       //    falla (típico: sin ANTHROPIC_API_KEY, rate limit o red), caemos a
