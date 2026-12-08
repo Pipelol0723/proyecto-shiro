@@ -10,16 +10,18 @@
  * dueño: al entrar en la cola se reconocen igual los mensajes escritos y los
  * dictados, que no siempre pasan por `user:message`.
  *
- * Solo hay un intento a la vez. Lo que no puede decirse en el momento se
- * descarta: en el bloque 1 los disparos espontáneos no llegan a pendientes.
+ * Solo hay un intento a la vez. Un apunte que no pudo decirse sigue abierto
+ * y se vuelve a mirar en la siguiente ocasión.
  */
 
 import type { EventMap, IEventBus, Logger, OccasionKind, TurnOutcome } from '@proyecto-shiro/core';
 import type { InitiativePacing, InitiativeStore } from '@proyecto-shiro/core/node';
+import type { NoteRaiser } from '../notes/note-raiser.js';
 import type { PresenceState } from '../presence/presence-tracker.js';
 import type { CapStatus } from '../usage/usage-meter.js';
 import type { Judge } from './judge.js';
 import type { OwnTurn, OwnTurnSkip } from './own-turn.js';
+import type { Motive } from './own-turn-context.js';
 import type { Regulation } from './regulator.js';
 import { spontaneousBlock, type SpontaneousBlock } from './spontaneous-rules.js';
 
@@ -28,7 +30,7 @@ const JUDGED_KINDS: ReadonlySet<OccasionKind> = new Set(['silence']);
 /**
  * Por qué un disparo espontáneo no llegó a abrir turno. A los motivos del
  * turno propio y de las reglas se suman tres: `running` (ya hay un intento en
- * marcha), `judge` (el juicio dijo que no) y `stale` (el dueño dijo algo
+ * marcha), `judge` (el juicio no dio paso al turno) y `stale` (el motivo dejó de valer
  * mientras se esperaba el juicio).
  */
 export type SpontaneousSkip = OwnTurnSkip | SpontaneousBlock | 'judge' | 'stale' | 'running';
@@ -50,6 +52,8 @@ export interface SpontaneousOptions {
   voicePlaying: () => boolean;
   judge: Judge;
   ownTurn: OwnTurn;
+  /** Los apuntes a los que les toca (ADR 0037 §5). Sin ella, no se saca ninguno. */
+  notes?: Pick<NoteRaiser, 'pick' | 'refresh' | 'defer'>;
   /** Dónde se guardan las cuentas entre arranques. Sin él, solo viven en memoria. */
   store?: PacingStore;
   logger: Logger;
@@ -80,6 +84,7 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     voicePlaying,
     judge,
     ownTurn,
+    notes,
     store,
     now = Date.now,
   } = options;
@@ -145,21 +150,43 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     return { opened: false, reason };
   }
 
-  async function openTurn(kind: OccasionKind): Promise<SpontaneousResult> {
+  async function openTurn(occasion: OccasionKind): Promise<SpontaneousResult> {
     let counted = false;
+    let motive: Motive = occasion;
     try {
-      if (JUDGED_KINDS.has(kind)) {
+      const note = notes?.pick(regulation().kinds);
+      if (notes !== undefined && note !== undefined) {
         counted = true;
-        if (!(await judge.ask(kind))) return { opened: false, reason: 'judge' };
-        // El juicio tarda. Si entretanto el dueño dijo algo, el motivo del
-        // disparo ya no vale; y pudo ponerse a escribir o irse.
+        const verdict = await judge.verdict({ occasion, note });
+        if (verdict === 'no') {
+          notes.defer(note);
+          return { opened: false, reason: 'judge' };
+        }
         if (ownerSpoke) return { opened: false, reason: 'stale' };
-        const reason = checkRules(kind);
+        const reason = checkRules(occasion);
+        if (reason !== undefined) return { opened: false, reason };
+
+        if (verdict === 'yes') {
+          const fresh = notes.refresh(note, regulation().kinds);
+          if (fresh === undefined) return { opened: false, reason: 'stale' };
+          motive = { occasion, note: fresh };
+        } else if (JUDGED_KINDS.has(occasion)) {
+          return { opened: false, reason: 'judge' };
+        }
+      } else if (JUDGED_KINDS.has(occasion)) {
+        counted = true;
+        if (!(await judge.ask(occasion))) return { opened: false, reason: 'judge' };
+        // Durante el juicio el dueño pudo hablar, ponerse a escribir o irse.
+        if (ownerSpoke) return { opened: false, reason: 'stale' };
+        const reason = checkRules(occasion);
         if (reason !== undefined) return { opened: false, reason };
       }
 
-      const result = await ownTurn(kind);
-      if (result.opened) counted = true;
+      const result = await ownTurn(motive);
+      if (result.opened) {
+        counted = true;
+        if (typeof motive !== 'string' && result.outcome === 'silent') notes?.defer(motive.note);
+      }
       return result;
     } finally {
       if (counted) recordAttemptEnd();

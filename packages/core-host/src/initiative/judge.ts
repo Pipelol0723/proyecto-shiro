@@ -5,20 +5,27 @@
  *
  * - Quién contesta lo elige `initiative.judge`: el modelo local, el de la nube
  *   o nadie (`none`: la respuesta es sí sin preguntar).
- * - Ante la duda, el fallo o la tardanza, la respuesta es no. `ask` no rechaza.
+ * - El veredicto distingue un «no» de una consulta no disponible. `ask` solo acepta un «sí».
  * - No lleva el prompt del personaje ni la opción de callar: solo sí o no.
  * - Su gasto se anota a nombre de Shiro, también si la respuesta llega tarde.
  *
- * Quien llama decide qué disparos lo necesitan (`silence` en el bloque 1).
+ * Quien llama decide qué motivos lo necesitan (el silencio y los apuntes).
  * Con `local`, el modelo local debe estar en marcha: si no contesta, Shiro no
  * comenta el silencio y queda un aviso en el log.
  */
 
-import type { ILLMModule, IMemoryModule, Logger, OccasionKind } from '@proyecto-shiro/core';
+import { localDay, type ILLMModule, type IMemoryModule, type Logger } from '@proyecto-shiro/core';
+import { formatNoteLine } from '../notes/turn-notes.js';
 import { fetchContext, type MemoryReadsConfig } from '../pipeline/conversation-flow.js';
 import { formatMoment } from '../pipeline/moment-context.js';
 import type { TurnUsage, UsageMeter } from '../usage/usage-meter.js';
-import { lastOwnComments, TRIGGER_REASONS } from './own-turn-context.js';
+import {
+  lastOwnComments,
+  motiveKind,
+  motiveOccasion,
+  TRIGGER_REASONS,
+  type Motive,
+} from './own-turn-context.js';
 
 export const JUDGE_SYSTEM_PROMPT =
   'Decides si Shiro, una compañera de IA con voz, dice algo ahora por su cuenta: nadie le ha escrito. ' +
@@ -26,12 +33,22 @@ export const JUDGE_SYSTEM_PROMPT =
   'Contesta en "text" solo «sí» o «no». Ante la duda, «no».';
 export const JUDGE_PROMPT = '¿Merece la pena que Shiro diga algo ahora por su cuenta?';
 
+export const JUDGE_NOTE_SYSTEM_PROMPT =
+  'Decides si Shiro, una compañera de IA con voz, saca ahora por su cuenta un apunte que tenía sobre algo pendiente con el usuario: nadie le ha escrito. ' +
+  'Mira el contexto: la hora, cuánto hace del último mensaje, de qué se hablaba, el apunte y lo último que dijo por su cuenta. ' +
+  'Di que no si ya se habló de ello, si ya está resuelto o si no es buen momento. ' +
+  'Contesta en "text" solo «sí» o «no». Ante la duda, «no».';
+export const JUDGE_NOTE_PROMPT =
+  '¿Sigue viniendo a cuento que Shiro saque ahora ese apunte por su cuenta?';
+
+/** `unavailable`: no se pudo preguntar o no llegó respuesta. */
+export type JudgeVerdict = 'yes' | 'no' | 'unavailable';
+
 export interface Judge {
-  /**
-   * ¿Merece la pena decir algo ahora por este disparo? No rechaza nunca:
-   * ante la duda, el fallo o la tardanza, la respuesta es no.
-   */
-  ask(kind: OccasionKind): Promise<boolean>;
+  /** El veredicto sobre ese motivo. No rechaza nunca. */
+  verdict(motive: Motive): Promise<JudgeVerdict>;
+  /** ¿Merece la pena? Solo si el veredicto es `yes`. */
+  ask(motive: Motive): Promise<boolean>;
   /** Corta la consulta que esté en marcha, si la hay. */
   dispose(): void;
 }
@@ -63,102 +80,118 @@ export function createJudge(options: JudgeOptions): Judge {
   let inFlight: AbortController | undefined;
   let disposed = false;
 
-  return {
-    async ask(kind) {
-      const verdict = (yes: boolean, reason?: string): boolean => {
-        logger.debug('veredicto del juicio previo', {
-          kind,
-          yes,
-          ...(reason !== undefined ? { reason } : {}),
-        });
-        return yes;
-      };
-      if (disposed) return verdict(false, 'cerrado');
-      if (mode === 'none') return verdict(true);
-      if (inFlight !== undefined) return verdict(false, 'consulta anterior en marcha');
-
-      const controller = new AbortController();
-      inFlight = controller;
-      const { signal } = controller;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let usage: TurnUsage | undefined;
-      let stopWaiting = (): void => undefined;
-      const stopped = new Promise<boolean>((resolve) => {
-        stopWaiting = () => resolve(false);
+  async function verdict(motive: Motive): Promise<JudgeVerdict> {
+    const kind = motiveKind(motive);
+    const note = typeof motive === 'string' ? undefined : motive.note;
+    const report = (result: JudgeVerdict, reason?: string): JudgeVerdict => {
+      logger.debug('veredicto del juicio previo', {
+        kind,
+        yes: result === 'yes',
+        ...(reason !== undefined ? { reason } : {}),
       });
-      signal.addEventListener('abort', stopWaiting, { once: true });
+      return result;
+    };
+    if (disposed) return report('unavailable', 'cerrado');
+    if (mode === 'none') return report('yes');
+    if (inFlight !== undefined) return report('unavailable', 'consulta anterior en marcha');
 
-      const request = (async () => {
-        try {
-          const { memoryContext, lastOwnerMessageAt, recent } = await fetchContext(
-            memory,
-            undefined,
-            userId,
-            undefined,
-            memoryReads,
-            logger,
-          );
-          if (signal.aborted) return false;
+    const controller = new AbortController();
+    inFlight = controller;
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let usage: TurnUsage | undefined;
+    let stopWaiting = (): void => undefined;
+    const stopped = new Promise<JudgeVerdict>((resolve) => {
+      stopWaiting = () => resolve('unavailable');
+    });
+    signal.addEventListener('abort', stopWaiting, { once: true });
 
-          const moment = formatMoment({
-            now: now(),
-            ...(lastOwnerMessageAt !== undefined ? { lastOwnerMessageAt } : {}),
-          });
-          const lines = ['Juicio previo a un turno propio:', `- Motivo: ${TRIGGER_REASONS[kind]}.`];
-          const comments = lastOwnComments(recent);
-          if (comments.length > 0) {
-            const quoted = comments.map((comment) => `«${comment}»`).join('; ');
-            lines.push(`- Lo último que dijo por su cuenta: ${quoted}.`);
-          }
-          const context = [memoryContext, moment, lines.join('\n')].filter(Boolean).join('\n\n');
-          usage = options.usage?.forTurn('shiro');
-          const turnUsage = usage;
-
-          // Como en hybrid-router.ts, agotar el plazo no aborta la petición:
-          // Ollama cancelaría la carga del modelo. Se espera a que acabe antes de lanzar otra.
-          timer = setTimeout(() => {
-            logger.warn('el modelo no contestó al juicio previo a tiempo', { kind, timeoutMs });
-            stopWaiting();
-          }, timeoutMs);
-          timer.unref();
-
-          const response = await llm.generate({
-            text: JUDGE_PROMPT,
-            systemPrompt: JUDGE_SYSTEM_PROMPT,
-            context,
-            userId,
-            signal,
-            ...(turnUsage !== undefined ? { onUsage: (call) => turnUsage.onLLM(call) } : {}),
-          });
-          return isYes(response.text);
-        } finally {
-          inFlight = undefined;
-        }
-      })();
-
-      const finish = async (): Promise<void> => {
-        try {
-          await usage?.finish();
-        } catch (err) {
-          logger.warn('no se pudo cerrar el gasto del juicio previo', { err, kind });
-        }
-      };
-      // El gasto se cierra con la petición real, aunque el veredicto ya se haya dado.
-      void request.then(
-        () => finish(),
-        () => finish(),
-      );
-
+    const request = (async (): Promise<JudgeVerdict> => {
       try {
-        const yes = await Promise.race([request, stopped]);
-        return verdict(!signal.aborted && yes);
-      } catch (err) {
-        if (!signal.aborted) logger.warn('falló el juicio previo al turno propio', { err, kind });
-        return verdict(false);
+        const { memoryContext, lastOwnerMessageAt, recent } = await fetchContext(
+          memory,
+          undefined,
+          userId,
+          undefined,
+          memoryReads,
+          logger,
+        );
+        if (signal.aborted) return 'unavailable';
+
+        const currentTime = now();
+        const moment = formatMoment({
+          now: currentTime,
+          ...(lastOwnerMessageAt !== undefined ? { lastOwnerMessageAt } : {}),
+        });
+        const lines = [
+          'Juicio previo a un turno propio:',
+          `- Motivo: ${TRIGGER_REASONS[motiveOccasion(motive)]}.`,
+        ];
+        if (note !== undefined) {
+          lines.push(
+            `- Apunte que Shiro quiere sacar ahora: ${formatNoteLine(note, localDay(currentTime))}`,
+          );
+        }
+        const comments = lastOwnComments(recent);
+        if (comments.length > 0) {
+          const quoted = comments.map((comment) => `«${comment}»`).join('; ');
+          lines.push(`- Lo último que dijo por su cuenta: ${quoted}.`);
+        }
+        const context = [memoryContext, moment, lines.join('\n')].filter(Boolean).join('\n\n');
+        usage = options.usage?.forTurn('shiro');
+        const turnUsage = usage;
+
+        // Como en hybrid-router.ts, agotar el plazo no aborta la petición:
+        // Ollama cancelaría la carga del modelo. Se espera a que acabe antes de lanzar otra.
+        timer = setTimeout(() => {
+          logger.warn('el modelo no contestó al juicio previo a tiempo', { kind, timeoutMs });
+          stopWaiting();
+        }, timeoutMs);
+        timer.unref();
+
+        const response = await llm.generate({
+          text: note === undefined ? JUDGE_PROMPT : JUDGE_NOTE_PROMPT,
+          systemPrompt: note === undefined ? JUDGE_SYSTEM_PROMPT : JUDGE_NOTE_SYSTEM_PROMPT,
+          context,
+          userId,
+          signal,
+          ...(turnUsage !== undefined ? { onUsage: (call) => turnUsage.onLLM(call) } : {}),
+        });
+        return isYes(response.text) ? 'yes' : 'no';
       } finally {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', stopWaiting);
+        inFlight = undefined;
       }
+    })();
+
+    const finish = async (): Promise<void> => {
+      try {
+        await usage?.finish();
+      } catch (err) {
+        logger.warn('no se pudo cerrar el gasto del juicio previo', { err, kind });
+      }
+    };
+    // El gasto se cierra con la petición real, aunque el veredicto ya se haya dado.
+    void request.then(
+      () => finish(),
+      () => finish(),
+    );
+
+    try {
+      const result = await Promise.race([request, stopped]);
+      return report(signal.aborted ? 'unavailable' : result);
+    } catch (err) {
+      if (!signal.aborted) logger.warn('falló el juicio previo al turno propio', { err, kind });
+      return report('unavailable');
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stopWaiting);
+    }
+  }
+
+  return {
+    verdict,
+    async ask(motive) {
+      return (await verdict(motive)) === 'yes';
     },
     dispose() {
       disposed = true;
