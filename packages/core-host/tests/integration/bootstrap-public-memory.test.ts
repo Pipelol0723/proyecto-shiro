@@ -295,14 +295,19 @@ describe('arranque con memoria pública y modo de actividad', () => {
     expect(await server.publicMemory.getRecent('me', 10)).toEqual([]);
   });
 
-  it('mientras el dueño juega, Shiro no saluda; al quitar el modo, sí', async () => {
+  // El primero es el control: el mismo montaje, sin modo, sí saluda.
+  it.each([
+    { mode: 'none', scope: 'private', greets: true },
+    // Jugar no hace públicos los turnos (por defecto solo el directo), pero calla lo espontáneo.
+    { mode: 'gaming', scope: 'private', greets: false },
+    { mode: 'streaming', scope: 'public', greets: false },
+  ] as const)('con el modo $mode, ¿Shiro saluda al abrir la app? $greets', async (row) => {
     const { server } = await start(
       makeConfig({ extra: { initiative: { level: 'normal', judge: 'none' } } }),
     );
     const client = await connect(server);
-    await client.setMode('gaming');
-    // Jugar no hace públicos los turnos (por defecto solo el directo), pero calla lo espontáneo.
-    expect(client.changed.at(-1)).toMatchObject({ activity: 'gaming', scope: 'private' });
+    if (row.mode !== 'none') await client.setMode(row.mode);
+    expect(client.changed.at(-1)).toMatchObject({ activity: row.mode, scope: row.scope });
     await client.bus.emit('presence:reported', {
       visible: true,
       muted: false,
@@ -312,13 +317,14 @@ describe('arranque con memoria pública y modo de actividad', () => {
     await waitFor(() => server.presence.get().inFront);
 
     server.triggers.tick();
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(client.accepted).toEqual([]);
 
-    await client.setMode('none');
-    server.triggers.tick();
-    await waitFor(() => client.accepted.length > 0);
-    expect(client.accepted[0]).toMatchObject({ origin: 'shiro', trigger: { kind: 'greeting' } });
+    if (row.greets) {
+      await waitFor(() => client.accepted.length > 0);
+      expect(client.accepted[0]).toMatchObject({ origin: 'shiro', trigger: { kind: 'greeting' } });
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(client.accepted).toEqual([]);
+    }
   });
 
   it('el modo sobrevive a un reinicio y el almacén público tiene su propio archivo', async () => {
