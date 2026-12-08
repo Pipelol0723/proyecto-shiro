@@ -53,8 +53,9 @@ if (command === 'exec') {
  *
  * @param {string} name
  * @param {string} [letta]
+ * @param {boolean} [withPublic]
  */
-function makeCopy(name, letta) {
+function makeCopy(name, letta, withPublic = false) {
   const db = new Database(join(work, `${name}.db`));
   db.exec(`CREATE TABLE messages (id TEXT PRIMARY KEY, user_id TEXT, role TEXT, text TEXT,
     timestamp TEXT, metadata TEXT, synced_at TEXT)`);
@@ -66,6 +67,13 @@ function makeCopy(name, letta) {
   mkdirSync(dir);
   const args = ['create', '--db', join(work, `${name}.db`), '--out', dir];
   args.push('--name', '20261120T083005Z');
+  if (withPublic) {
+    const publicPath = join(work, `${name}-publica.db`);
+    new Database(publicPath)
+      .exec('CREATE TABLE messages (id TEXT PRIMARY KEY, timestamp TEXT)')
+      .close();
+    args.push('--public-db', publicPath);
+  }
   if (letta === undefined) {
     args.push('--no-letta', 'Letta no estaba en marcha');
   } else {
@@ -126,6 +134,7 @@ test(
 
     assert.equal(code, 0, output);
     assert.match(output, /1 turnos/);
+    assert.match(output, /la copia no lleva la memoria pública/);
     assert.match(output, /la copia no lleva el volcado de Letta/);
     assert.match(output, /todo lo que lleva la copia se restaura bien/);
     assert.deepEqual(docker, []);
@@ -133,11 +142,12 @@ test(
 );
 
 test('una copia completa: restaura en un Letta temporal, compara y lo borra', { skip }, () => {
-  const dir = makeCopy('completa', 'agents=1,messages=2');
+  const dir = makeCopy('completa', 'agents=1,messages=2', true);
 
   const { code, output, docker } = run(dir);
 
   assert.equal(code, 0, output);
+  assert.match(output, /memoria pública: 0 turnos.*almacén separado/);
   assert.match(output, /2 tablas, 3 filas: igual que en la copia/);
   assert.match(output, /todo lo que lleva la copia se restaura bien/);
   assert.match(

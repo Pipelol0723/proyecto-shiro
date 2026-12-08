@@ -73,14 +73,14 @@ if (command === 'exec') {
 );
 
 /** Una memoria con `turns` turnos. */
-function makeMemory(/** @type {string} */ file, turns = 1) {
+function makeMemory(/** @type {string} */ file, turns = 1, prefix = 't') {
   const db = new Database(file);
   db.exec(`CREATE TABLE messages (id TEXT PRIMARY KEY, user_id TEXT, role TEXT, text TEXT,
     timestamp TEXT, metadata TEXT, synced_at TEXT)`);
   const insert = db.prepare(
     `INSERT INTO messages VALUES (?, 'me', 'user', 'hola', '2026-11-20T10:00:00.000Z', NULL, NULL)`,
   );
-  for (let i = 0; i < turns; i += 1) insert.run(`t${String(i)}`);
+  for (let i = 0; i < turns; i += 1) insert.run(`${prefix}${String(i)}`);
   db.close();
 }
 
@@ -90,13 +90,19 @@ function makeMemory(/** @type {string} */ file, turns = 1) {
  *
  * @param {string} name
  * @param {'filas' | 'sin-recuento'} [letta]
+ * @param {boolean} [withPublic]
  */
-function makeCopy(name, letta) {
+function makeCopy(name, letta, withPublic = false) {
   makeMemory(join(work, `${name}.db`), 3);
   const dir = join(work, name);
   mkdirSync(dir);
   const args = ['create', '--db', join(work, `${name}.db`), '--out', dir];
   args.push('--name', '20261120T083005Z');
+  if (withPublic) {
+    const publicPath = join(work, `${name}-publica.db`);
+    makeMemory(publicPath, 2, 'p');
+    args.push('--public-db', publicPath);
+  }
   if (letta === undefined) {
     args.push('--no-letta', 'Letta no estaba en marcha');
   } else {
@@ -187,41 +193,154 @@ test('sin -Yes dice lo que haría y no cambia nada', { skip }, () => {
   const data = makeDataDir('ensayo-datos');
   const db = join(data, 'memory.db');
 
-  const { code, output } = run(['-Backup', makeCopy('ensayo'), '-Memory', '-MemoryDb', db]);
+  const { code, output } = run([
+    '-Backup',
+    makeCopy('ensayo', undefined, true),
+    '-Memory',
+    '-MemoryDb',
+    db,
+  ]);
 
   assert.equal(code, 0, output);
+  assert.match(output, /memoria pública: poner la de la copia en .*memory-public\.db/);
   assert.match(output, /No se ha cambiado nada/);
   assert.equal(turnsIn(db), 7);
   assert.deepEqual(readdirSync(data).sort(), ['memory.db', 'memory.db-shm', 'memory.db-wal']);
 });
 
 test(
-  'la memoria: aparta la anterior con sus dos archivos de al lado y pone la de la copia',
+  'restaura los dos almacenes y aparta los anteriores con sus archivos WAL y SHM',
   { skip },
   async () => {
-    const copy = makeCopy('memoria');
+    const copy = makeCopy('memoria', undefined, true);
     const data = makeDataDir('memoria-datos');
     const db = join(data, 'memory.db');
+    const publicDb = join(data, 'memory-public.db');
+    makeMemory(publicDb, 5, 'p');
+    writeFileSync(`${publicDb}-wal`, 'wal de la memoria pública anterior');
+    writeFileSync(`${publicDb}-shm`, 'shm de la memoria pública anterior');
 
     const { code, output } = run(['-Backup', copy, '-Memory', '-MemoryDb', db, '-Yes']);
 
     assert.equal(code, 0, output);
     assert.equal(await sha256File(db), await sha256File(join(copy, 'memory.db')));
+    assert.equal(await sha256File(publicDb), await sha256File(join(copy, 'memory-public.db')));
     // Ningún archivo de la memoria anterior queda al lado de la restaurada:
     // SQLite aplicaría ese `-wal` encima.
     const left = readdirSync(data).sort();
-    assert.equal(left.length, 2, left.join(', '));
     assert.match(left[0] ?? '', /^antes-\d{8}T\d{6}Z$/);
-    assert.equal(left[1], 'memory.db');
+    assert.deepEqual(left.slice(1), ['memory-public.db', 'memory.db']);
     assert.deepEqual(readdirSync(join(data, left[0] ?? '')).sort(), [
+      'memory-public.db',
+      'memory-public.db-shm',
+      'memory-public.db-wal',
       'memory.db',
       'memory.db-shm',
       'memory.db-wal',
     ]);
     assert.equal(turnsIn(join(data, left[0] ?? '', 'memory.db')), 7);
+    assert.equal(turnsIn(join(data, left[0] ?? '', 'memory-public.db')), 5);
     assert.equal(turnsIn(db), 3);
+    assert.equal(turnsIn(publicDb), 2);
   },
 );
+
+test(
+  'una copia antigua restaura la privada y deja intacta la memoria pública actual',
+  { skip },
+  () => {
+    const copy = makeCopy('antigua');
+    const manifestFile = join(copy, 'manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+    delete manifest.publicMemory;
+    writeFileSync(manifestFile, JSON.stringify(manifest));
+    const data = makeDataDir('antigua-datos');
+    const db = join(data, 'memory.db');
+    const publicDb = join(data, 'memory-public.db');
+    makeMemory(publicDb, 5, 'p');
+    const publicBefore = readFileSync(publicDb);
+    writeFileSync(`${publicDb}-wal`, 'wal público');
+    writeFileSync(`${publicDb}-shm`, 'shm público');
+
+    const { code, output } = run(['-Backup', copy, '-Memory', '-MemoryDb', db, '-Yes']);
+
+    assert.equal(code, 0, output);
+    assert.match(output, /la pública se quedará como está/);
+    assert.equal(turnsIn(db), 3);
+    assert.deepEqual(readFileSync(publicDb), publicBefore);
+    assert.equal(readFileSync(`${publicDb}-wal`, 'utf8'), 'wal público');
+    assert.equal(readFileSync(`${publicDb}-shm`, 'utf8'), 'shm público');
+  },
+);
+
+test(
+  'si falla el almacén público, los dos almacenes anteriores vuelven a su sitio',
+  { skip },
+  () => {
+    const copy = makeCopy('publica-falla', undefined, true);
+    const data = makeDataDir('publica-falla-datos');
+    const db = join(data, 'memory.db');
+    const publicData = makeDataDir('publica-falla-otro-sitio', 'directo.db');
+    const publicDb = join(publicData, 'directo.db');
+    // El SHM impide terminar de apartar la memoria pública.
+    rmSync(`${publicDb}-shm`);
+    mkdirSync(`${publicDb}-shm`);
+    const before = readFileSync(publicDb);
+
+    const { code, output } = run([
+      '-Backup',
+      copy,
+      '-Memory',
+      '-MemoryDb',
+      db,
+      '-PublicMemoryDb',
+      publicDb,
+      '-Yes',
+    ]);
+
+    assert.equal(code, 1, output);
+    assert.match(output, /falló la restauración \(memoria pública/);
+    assert.match(output, /La memoria que había sigue en su sitio/);
+    assert.deepEqual(readdirSync(data).sort(), ['memory.db', 'memory.db-shm', 'memory.db-wal']);
+    assert.deepEqual(readdirSync(publicData).sort(), [
+      'directo.db',
+      'directo.db-shm',
+      'directo.db-wal',
+    ]);
+    assert.equal(turnsIn(db), 7);
+    assert.deepEqual(readFileSync(publicDb), before);
+    assert.equal(readFileSync(`${publicDb}-wal`, 'utf8'), 'wal de la memoria anterior');
+  },
+);
+
+test('si falla la comprobación final de ámbitos, se deshacen los dos cambios', { skip }, () => {
+  const copy = makeCopy('ambitos-fallan', undefined, true);
+  const data = makeDataDir('ambitos-fallan-datos');
+  const db = join(data, 'memory.db');
+  const publicDb = join(data, 'memory-public.db');
+  makeMemory(publicDb, 5, 'p');
+  const nodeStub = join(work, 'node-de-pega');
+  mkdirSync(nodeStub);
+  writeFileSync(
+    join(nodeStub, 'node.cmd'),
+    `@if "%~2"=="check-scopes" exit /b 1\r\n@"${process.execPath}" %*\r\n`,
+  );
+
+  const { code, output } = run(['-Backup', copy, '-Memory', '-MemoryDb', db, '-Yes'], {
+    PATH: `${nodeStub};${stubDir};${process.env.PATH ?? ''}`,
+  });
+
+  assert.equal(code, 1, output);
+  assert.match(output, /separación de los almacenes, falló el paso «check-scopes»/);
+  assert.equal(turnsIn(db), 7);
+  assert.equal(turnsIn(publicDb), 5);
+  assert.deepEqual(readdirSync(data).sort(), [
+    'memory-public.db',
+    'memory.db',
+    'memory.db-shm',
+    'memory.db-wal',
+  ]);
+});
 
 test(
   'la memoria con otro nombre de archivo también se aparta antes de ponerle la copia encima',
