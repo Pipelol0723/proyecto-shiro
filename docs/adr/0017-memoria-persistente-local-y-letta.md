@@ -441,3 +441,13 @@ Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y q
 - **Sync con cliente.** `memory:snapshot` lleva `scope` y cada entrada dice de qué almacén salió. Sale de la vista del ámbito vigente al conectar un cliente y al cambiar de ámbito. Al cambiar, y al conectar con un modo público puesto, se manda aunque esté vacío: la app sustituye lo que enseñaba.
 - **Vaciar.** `memory:clear-preview` y `memory:clear` llegan a los dos almacenes con el mismo alcance. El recuento suma los dos y dice cuántos turnos son públicos (`publicCount`); `memory:cleared` lleva `publicDeleted`. Se borra primero el privado: si falla, el público no se toca. Si falla el público con el privado ya borrado, `memory:cleared` lleva `incomplete: true`. Con un modo público puesto no se da el recuento ni se borra (`memory:clear-rejected`, motivo `public-mode`), y una ficha pedida antes deja de valer.
 - **Lo que no cambia.** Los apuntes, los recordatorios, el gasto, el nivel de iniciativa y el modo de actividad se guardan en el archivo del privado. El archivo público tiene tabla de apuntes, pero nadie apunta en ella.
+
+## Nota 2026-12-08 (2) — la copia lleva los dos almacenes (ME-4)
+
+Cumple el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §9. El procedimiento está en [`RESTORE.md`](../../RESTORE.md).
+
+- **Copiar.** `npm run backup` saca la instantánea del privado y, si su archivo existe, la del público (`memory-public.db`), las dos antes del volcado de Letta. Sin el archivo público la copia se hace igual y no queda parcial: el manifiesto dice que no lo lleva y por qué.
+- **El manifiesto sigue en el formato 1.** Gana un bloque `publicMemory` y, si procede, una entrada en `files`. Una copia anterior a esta nota, sin ese bloque, se ensaya y se restaura como antes. Un manifiesto que diga una cosa en el bloque y otra en la lista de archivos se rechaza. `last-backup.json` no cambia.
+- **Ensayar.** `npm run backup:check` abre también el público, comprueba sus turnos contra el manifiesto y que los dos almacenes están separados: no son el mismo archivo, no anotan el mismo agente de Letta y no comparten el `id` de ningún turno.
+- **Restaurar.** `npm run backup:restore` con `-Memory` pone los dos archivos, cada uno con lo anterior apartado en `antes-<fecha>`, y repite la comprobación de separación sobre lo restaurado. Si falla cualquiera de los dos, o la comprobación, vuelven los dos anteriores. Con una copia sin el público, el público que haya no se toca y la orden lo avisa.
+- **Lo que no se ha probado.** Los tests usan bases de prueba en carpetas temporales. No se ha hecho una copia, un ensayo ni una restauración de verdad con los dos almacenes y un Letta con dos agentes, ni se ha pasado `npm run reindex-memory` por el archivo público.
