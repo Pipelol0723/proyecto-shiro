@@ -1,6 +1,6 @@
 import type { Note } from '@proyecto-shiro/core';
 import { describe, expect, it } from 'vitest';
-import { formatTurnNotes, pickTurnNotes } from '../../../src/notes/turn-notes.js';
+import { formatNoteLine, formatTurnNotes, pickTurnNotes } from '../../../src/notes/turn-notes.js';
 
 const today = '2026-12-07';
 const timestamp = '2026-12-01T12:00:00.000Z';
@@ -78,6 +78,18 @@ describe('pickTurnNotes', () => {
     expect(pickTurnNotes(notes, today, 2)).toEqual(notes.slice(0, 2));
     expect(pickTurnNotes(notes, today, 0)).toEqual([]);
     expect(pickTurnNotes(notes, today, -1)).toEqual([]);
+  });
+});
+
+describe('formatNoteLine', () => {
+  it('formatea una fecha y un tema sin guion inicial', () => {
+    const date = note('Tiene un examen', { kind: 'date', dueOn: '2026-12-11' });
+    expect(formatNoteLine(date, today)).toBe(
+      'Fecha, viernes 11 de diciembre (en 4 días): Tiene un examen',
+    );
+    expect(formatNoteLine(note('Iba a probar la voz nueva'), today)).toBe(
+      'Tema: Iba a probar la voz nueva',
+    );
   });
 });
 

@@ -3,7 +3,13 @@
  * Las promesas diferidas controlan cuándo termina cada etapa del turno.
  */
 
-import { EventBus, turnTrigger, type EventMap, type LLMResponse } from '@proyecto-shiro/core';
+import {
+  EventBus,
+  turnTrigger,
+  type EventMap,
+  type LLMResponse,
+  type Note,
+} from '@proyecto-shiro/core';
 import { describe, expect, it, vi } from 'vitest';
 import { AudioCache } from '../../../src/audio/audio-cache.js';
 import { createOwnTurn, type OwnTurnOptions } from '../../../src/initiative/own-turn.js';
@@ -12,12 +18,28 @@ import { createTurnQueue } from '../../../src/pipeline/turn-queue.js';
 import type { UsageMeter } from '../../../src/usage/usage-meter.js';
 import { deferred, makeFakeLLM, makeFakeMemory, makeLogger } from '../../helpers/pipeline-fakes.js';
 
+const note: Note = {
+  id: 'a1',
+  kind: 'topic',
+  text: 'Iba a probar la voz nueva',
+  state: 'open',
+  yearly: false,
+  importance: 'normal',
+  sourceIds: [],
+  createdAt: '2026-12-01T12:00:00Z',
+  updatedAt: '2026-12-01T12:00:00Z',
+  raiseCount: 0,
+};
+
 const trigger = turnTrigger('greeting');
 const audio = { audio: Buffer.from([1]), mimeType: 'audio/mpeg' };
 
 function setup(
   options: Partial<
-    Pick<OwnTurnOptions, 'regulation' | 'capStatus' | 'clientCount' | 'voice' | 'usage'>
+    Pick<
+      OwnTurnOptions,
+      'regulation' | 'capStatus' | 'clientCount' | 'voice' | 'usage' | 'onNoteRaised'
+    >
   > = {},
 ) {
   const logger = makeLogger();
@@ -83,6 +105,7 @@ function setup(
     bus,
     turns,
     open,
+    attempt,
     enqueue,
     llmCloud,
     llmLocal,
@@ -110,6 +133,129 @@ function expectNoDelivery(ctx: ReturnType<typeof setup>) {
   expect(ctx.save).not.toHaveBeenCalled();
   expect(ctx.synthesize).not.toHaveBeenCalled();
 }
+
+describe('turno por un apunte', () => {
+  function withNote(onNoteRaised = vi.fn<(raised: Note) => void>()) {
+    return setup({
+      regulation: () => ({ level: 'normal', kinds: new Set(['greeting', 'topic', 'date']) }),
+      onNoteRaised,
+    });
+  }
+
+  it.each([{ ...note, kind: 'date', dueOn: '2026-12-05' }, note] satisfies Note[])(
+    'entrega y guarda un disparo de memoria para $kind',
+    async (raised) => {
+      const onNoteRaised = vi.fn<(raised: Note) => void>();
+      const ctx = withNote(onNoteRaised);
+      const trigger = { kind: raised.kind, sense: 'memory' };
+
+      await expect(ctx.attempt({ occasion: 'greeting', note: raised })).resolves.toMatchObject({
+        opened: true,
+        outcome: 'replied',
+      });
+
+      expect(ctx.responded.mock.calls[0]?.[0].trigger).toEqual(trigger);
+      expect(ctx.save.mock.calls[0]?.[0].metadata?.trigger).toEqual(trigger);
+      const context = ctx.llmCloud.requests[0]?.context;
+      expect(context).toContain('- Tu apunte:');
+      expect(context).toContain(raised.text);
+      expect(context).not.toContain('Apuntes tuyos sobre lo pendiente');
+      expect(onNoteRaised.mock.calls).toEqual([[raised]]);
+      expect(ctx.responded.mock.invocationCallOrder[0]).toBeLessThan(
+        onNoteRaised.mock.invocationCallOrder[0] ?? 0,
+      );
+      expect(onNoteRaised.mock.invocationCallOrder[0]).toBeLessThan(
+        ctx.save.mock.invocationCallOrder[0] ?? 0,
+      );
+    },
+  );
+
+  it('marca una sola vez el apunte aunque se corte la voz', async () => {
+    const onNoteRaised = vi.fn<(raised: Note) => void>();
+    const ctx = withNote(onNoteRaised);
+    const speaking = deferred();
+    const synthesis = deferred<typeof audio>();
+    ctx.synthesize.mockImplementation(() => {
+      speaking.resolve();
+      return synthesis.promise;
+    });
+    const result = ctx.attempt({ occasion: 'greeting', note });
+    await speaking.promise;
+    const next = ctx.enqueue('user');
+
+    await expect(result).resolves.toMatchObject({ opened: true, outcome: 'replied' });
+    await next;
+    synthesis.resolve(audio);
+    expect(ctx.voiced).not.toHaveBeenCalled();
+    expect(onNoteRaised.mock.calls).toEqual([[note]]);
+  });
+
+  it.each(['silent', 'failed', 'cancelled'] as const)(
+    'no marca el apunte si acaba en %s antes de entregar',
+    async (outcome) => {
+      const onNoteRaised = vi.fn<(raised: Note) => void>();
+      const ctx = withNote(onNoteRaised);
+      const generate = vi.spyOn(ctx.llmCloud, 'generate');
+      const thinking = deferred();
+      const answer = deferred<LLMResponse>();
+      if (outcome === 'silent') generate.mockResolvedValue({ text: '', silent: true });
+      else if (outcome === 'failed') generate.mockRejectedValue(new Error('modelo caído'));
+      else
+        generate.mockImplementation(() => {
+          thinking.resolve();
+          return answer.promise;
+        });
+
+      const result = ctx.attempt({ occasion: 'greeting', note });
+      if (outcome === 'cancelled') {
+        await thinking.promise;
+        const turnId = ctx.accepted.mock.calls[0]?.[0].turnId ?? '';
+        await ctx.bus.emit('turn:cancel', { turnId, userId: 'u1' });
+        answer.resolve({ text: 'Demasiado tarde' });
+      }
+
+      await expect(result).resolves.toMatchObject({ opened: true, outcome });
+      expectNoDelivery(ctx);
+      expect(onNoteRaised).not.toHaveBeenCalled();
+    },
+  );
+
+  it('conserva la respuesta, la memoria y la voz si falla el marcado', async () => {
+    const err = new Error('almacén caído');
+    const onNoteRaised = vi.fn<(raised: Note) => void>(() => {
+      throw err;
+    });
+    const ctx = withNote(onNoteRaised);
+
+    await expect(ctx.attempt({ occasion: 'greeting', note })).resolves.toMatchObject({
+      opened: true,
+      outcome: 'replied',
+    });
+    expect(onNoteRaised.mock.calls).toEqual([[note]]);
+    expect(ctx.warn.mock.calls).toEqual([
+      [
+        'no se pudo anotar que el apunte se sacó',
+        { err, kind: 'topic', turnId: ctx.responded.mock.calls[0]?.[0].turnId },
+      ],
+    ]);
+    expect(ctx.responded).toHaveBeenCalledTimes(1);
+    expect(ctx.save).toHaveBeenCalledTimes(1);
+    expect(ctx.voiced).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['greeting', 'topic'] as const)(
+    'bloquea el apunte si el regulador solo admite %s',
+    async (allowed) => {
+      const ctx = setup({ regulation: () => ({ level: 'normal', kinds: new Set([allowed]) }) });
+
+      await expect(ctx.attempt({ occasion: 'greeting', note })).resolves.toEqual({
+        opened: false,
+        reason: 'regulator',
+      });
+      expect(ctx.accepted).not.toHaveBeenCalled();
+    },
+  );
+});
 
 describe('entrada del turno propio', () => {
   it.each([
