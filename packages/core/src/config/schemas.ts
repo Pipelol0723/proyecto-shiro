@@ -76,6 +76,8 @@ export const ModulesConfigSchema = z.object({
   selfdev: z.record(z.string(), z.unknown()).optional(),
   usage: UsageConfigSchema.prefault({}),
   initiative: InitiativeConfigSchema.prefault({}),
+  // El bloque entero se valida con `parseNotesConfig` en la parte de Node.
+  notes: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type ModuleSlot = z.infer<typeof ModuleSlotSchema>;
