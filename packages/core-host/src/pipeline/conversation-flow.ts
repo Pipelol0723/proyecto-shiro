@@ -56,6 +56,7 @@ import type {
   TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
+import type { TurnMemory } from '../memory/memory-views.js';
 import { formatTurnNotes, pickTurnNotes } from '../notes/turn-notes.js';
 import type { TurnUsage, UsageMeter } from '../usage/usage-meter.js';
 import { buildToolDefs, makeToolExecutor } from './tool-loop.js';
@@ -637,13 +638,19 @@ async function persistEntry(
  * excluye nada).
  */
 export async function fetchContext(
-  memory: IMemoryModule,
+  memory: TurnMemory,
   query: string | undefined,
   userId: string,
   currentEntryId: string | undefined,
   config: MemoryReadsConfig,
   logger: Logger,
-): Promise<{ memoryContext: string; recent: MemoryEntry[]; lastOwnerMessageAt?: Date }> {
+): Promise<{
+  memoryContext: string;
+  recent: MemoryEntry[];
+  lastOwnerMessageAt?: Date;
+  /** `true` si en el contexto de un turno privado entró algo del almacén público. */
+  hasPublic: boolean;
+}> {
   // getRecent (cronológico, barato) y searchSemantic (requiere embeber la
   // query — puede ser lento por cold-start de embeddings) corren en paralelo
   // con timeout INDIVIDUAL: así un searchSemantic lento no arrastra al
@@ -677,22 +684,32 @@ export async function fetchContext(
       : Promise.resolve([]);
 
   const [recent, similar] = await Promise.all([recentPromise, semanticPromise]);
+  // Lo que un turno privado lee del almacén público va aparte: rotulado y con
+  // su propio límite (ADR 0037 §6). En un turno público todo es público y
+  // nada lleva rótulo.
+  const fromPublic = (entry: MemoryEntry): boolean =>
+    entry.scope === 'public' && memory.scope !== 'public';
   // De los parecidos se quitan el propio mensaje y los que ya están entre lo
   // reciente: repetirlos gasta un hueco sin aportar nada.
   const recentIds = new Set(recent.map((entry) => entry.id));
-  const semantic = similar
-    .filter((entry) => entry.id !== currentEntryId && !recentIds.has(entry.id))
-    .slice(0, config.semanticLimit);
-  if (recent.length === 0 && semantic.length === 0) return { memoryContext: '', recent };
+  const fresh = similar.filter((entry) => entry.id !== currentEntryId && !recentIds.has(entry.id));
+  const semantic = [
+    ...fresh.filter((entry) => !fromPublic(entry)).slice(0, config.semanticLimit),
+    ...fresh.filter(fromPublic).slice(0, memory.publicSemanticLimit ?? 0),
+  ];
+  if (recent.length === 0 && semantic.length === 0) {
+    return { memoryContext: '', recent, hasPublic: false };
+  }
   logger.info(
     `contexto recuperado: ${String(recent.length)} recientes + ${String(semantic.length)} semánticos`,
   );
   const lastOwnerMessage = recent.filter((entry) => entry.role === 'user').at(-1);
   return {
-    memoryContext: formatContext(recent, semantic),
+    memoryContext: formatContext(recent, semantic, fromPublic),
     recent,
     lastOwnerMessageAt:
       lastOwnerMessage === undefined ? undefined : new Date(lastOwnerMessage.timestamp),
+    hasPublic: recent.some(fromPublic) || semantic.some(fromPublic),
   };
 }
 
@@ -731,6 +748,10 @@ function withDeadline(
  * Shiro dijo por su cuenta lleva su marca (ADR 0036 §7), venga de lo reciente
  * o de la búsqueda por parecido: Letta la guarda como etiqueta.
  */
+/** Rótulo de lo que un turno privado lee del almacén público (ADR 0037 §6). */
+const PUBLIC_MARK = ' (en público)';
+const PUBLIC_NOTE = 'Lo marcado «en público» se dijo con gente delante, por ejemplo en un directo.';
+
 function roleLabel(entry: MemoryEntry): string {
   if (entry.role === 'user') return 'Usuario';
   if (entry.role === 'tool') return 'Acción de Shiro';
@@ -738,23 +759,27 @@ function roleLabel(entry: MemoryEntry): string {
   return isOwnTurnEntry(entry) ? 'Shiro (por su cuenta)' : 'Shiro';
 }
 
-function formatContext(recent: readonly MemoryEntry[], semantic: readonly MemoryEntry[]): string {
+function formatContext(
+  recent: readonly MemoryEntry[],
+  semantic: readonly MemoryEntry[],
+  fromPublic: (entry: MemoryEntry) => boolean,
+): string {
   const lines: string[] = [];
+  const line = (entry: MemoryEntry): string =>
+    `- ${roleLabel(entry)}${fromPublic(entry) ? PUBLIC_MARK : ''}: ${entry.text}`;
 
   if (recent.length > 0) {
     lines.push('Conversación reciente:');
-    for (const entry of recent) {
-      lines.push(`- ${roleLabel(entry)}: ${entry.text}`);
-    }
+    for (const entry of recent) lines.push(line(entry));
   }
 
   if (semantic.length > 0) {
     if (lines.length > 0) lines.push('');
     lines.push('Otros momentos relevantes de la conversación:');
-    for (const entry of semantic) {
-      lines.push(`- ${roleLabel(entry)}: ${entry.text}`);
-    }
+    for (const entry of semantic) lines.push(line(entry));
   }
+
+  if (recent.some(fromPublic) || semantic.some(fromPublic)) lines.push('', PUBLIC_NOTE);
 
   return lines.join('\n');
 }
