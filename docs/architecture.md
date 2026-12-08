@@ -667,8 +667,10 @@ graph LR
   se borran solos. Su esquema lleva versión (`PRAGMA user_version`) y, si ya
   guarda turnos, se deja una copia antes de migrar. Ver la nota del
   2026-11-19 del ADR 0017. Desde la versión 2 trae además la tabla de apuntes
-  (`notes`, [ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md)), que todavía
-  no usa nadie.
+  (`notes`, [ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md)): la lleva
+  `NoteStore`, que comparte la conexión de la memoria local, y vaciar la
+  memoria borra turnos y apuntes en la misma operación. El repaso que los
+  escribe todavía no está montado.
 - **Letta** se usa como _archival store_ semántico (no invocamos su flujo de
   agente; el LLM es nuestro). Los embeddings son **locales vía Ollama**.
 - **Auto-provisión**: si no hay `agent_id` configurado, el manager crea el

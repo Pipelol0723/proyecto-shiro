@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { LocalMemory, NOTE_LIMITS, type NoteLimits } from '../../../../src/node.js';
-import { addDays } from '../../../../src/types/index.js';
+import { addDays, localDay } from '../../../../src/types/index.js';
 
 const today = '2026-12-07';
 const now = new Date('2026-12-07T12:00:00.000Z');
@@ -126,6 +126,89 @@ it('falla sin aplicar nada si «today» no es un día', ({ onTestFinished }) => 
     expect(() => notes.apply([topic], { today: bad, now })).toThrow(RangeError);
   }
   expect(notes.open()).toEqual([]);
+});
+
+it('cierra la fecha tras su último día válido y conserva la anual y los apuntes cerrados', ({
+  onTestFinished,
+}) => {
+  const { notes } = openMemory(onTestFinished);
+  const [once, yearly, alreadyClosed] = notes.apply(
+    [date, { ...date, yearly: true }, date],
+    options,
+  ).opened;
+  const [closed] = notes.apply([{ op: 'close', id: alreadyClosed?.id, state: 'closed' }], {
+    today,
+    now: later,
+  }).closed;
+
+  expect(notes.sweep({ today: addDays(today, 2) })).toStrictEqual({ closed: [], dropped: [] });
+  const expired = { ...once, state: 'closed' };
+  expect(notes.sweep({ today: addDays(today, 3) })).toStrictEqual({
+    closed: [expired],
+    dropped: [],
+  });
+  expect(notes.get(once?.id ?? '')).toStrictEqual(expired);
+  expect(notes.get(alreadyClosed?.id ?? '')).toStrictEqual(closed);
+  expect(notes.open()).toStrictEqual([yearly]);
+});
+
+it('descarta temas a los 30 días desde el último cambio local o desde su fecha si es posterior', ({
+  onTestFinished,
+}) => {
+  const { notes } = openMemory(onTestFinished);
+  const changedAt = new Date(2026, 11, 7, 23, 30);
+  const changedOn = localDay(changedAt);
+  const dueOn = addDays(changedOn, 2);
+  const base = addDays(changedOn, -5);
+  const [first, second] = notes.apply([topic, { ...topic, dueOn }], {
+    today: base,
+    now: new Date(2026, 11, 2, 12),
+  }).opened;
+  const updated = notes.apply(
+    [
+      { op: 'update', id: first?.id, text: 'Primer cambio' },
+      { op: 'update', id: second?.id, text: 'Segundo cambio' },
+    ],
+    { today: changedOn, now: changedAt },
+  ).updated;
+
+  expect(notes.sweep({ today: addDays(changedOn, 29) })).toStrictEqual({ closed: [], dropped: [] });
+  const firstExpired = { ...updated[0], state: 'dropped' };
+  expect(notes.sweep({ today: addDays(changedOn, 30) })).toStrictEqual({
+    closed: [],
+    dropped: [firstExpired],
+  });
+  expect(notes.get(first?.id ?? '')).toStrictEqual(firstExpired);
+  expect(notes.sweep({ today: addDays(dueOn, 29) })).toStrictEqual({ closed: [], dropped: [] });
+  expect(notes.sweep({ today: addDays(dueOn, 30) })).toStrictEqual({
+    closed: [],
+    dropped: [{ ...updated[1], state: 'dropped' }],
+  });
+});
+
+it('usa los plazos configurados al admitir fechas y al caducar apuntes', ({ onTestFinished }) => {
+  const { notes } = openMemory(onTestFinished, { dateValidDays: 1, topicDropDays: 1 });
+  const changedAt = new Date(2026, 11, 7, 12);
+  const result = notes.apply([{ ...date, dueOn: addDays(today, -2) }, date, topic], {
+    today,
+    now: changedAt,
+  });
+  expect(result.rejected).toEqual([{ index: 0, reason: 'due' }]);
+  expect(notes.sweep({ today: addDays(today, 1) })).toStrictEqual({
+    closed: [],
+    dropped: [{ ...result.opened[1], state: 'dropped' }],
+  });
+  expect(notes.sweep({ today: addDays(today, 2) })).toStrictEqual({
+    closed: [{ ...result.opened[0], state: 'closed' }],
+    dropped: [],
+  });
+});
+
+it('rechaza un día inválido al caducar y conserva los apuntes', ({ onTestFinished }) => {
+  const { notes } = openMemory(onTestFinished);
+  const { opened } = notes.apply([date], options);
+  expect(() => notes.sweep({ today: '2027-02-29' })).toThrow(RangeError);
+  expect(notes.open()).toStrictEqual(opened);
 });
 
 it('rechaza que un tema se repita cada año tanto al abrirlo como al corregirlo', ({

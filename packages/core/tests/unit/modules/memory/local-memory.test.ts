@@ -831,6 +831,105 @@ describe('LocalMemory — reiniciar el envío (P-11a)', () => {
   });
 });
 
+describe('vaciar la memoria borra también apuntes', () => {
+  const today = '2026-05-29';
+  const before = `${today}T11:59:59.999Z`;
+  const since = `${today}T12:00:00.000Z`;
+  const after = `${today}T12:00:00.001Z`;
+  const now = new Date(`${today}T13:00:00.000Z`);
+  const topic = { op: 'open', kind: 'topic', text: 'Un tema' } as const;
+  const markerKey = 'notes_review_marker';
+  let memory: LocalMemory;
+
+  beforeEach(() => {
+    memory = new LocalMemory({ dbPath: ':memory:' });
+    memory.save(makeEntry({ id: 'antiguo', timestamp: before }));
+    memory.save(makeEntry({ id: 'reciente', timestamp: since }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    memory.close();
+  });
+
+  it('borra todos los apuntes, reinicia el marcador y devuelve solo el recuento de turnos', () => {
+    const { opened } = memory.notes.apply([topic, topic, topic], { today, now: new Date(before) });
+    memory.notes.apply([{ op: 'close', id: opened[0]?.id, state: 'closed' }], { today, now });
+    memory.notes.setReviewMarker({ since: before });
+
+    expect(memory.clearAll()).toBe(2);
+    expect(memory.getPending()).toEqual([]);
+    expect(memory.notes.open()).toEqual([]);
+    for (const note of opened) expect(memory.notes.get(note.id)).toBeUndefined();
+    expect(memory.notes.reviewMarker()).toStrictEqual({ since: now.toISOString() });
+  });
+
+  it('borra enteros los apuntes creados o cambiados desde el límite, incluido', () => {
+    const [untouched, changed, expired] = memory.notes.apply(
+      [topic, topic, { op: 'open', kind: 'date', text: 'Una fecha', dueOn: today }],
+      { today, now: new Date(before) },
+    ).opened;
+    const [createdAtLimit] = memory.notes.apply([topic], { today, now: new Date(since) }).opened;
+    const [createdLater] = memory.notes.apply([topic], { today, now: new Date(after) }).opened;
+    memory.notes.apply([{ op: 'update', id: changed?.id, text: 'Un tema cambiado' }], {
+      today,
+      now: new Date(since),
+    });
+    memory.notes.sweep({ today: '2026-06-01' });
+
+    expect(memory.clearSince(since)).toBe(1);
+    expect(memory.getPending().map(({ id }) => id)).toEqual(['antiguo']);
+    expect(memory.notes.open()).toStrictEqual([untouched]);
+    expect(memory.notes.get(expired?.id ?? '')).toStrictEqual({ ...expired, state: 'closed' });
+    expect(memory.notes.get(changed?.id ?? '')).toBeUndefined();
+    expect(memory.notes.get(createdAtLimit?.id ?? '')).toBeUndefined();
+    expect(memory.notes.get(createdLater?.id ?? '')).toBeUndefined();
+  });
+
+  it('reinicia el marcador si se borró su entrada', () => {
+    memory.notes.setReviewMarker({ since: before, afterId: 'reciente' });
+    memory.clearSince(since);
+    expect(memory.notes.reviewMarker()).toStrictEqual({ since: now.toISOString() });
+  });
+
+  it('conserva el marcador si su entrada sigue ahí o si carece de entrada', () => {
+    for (const marker of [{ since: before, afterId: 'antiguo' }, { since: before }]) {
+      memory.notes.setReviewMarker(marker);
+      memory.clearSince(since);
+      expect(memory.notes.reviewMarker()).toStrictEqual(marker);
+    }
+  });
+
+  it.each(['clearAll', 'clearSince'] as const)('no crea el marcador al ejecutar %s', (method) => {
+    if (method === 'clearAll') memory.clearAll();
+    else memory.clearSince(since);
+    expect(memory.getMeta(markerKey)).toBeUndefined();
+  });
+
+  it('revierte el borrado de turnos, apuntes y marcador si falla el vaciado', () => {
+    const { opened } = memory.notes.apply([topic], { today, now });
+    const marker = { since: before, afterId: 'reciente' };
+    memory.notes.setReviewMarker(marker);
+    const { notes } = memory;
+    const clearSince = notes.clearSince.bind(notes);
+    const spy = vi.spyOn(notes, 'clearSince').mockImplementation((start, time) => {
+      clearSince(start, time);
+      throw new Error('fallo de prueba');
+    });
+
+    try {
+      expect(() => memory.clearSince(since)).toThrow('fallo de prueba');
+      expect(memory.getPending().map(({ id }) => id)).toEqual(['antiguo', 'reciente']);
+      expect(notes.open()).toStrictEqual(opened);
+      expect(notes.reviewMarker()).toStrictEqual(marker);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('LocalMemory — vaciar el diario con otro lector (P-11b)', () => {
   it('si otra conexión está leyendo y el diario no se puede vaciar, lo avisa y borra igual', () => {
     const dir = mkdtempSync(join(tmpdir(), 'shiro-diario-'));

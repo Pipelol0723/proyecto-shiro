@@ -28,6 +28,7 @@ export {
   addDays,
   isNoteDay,
   localDay,
+  noteDay,
 } from './notes.js';
 
 export type { InitiativeLevel } from './initiative.js';

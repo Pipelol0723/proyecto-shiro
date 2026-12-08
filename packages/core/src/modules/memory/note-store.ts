@@ -6,6 +6,7 @@ import {
   NOTE_KINDS,
   addDays,
   isNoteDay,
+  localDay,
   type Note,
   type NoteImportance,
   type NoteKind,
@@ -21,6 +22,10 @@ export interface NoteLimits {
   dueMaxDays: number;
   /** Cuántas entradas de origen guarda un apunte. */
   sourceIdsMax: number;
+  /** Días sin cambios tras los que un tema se descarta. */
+  topicDropDays: number;
+  /** Días que vale una fecha después del suyo. */
+  dateValidDays: number;
 }
 
 export const NOTE_LIMITS: NoteLimits = {
@@ -28,6 +33,8 @@ export const NOTE_LIMITS: NoteLimits = {
   openMax: 50,
   dueMaxDays: 730,
   sourceIdsMax: 20,
+  topicDropDays: 30,
+  dateValidDays: 2,
 };
 
 /** Hasta dónde llegó el repaso de los apuntes. */
@@ -147,7 +154,11 @@ export class NoteStore {
   private readonly insertNote: Statement<[string, NoteKind, string, ...NoteFields]>;
   private readonly updateNote: Statement<[...NoteFields, string]>;
   private readonly closeNote: Statement<['closed' | 'dropped', string, string]>;
+  private readonly expireNote: Statement<['closed' | 'dropped', string]>;
   private readonly deleteNote: Statement<[string]>;
+  private readonly deleteAllNotes: Statement<[]>;
+  private readonly deleteNotesSince: Statement<[string, string]>;
+  private readonly selectMessageById: Statement<[string]>;
   private readonly selectMarker: Statement<[string], { value: string }>;
   private readonly upsertMarker: Statement<[string, string]>;
 
@@ -159,9 +170,11 @@ export class NoteStore {
       openMax = NOTE_LIMITS.openMax,
       dueMaxDays = NOTE_LIMITS.dueMaxDays,
       sourceIdsMax = NOTE_LIMITS.sourceIdsMax,
+      topicDropDays = NOTE_LIMITS.topicDropDays,
+      dateValidDays = NOTE_LIMITS.dateValidDays,
     }: Partial<NoteLimits> = {},
   ) {
-    this.limits = { textMax, openMax, dueMaxDays, sourceIdsMax };
+    this.limits = { textMax, openMax, dueMaxDays, sourceIdsMax, topicDropDays, dateValidDays };
     this.selectOpen = db.prepare(
       "SELECT * FROM notes WHERE state = 'open' ORDER BY created_at, rowid",
     );
@@ -176,7 +189,13 @@ export class NoteStore {
         updated_at = ? WHERE id = ?
     `);
     this.closeNote = db.prepare('UPDATE notes SET state = ?, updated_at = ? WHERE id = ?');
+    this.expireNote = db.prepare('UPDATE notes SET state = ? WHERE id = ?');
     this.deleteNote = db.prepare('DELETE FROM notes WHERE id = ?');
+    this.deleteAllNotes = db.prepare('DELETE FROM notes');
+    this.deleteNotesSince = db.prepare(
+      'DELETE FROM notes WHERE created_at >= ? OR updated_at >= ?',
+    );
+    this.selectMessageById = db.prepare('SELECT 1 FROM messages WHERE id = ?');
     this.selectMarker = db.prepare('SELECT value FROM meta WHERE key = ?');
     this.upsertMarker = db.prepare(`
       INSERT INTO meta (key, value) VALUES (?, ?)
@@ -201,7 +220,7 @@ export class NoteStore {
     if (!isNoteDay(today)) throw new RangeError('NoteStore.apply: «today» no es un día AAAA-MM-DD');
     const timestamp = now.toISOString();
     const range: DayRange = [
-      Date.parse(addDays(today, -2)),
+      Date.parse(addDays(today, -this.limits.dateValidDays)),
       Date.parse(addDays(today, this.limits.dueMaxDays)),
     ];
     return this.db
@@ -218,6 +237,52 @@ export class NoteStore {
         return result;
       })
       .immediate();
+  }
+
+  /** Cierra o descarta los apuntes abiertos a los que se les pasó el plazo. Devuelve los que cambió. */
+  sweep({ today }: { today: string }): { closed: Note[]; dropped: Note[] } {
+    if (!isNoteDay(today)) throw new RangeError('NoteStore.sweep: «today» no es un día AAAA-MM-DD');
+    const todayTime = Date.parse(today);
+    return this.db
+      .transaction(() => {
+        const closed: Note[] = [];
+        const dropped: Note[] = [];
+        for (const note of this.open()) {
+          if (note.kind === 'date') {
+            if (note.yearly || note.dueOn === undefined) continue;
+            const expiresOn = addDays(note.dueOn, this.limits.dateValidDays + 1);
+            if (todayTime < Date.parse(expiresOn)) continue;
+            this.expireNote.run('closed', note.id);
+            closed.push({ ...note, state: 'closed' });
+          } else {
+            const updatedOn = localDay(new Date(note.updatedAt));
+            const base =
+              note.dueOn !== undefined && note.dueOn > updatedOn ? note.dueOn : updatedOn;
+            if (todayTime < Date.parse(addDays(base, this.limits.topicDropDays))) continue;
+            this.expireNote.run('dropped', note.id);
+            dropped.push({ ...note, state: 'dropped' });
+          }
+        }
+        return { closed, dropped };
+      })
+      .immediate();
+  }
+
+  /** Borra todos los apuntes. Devuelve cuántos. */
+  clearAll(now: Date): number {
+    const { changes } = this.deleteAllNotes.run();
+    if (this.reviewMarker() !== undefined) this.setReviewMarker({ since: now.toISOString() });
+    return changes;
+  }
+
+  /** Borra los apuntes creados o cambiados desde ese instante, incluido. Devuelve cuántos. */
+  clearSince(since: string, now: Date): number {
+    const { changes } = this.deleteNotesSince.run(since, since);
+    const afterId = this.reviewMarker()?.afterId;
+    if (afterId !== undefined && this.selectMessageById.get(afterId) === undefined) {
+      this.setReviewMarker({ since: now.toISOString() });
+    }
+    return changes;
   }
 
   /** Borra la fila y devuelve si existía. */
