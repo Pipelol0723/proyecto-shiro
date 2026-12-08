@@ -92,7 +92,8 @@ export function NotesSection({
         </p>
       )}
       {!hidden && notes?.length === 0 && <p className={styles.notice}>No hay apuntes abiertos.</p>}
-      {rows.length > 0 && (
+      {/* La lista vacía del servidor llega después del anuncio del ámbito: no se espera a ella. */}
+      {!hidden && rows.length > 0 && (
         <ul className={styles.notesList}>
           {rows.map(({ note, label }) => {
             const pending = deleting.has(note.id);
