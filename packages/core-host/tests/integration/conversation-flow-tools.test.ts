@@ -93,7 +93,7 @@ describe('wireConversationFlow — rama de herramientas', () => {
       toolScript: [],
       response: { text: 'hecho', emotion: 'neutral' },
     });
-    const { bus, responded } = setup({
+    const { bus, memory, responded } = setup({
       router: makeFakeRouter('cloud'),
       llmCloud,
       tools: registryWith([fakeTool(), writeTool()]),
@@ -114,6 +114,9 @@ describe('wireConversationFlow — rama de herramientas', () => {
     ]);
     expect(responded).toHaveLength(1);
     expect(responded[0]).toMatchObject({ text: 'hecho', tier: 'cloud' });
+    const metadata = memory.saved.find((entry) => entry.role === 'assistant')?.metadata;
+    expect(metadata).toMatchObject({ emotion: 'neutral', tier: 'cloud' });
+    expect(metadata).not.toHaveProperty('unreviewable');
   });
 
   it('una herramienta automática se ejecuta sin pedir permiso y su resultado vuelve al modelo', async () => {
@@ -121,7 +124,7 @@ describe('wireConversationFlow — rama de herramientas', () => {
     const llmCloud = makeFakeLLM('llm:cloud-fake', {
       toolScript: [{ name: 'fs_read', args: { path: 'a.txt' } }],
     });
-    const { bus, approvalRequests } = setup({
+    const { bus, memory, approvalRequests } = setup({
       router: makeFakeRouter('cloud'),
       llmCloud,
       tools: registryWith([fakeTool({ execute })]),
@@ -135,6 +138,9 @@ describe('wireConversationFlow — rama de herramientas', () => {
     );
     expect(approvalRequests).toHaveLength(0);
     expect(llmCloud.toolOutcomes).toEqual([{ name: 'fs_read', ok: true, output: 'hola' }]);
+    expect(memory.saved.find((entry) => entry.role === 'assistant')?.metadata).toMatchObject({
+      unreviewable: true,
+    });
   });
 
   it('una herramienta que pide permiso deja el turno parado hasta que el cliente contesta', async () => {
