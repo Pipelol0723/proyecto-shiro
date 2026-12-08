@@ -314,6 +314,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         ...(usage !== undefined ? { onUsage: usage.onLLM } : {}),
       };
       let effectiveTier = tier;
+      let recordedTool = false;
       let response: LLMResponse;
       try {
         // Loop tool-use (ADR 0022 §5): solo en cloud, solo si el slot cloud
@@ -339,6 +340,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
                 // Persiste cada acción como turno `tool` (ADR 0022 §6).
                 // Fire-and-forget vía el WAL, igual que user/assistant.
                 (entry) => {
+                  recordedTool = true;
                   void persistEntry(modules.memory, child, entry);
                 },
                 // Si llega otro mensaje del dueño, un permiso pendiente se
@@ -402,7 +404,12 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
           text: reply.text,
           timestamp: new Date().toISOString(),
           userId: payload.userId,
-          metadata: { emotion, tier: effectiveTier, latencyMs },
+          metadata: {
+            emotion,
+            tier: effectiveTier,
+            latencyMs,
+            ...(recordedTool && { unreviewable: true }),
+          },
         }),
       );
 
