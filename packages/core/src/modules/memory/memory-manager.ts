@@ -531,6 +531,17 @@ export class MemoryManager implements IMemoryModule {
     return this.config.local.db_path;
   }
 
+  /**
+   * El agente de Letta de este almacén: el de la configuración o, si no hay,
+   * el que se guardó al crearlo. `undefined` si aún no se creó ninguno. Sirve
+   * para comprobar que dos almacenes no comparten agente (ADR 0037 §6).
+   */
+  getAgentId(): string | undefined {
+    if (this.config.letta.agent_id !== '') return this.config.letta.agent_id;
+    const stored = this.local.getMeta(META_AGENT_ID);
+    return stored === undefined || stored === '' ? undefined : stored;
+  }
+
   /** Los apuntes del almacén local (ADR 0037 §2). */
   get notes(): NoteStore {
     return this.local.notes;

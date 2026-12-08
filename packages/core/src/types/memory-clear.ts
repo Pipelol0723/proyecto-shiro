@@ -26,5 +26,7 @@ export function isMemoryClearScope(value: unknown): value is MemoryClearScope {
  * - `unknown-token`: la ficha no es la del último recuento, o ya se usó.
  * - `expired`: la ficha caducó. Hay que pedir el recuento otra vez.
  * - `failed`: la ficha valía, pero borrar falló. Puede haberse borrado parte.
+ * - `public-mode`: el dueño tiene puesto un modo público y con él no se
+ *   cuenta ni se borra nada (ADR 0037 §9). También contesta así un recuento.
  */
-export type MemoryClearRejection = 'unknown-token' | 'expired' | 'failed';
+export type MemoryClearRejection = 'unknown-token' | 'expired' | 'failed' | 'public-mode';

@@ -17,10 +17,12 @@
  * en `docs/architecture.md` (sección Mapeo state ↔ EventBus).
  */
 
+import type { ActivityMode } from './activity.js';
 import type { Emotion } from './emotions.js';
 import type { InitiativeLevel } from './initiative.js';
 import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
 import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
+import type { MemoryScope } from './memory-scope.js';
 import type { Note } from './notes.js';
 import type { TurnOrigin, TurnOutcome, TurnTrigger } from './turn.js';
 import type { TurnFailureReason } from './turn-failure.js';
@@ -271,6 +273,11 @@ export interface EventMap {
     /** Solo en los turnos propios. */
     trigger?: TurnTrigger;
     messageId?: string;
+    /**
+     * El ámbito del turno, que fija el servidor al aceptarlo y no cambia
+     * (ADR 0037 §6). Si falta, es `private`.
+     */
+    scope?: MemoryScope;
     userId: string;
   };
 
@@ -294,6 +301,33 @@ export interface EventMap {
    * no, nunca el texto. Es de cliente a servidor.
    */
   'presence:reported': { visible: boolean; muted: boolean; composing: boolean; userId: string };
+
+  /**
+   * El dueño duerme o despierta a Shiro, o pone su modo de actividad, desde
+   * los controles de la app (ADR 0035 §7). De cliente a servidor. `activity`
+   * solo viaja con la acción `activity`. El servidor atiende por ahora solo
+   * esa acción (ADR 0037 §6): dormir y despertar llegan con AV-4.
+   */
+  'presence:set': {
+    action: 'sleep' | 'wake' | 'activity';
+    activity?: ActivityMode;
+    userId: string;
+  };
+
+  /**
+   * El servidor anuncia el estado de Shiro y el modo de actividad del dueño
+   * (ADR 0035 §7). Sale al cambiar y al conectar un cliente. `scope` dice el
+   * ámbito de los turnos que se acepten con ese modo (ADR 0037 §6). Al poner
+   * un modo público sale después de cortar los turnos privados que hubiera
+   * en cola o en marcha.
+   */
+  'presence:changed': {
+    state: 'awake' | 'asleep';
+    activity: ActivityMode;
+    reason: 'idle' | 'asked' | 'schedule' | 'interaction' | 'activity';
+    scope: MemoryScope;
+    userId: string;
+  };
 
   // ─── Iniciativa (ADR 0036 §8) ───────────────────────────────────────
   /**
@@ -474,8 +508,13 @@ export interface EventMap {
    * El reducer del cliente aplica el snapshot **solo si su historial
    * está vacío** — clientes que ya tienen turnos en sesión lo ignoran
    * (idempotencia). Ver `companion-reducer.ts`.
+   *
+   * `scope` es el ámbito del historial (ADR 0037 §6): con un modo público
+   * puesto solo lleva lo público. Sale también al cambiar de ámbito, y
+   * entonces el cliente sustituye lo que enseñaba. Si falta, es `private`.
+   * En un historial privado cada entrada dice de qué almacén salió.
    */
-  'memory:snapshot': { entries: MemoryEntry[]; userId: string };
+  'memory:snapshot': { entries: MemoryEntry[]; scope?: MemoryScope; userId: string };
 
   // ─── Memoria (borrar a petición del dueño, P-11b) ───────────────────
   /**
@@ -491,8 +530,10 @@ export interface EventMap {
    */
   'memory:clear-previewed': {
     scope: MemoryClearScope;
-    /** Turnos que entran en el periodo ahora mismo. */
+    /** Turnos que entran en el periodo ahora mismo, entre los dos almacenes. */
     count: number;
+    /** Cuántos de ellos son del almacén público (ADR 0037 §9). Si falta, ninguno. */
+    publicCount?: number;
     /** Desde qué instante se borraría (fecha ISO). Ausente en `all`. */
     since?: string;
     token: string;
@@ -512,8 +553,15 @@ export interface EventMap {
    */
   'memory:cleared': {
     scope: MemoryClearScope;
-    /** Turnos borrados de la memoria local. */
+    /** Turnos borrados de la memoria local, entre los dos almacenes. */
     deleted: number;
+    /** Cuántos de ellos eran del almacén público (ADR 0037 §9). Si falta, ninguno. */
+    publicDeleted?: number;
+    /**
+     * `true` si uno de los dos almacenes se vació y el otro falló: lo borrado,
+     * borrado está, y pedirlo otra vez borra lo que quede.
+     */
+    incomplete?: boolean;
     since?: string;
     /**
      * `true` si en Letta aún no se ha aplicado (está apagado, o falló): el
@@ -522,7 +570,11 @@ export interface EventMap {
     lettaPending: boolean;
     userId: string;
   };
-  /** Un `memory:clear` que no se hizo. Con `unknown-token` y `expired` no se tocó nada. */
+  /**
+   * Un `memory:clear` que no se hizo. Con `unknown-token`, `expired` y
+   * `public-mode` no se tocó nada. Con `public-mode` contesta también a un
+   * `memory:clear-preview`.
+   */
   'memory:clear-rejected': { reason: MemoryClearRejection; userId: string };
 
   /** core → clientes. Los apuntes abiertos. Sale al conectar un cliente y cuando cambia la lista. */

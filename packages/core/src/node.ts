@@ -40,6 +40,18 @@ export {
   parseNotesConfig,
 } from './modules/memory/notes-config.js';
 export type { NotesSettings } from './modules/memory/notes-config.js';
+export {
+  PublicMemoryConfigError,
+  PublicMemorySettingsSchema,
+  assertSeparateStores,
+  derivePublicDbPath,
+  parsePublicMemoryConfig,
+  publicMemoryManagerConfig,
+} from './modules/memory/public-memory-config.js';
+export type {
+  MemoryStoreIdentity,
+  PublicMemorySettings,
+} from './modules/memory/public-memory-config.js';
 export { InitiativeStore } from './initiative/initiative-store.js';
 export type { InitiativePacing, InitiativeStoreOptions } from './initiative/initiative-store.js';
 export {
