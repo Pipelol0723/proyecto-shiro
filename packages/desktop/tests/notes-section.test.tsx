@@ -25,7 +25,7 @@ function makeNote(text: string, fields: Partial<Note> = {}): Note {
   };
 }
 
-function setup(notes: NotesSectionProps['notes'], connected = true) {
+function setup(notes: NotesSectionProps['notes'], connected = true, hidden = false) {
   const bus = new EventBus<EventMap>({
     logger: new Logger('error', { module: 'test' }),
     transports: [new InProcessTransport()],
@@ -35,11 +35,15 @@ function setup(notes: NotesSectionProps['notes'], connected = true) {
     requests.push(request);
   });
   const now = () => new Date(2026, 11, 10, 12);
-  const view = render(<NotesSection bus={bus} connected={connected} notes={notes} now={now} />);
+  const view = render(
+    <NotesSection bus={bus} connected={connected} notes={notes} hidden={hidden} now={now} />,
+  );
   return {
     requests,
     update(next: NotesSectionProps['notes']) {
-      view.rerender(<NotesSection bus={bus} connected={connected} notes={next} now={now} />);
+      view.rerender(
+        <NotesSection bus={bus} connected={connected} notes={next} hidden={hidden} now={now} />,
+      );
     },
   };
 }
@@ -121,4 +125,14 @@ it('desactiva los botones de borrado si no hay conexión', () => {
   expect(
     screen.getByRole('button', { name: 'Borrar el apunte: Voz nueva' }).matches(':disabled'),
   ).toBe(true);
+});
+
+it('con un modo público dice que los apuntes siguen guardados, no que no hay', () => {
+  setup([], true, true);
+  expect(
+    screen.getByText(
+      'Con un modo público puesto los apuntes no se enseñan. Siguen guardados y vuelven al quitarlo.',
+    ),
+  ).toBeDefined();
+  expect(screen.queryByText('No hay apuntes abiertos.')).toBeNull();
 });
