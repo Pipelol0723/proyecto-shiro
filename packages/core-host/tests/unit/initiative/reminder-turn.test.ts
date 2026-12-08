@@ -130,7 +130,9 @@ describe('turno de recordatorios', () => {
     const opened = ctx.open();
     expect(ctx.turns.idle()).toBe(false);
     const { turnId } = await opened;
-    expect(ctx.accepted.mock.calls).toEqual([[{ origin: 'shiro', turnId, userId: 'u1', trigger }]]);
+    expect(ctx.accepted.mock.calls).toEqual([
+      [{ origin: 'shiro', turnId, userId: 'u1', trigger, scope: 'private' }],
+    ]);
     const [used, unused] =
       voice === 'cloud' ? [ctx.llmCloud, ctx.llmLocal] : [ctx.llmLocal, ctx.llmCloud];
     const request = used.requests[0];
