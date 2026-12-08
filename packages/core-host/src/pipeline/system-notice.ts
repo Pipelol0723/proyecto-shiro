@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { EventMap, IEventBus, ITTSModule, Logger } from '@proyecto-shiro/core';
+import type { EventMap, IEventBus, ITTSModule, Logger, MemoryScope } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
 import type { UsageMeter } from '../usage/usage-meter.js';
 import { dispatchTTS } from './conversation-flow.js';
@@ -29,10 +29,11 @@ export interface SystemNoticeOptions {
   /** El medidor de gasto: la voz del aviso se anota con origen `system`. */
   usage?: UsageMeter;
   /**
-   * Se llama con el aviso ya entregado y antes de su voz: para guardarlo. Si
-   * lanza, queda en el log y el aviso sigue.
+   * Se llama con el aviso ya entregado y antes de su voz: para guardarlo en
+   * el almacén del ámbito de su turno (ADR 0037 §6). Si lanza, queda en el log
+   * y el aviso sigue.
    */
-  onDelivered?: (text: string, emotion: Emotion) => void;
+  onDelivered?: (text: string, emotion: Emotion, scope: MemoryScope) => void;
 }
 
 /**
@@ -49,7 +50,7 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
       turnId,
       origin: 'system',
       userId,
-      run: async (signals) => {
+      run: async (signals, { scope }) => {
         // Cancelado mientras esperaba su sitio: no se dice.
         if (signals.cancelled.aborted) return 'cancelled';
         await bus.emit('llm:responded', {
@@ -61,7 +62,7 @@ export function createSystemNotice(options: SystemNoticeOptions): SystemNotice {
           origin: 'system',
         });
         try {
-          onDelivered?.(text, emotion);
+          onDelivered?.(text, emotion, scope);
         } catch (err) {
           logger.warn('no se pudo guardar el aviso del sistema — sigue con su voz', { err });
         }
