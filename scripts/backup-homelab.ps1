@@ -3,9 +3,10 @@
   Copia de seguridad de la memoria de Shiro (P-11a; apartado 8.1 del plan de mejora).
 
 .DESCRIPTION
-  Saca una instantánea de memory.db y después, si Letta está en marcha, un
-  volcado de su Postgres. Escribe un manifiesto con los hashes, lo envía todo a una
-  carpeta con fecha en el destino, comprueba allí los hashes, anota la fecha en
+  Saca una instantánea de memory.db y de memory-public.db si existe, y después,
+  si Letta está en marcha, un volcado de su Postgres. Escribe un manifiesto con
+  los hashes, lo envía todo a una carpeta con fecha en el destino, comprueba
+  allí los hashes, anota la fecha en
   last-backup.json (al lado de memory.db) y conserva las últimas copias.
 
   El destino es una de dos cosas:
@@ -57,7 +58,9 @@ param(
   # Copia también una memoria sin ningún turno. Sin esto es un error: lo normal
   # es que la ruta de memory.db esté mal.
   [switch]$AllowEmpty,
-  [int]$Keep = 7
+  [int]$Keep = 7,
+  # Ruta de la memoria pública. Por defecto, la de la privada con «-public» antes de la extensión.
+  [string]$PublicMemoryDb
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +77,13 @@ if ($Installed) {
   $MemoryDb = Join-Path $env:LOCALAPPDATA "$($tauri.identifier)\data\memory.db"
 } elseif (-not $MemoryDb) {
   $MemoryDb = Join-Path $PSScriptRoot '..\packages\core-host\data\memory.db'
+}
+if (-not $PublicMemoryDb) {
+  $privatePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MemoryDb)
+  # Como el servidor: el nombre de la privada con «-public» antes de la extensión.
+  $extension = [IO.Path]::GetExtension($privatePath)
+  $stem = $privatePath.Substring(0, $privatePath.Length - $extension.Length)
+  $PublicMemoryDb = "${stem}-public${extension}"
 }
 $isRemote = -not $Destination
 $sshTarget = "$RemoteUser@$RemoteHost"
@@ -302,9 +312,15 @@ function Invoke-Backup {
   # Letta entre los dos pasos queda en la copia como pendiente, y al restaurar
   # se reenvía. Al revés constaría como enviado sin estar en el volcado. Lo
   # que se diga después de la instantánea no entra en la memoria copiada.
-  Write-Step 'sacando la instantánea de la memoria'
+  Write-Step 'sacando la instantánea de la memoria privada'
   $snapshotArgs = @('snapshot', '--db', $MemoryDb, '--out', $copy)
   if ($AllowEmpty) { $snapshotArgs += '--allow-empty' }
+  if (Test-Path -LiteralPath $PublicMemoryDb) {
+    Write-Step 'sacando también la instantánea de la memoria pública'
+    $snapshotArgs += @('--public-db', $PublicMemoryDb)
+  } else {
+    Write-Step 'la copia va sin la memoria pública porque su archivo no existe'
+  }
   Invoke-Helper @snapshotArgs | Out-Null
   $createArgs = @('create', '--out', $copy, '--name', $name)
 

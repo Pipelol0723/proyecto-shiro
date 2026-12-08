@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { BACKUP_NAME, verifyBackup } from './memory-backup.mjs';
+import { BACKUP_NAME, sha256File, verifyBackup } from './memory-backup.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../backup-homelab.ps1', import.meta.url));
 const skip = process.platform === 'win32' ? false : 'el script es de PowerShell para Windows';
@@ -22,16 +22,16 @@ after(() => {
 });
 
 /** Una memoria con turnos en su propia carpeta, como la de la app. */
-function makeMemory(/** @type {string} */ folder, turns = 1) {
+function makeMemory(/** @type {string} */ folder, turns = 1, leaf = 'memory.db') {
   mkdirSync(join(work, folder), { recursive: true });
-  const path = join(work, folder, 'memory.db');
+  const path = join(work, folder, leaf);
   const db = new Database(path);
   db.exec(`CREATE TABLE messages (id TEXT PRIMARY KEY, user_id TEXT, role TEXT, text TEXT,
     timestamp TEXT, metadata TEXT, synced_at TEXT)`);
   const insert = db.prepare(
     `INSERT INTO messages VALUES (?, 'me', 'user', 'hola', '2026-11-20T10:00:00.000Z', NULL, NULL)`,
   );
-  for (let i = 0; i < turns; i += 1) insert.run(`t${String(i)}`);
+  for (let i = 0; i < turns; i += 1) insert.run(`${leaf}-${String(i)}`);
   db.close();
   return path;
 }
@@ -94,7 +94,11 @@ if (command === 'exec') {
     const copied = fs
       .readdirSync(os.tmpdir())
       .filter((name) => name.startsWith('shiro-backup-2'))
-      .some((name) => fs.existsSync(path.join(os.tmpdir(), name, 'copia', 'memory.db')));
+      .some((name) => {
+        const folder = path.join(os.tmpdir(), name, 'copia');
+        return fs.existsSync(path.join(folder, 'memory.db')) &&
+          fs.existsSync(path.join(folder, 'memory-public.db'));
+      });
     fs.writeFileSync(path.join(__dirname, 'memoria-al-volcar.txt'), String(copied));
   }
   if (script.includes('psql')) console.log('agents=1\\nmessages=2');
@@ -289,6 +293,9 @@ test('una copia a una carpeta: llega entera, se comprueba y se anota', { skip },
   assert.deepEqual(await verifyBackup(join(destination, name ?? '')), []);
   const manifest = JSON.parse(readFileSync(join(destination, name ?? '', 'manifest.json'), 'utf8'));
   assert.equal(manifest.memory.turns, 1);
+  assert.equal(manifest.publicMemory.included, false);
+  assert.match(output, /la copia va sin la memoria pública/);
+  assert.equal(existsSync(join(destination, name ?? '', 'memory-public.db')), false);
   assert.equal(manifest.complete, false, 'sin el volcado de Letta la copia no es completa');
   assert.equal(manifest.ollama, null, 'un test que no va de Ollama no mira el de esta máquina');
   const record = JSON.parse(readFileSync(join(work, 'entera', 'last-backup.json'), 'utf8'));
@@ -344,6 +351,41 @@ test('una memoria sin turnos no se copia, salvo que se pida', { skip }, () => {
   assert.equal(allowed.code, 0, allowed.output);
 });
 
+test('una memoria pública vacía se copia desde la ruta indicada sin -AllowEmpty', { skip }, () => {
+  const db = makeMemory('publica-vacia');
+  const publicDb = makeMemory('publica-vacia', 0, 'directo.db');
+  const destination = join(work, 'publica-vacia-destino');
+  mkdirSync(destination);
+  const { code, output } = run([
+    '-MemoryDb',
+    db,
+    '-PublicMemoryDb',
+    publicDb,
+    '-Destination',
+    destination,
+  ]);
+  assert.equal(code, 0, output);
+  const { manifest } = onlyCopy(destination);
+  assert.equal(manifest.publicMemory.included, true);
+  assert.equal(manifest.publicMemory.turns, 0);
+});
+
+test('una memoria pública que no es de Shiro invalida la copia entera', { skip }, () => {
+  const db = makeMemory('publica-invalida');
+  new Database(join(work, 'publica-invalida', 'memory-public.db'))
+    .exec('CREATE TABLE otra (id INTEGER)')
+    .close();
+  const destination = join(work, 'publica-invalida-destino');
+  mkdirSync(destination);
+
+  const { code, output } = run(['-MemoryDb', db, '-Destination', destination]);
+
+  assert.equal(code, 1, output);
+  assert.match(output, /no parece la memoria de Shiro/);
+  assert.deepEqual(readdirSync(destination), []);
+  assert.equal(existsSync(join(work, 'publica-invalida', 'last-backup.json')), false);
+});
+
 test('si el otro equipo no responde, sale con un código propio y no anota nada', { skip }, () => {
   const db = makeMemory('apagado');
 
@@ -368,6 +410,7 @@ test('sin la base de la memoria es un error', { skip }, () => {
 
 test('con Letta en marcha la copia es completa y lleva las filas por tabla', { skip }, async () => {
   const db = makeMemory('con-letta');
+  makeMemory('con-letta', 2, 'memory-public.db');
   const destination = join(work, 'con-letta-destino');
   mkdirSync(destination);
 
@@ -376,6 +419,12 @@ test('con Letta en marcha la copia es completa y lleva las filas por tabla', { s
   assert.equal(code, 0, output);
   const { dir, manifest } = onlyCopy(destination);
   assert.equal(manifest.complete, true);
+  assert.equal(manifest.publicMemory.turns, 2);
+  assert.deepEqual(
+    manifest.files.map((/** @type {{ name: string }} */ file) => file.name),
+    ['memory.db', 'memory-public.db', 'letta.dump'],
+  );
+  assert.equal(manifest.files[1].sha256, await sha256File(join(dir, 'memory-public.db')));
   assert.deepEqual(manifest.letta, {
     included: true,
     image: 'letta/letta@sha256:de-pega',
@@ -484,6 +533,7 @@ test('con -Installed copia la memoria de la app instalada', { skip }, () => {
     ),
   );
   const db = makeMemory(join('appdata', tauri.identifier, 'data'));
+  makeMemory(join('appdata', tauri.identifier, 'data'), 2, 'memory-public.db');
   const destination = join(work, 'instalada-destino');
   mkdirSync(destination);
 
@@ -501,6 +551,7 @@ test('con -Installed copia la memoria de la app instalada', { skip }, () => {
 
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
   assert.equal(onlyCopy(destination).manifest.memory.turns, 1);
+  assert.equal(onlyCopy(destination).manifest.publicMemory.turns, 2);
   assert.ok(existsSync(join(db, '..', 'last-backup.json')));
 });
 
@@ -526,4 +577,14 @@ test('la memoria que el script copia por defecto es la del servidor de desarroll
 // prueba de verdad; esto solo impide volver a la función.
 test('el script no depende de funciones que se pierden al lanzarlo desde PowerShell 7', () => {
   assert.doesNotMatch(readFileSync(SCRIPT, 'utf8'), /Get-FileHash/);
+});
+
+test('la memoria pública se busca con el nombre de la privada acabado en -public', { skip }, () => {
+  const db = makeMemory('otro-nombre', 1, 'shiro.db');
+  makeMemory('otro-nombre', 2, 'shiro-public.db');
+  const destination = join(work, 'otro-nombre-destino');
+  mkdirSync(destination);
+  const { code, output } = run(['-MemoryDb', db, '-Destination', destination]);
+  assert.equal(code, 0, output);
+  assert.equal(onlyCopy(destination).manifest.publicMemory.turns, 2);
 });

@@ -6,13 +6,14 @@ Todo lo de aquí se ejecuta en Windows PowerShell, desde la raíz del repositori
 
 ## Qué lleva una copia
 
-Una carpeta con nombre de fecha (`20261120T083005Z`, en UTC) y tres archivos:
+Una carpeta con nombre de fecha (`20261120T083005Z`, en UTC) y hasta cuatro archivos:
 
-| Archivo         | Qué es                                                                                                                               |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `memory.db`     | La memoria local (SQLite): todos los turnos de conversación. Es una instantánea coherente, sacada con la app abierta o cerrada.      |
-| `letta.dump`    | El volcado del Postgres de Letta (`pg_dump`). Solo si Letta estaba en marcha al copiar.                                              |
-| `manifest.json` | El hash de cada archivo, cuántos turnos hay, la imagen de Letta, las filas de cada tabla de Letta y los modelos de Ollama que había. |
+| Archivo            | Qué es                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memory.db`        | La memoria local (SQLite): todos los turnos de conversación. Es una instantánea coherente, sacada con la app abierta o cerrada.                                  |
+| `memory-public.db` | La memoria pública ([ADR 0037](docs/adr/0037-memoria-con-tipos-y-ambitos.md)): lo que se habla con un modo público puesto. Solo si el archivo existía al copiar. |
+| `letta.dump`       | El volcado del Postgres de Letta (`pg_dump`). Solo si Letta estaba en marcha al copiar.                                                                          |
+| `manifest.json`    | El hash de cada archivo, cuántos turnos hay, la imagen de Letta, las filas de cada tabla de Letta y los modelos de Ollama que había.                             |
 
 Una copia sin `letta.dump` es **parcial**. Protege el historial, porque la memoria local guarda todos los turnos; le falta lo que Letta elabora por su cuenta.
 
@@ -39,6 +40,7 @@ npm run backup -- -CreateDestination
 
 - `-CreateDestination` solo hace falta la primera vez. Sin él, el script no crea la carpeta de las copias: sale con el código 3. En otro equipo la crea en `C:\shiro-backup` (se cambia con `-RemoteDir`), legible solo para tu usuario.
 - Por defecto copia la memoria de desarrollo (`packages/core-host/data/memory.db`). Con `-Installed` copia la de la app instalada. Con `-MemoryDb <ruta>`, la que le digas.
+- La memoria pública (`memory-public.db`) se copia también si existe. La busca al lado de la privada, con su mismo nombre acabado en `-public`, como hace el servidor; si está en otro sitio, `-PublicMemoryDb <ruta>`. Dentro de la copia se llama siempre `memory-public.db`. Si no existe, la copia se hace sin ella y lo dice: no es un error ni deja la copia parcial.
 - Para una copia completa, Letta tiene que estar en marcha (`docker compose up -d`). Si no lo está, o su volcado falla, la copia se hace igual y queda parcial. Con `-RequireLetta` eso es un error.
 - Los modelos de Ollama se anotan solo si Ollama está en marcha. La copia no lo arranca.
 - Conserva las 7 copias más nuevas (`-Keep`) y, además, la última completa. Solo retira carpetas con nombre de copia y con su manifiesto.
@@ -74,7 +76,7 @@ npm run backup:check -- -Backup $env:TEMP\shiro-ensayo
 El ensayo hace tres cosas:
 
 1. Comprueba que los archivos coinciden con el manifiesto.
-2. Abre la memoria copiada, le pasa la comprobación de SQLite y cuenta los turnos.
+2. Abre la memoria copiada, le pasa la comprobación de SQLite y cuenta los turnos. Si la copia lleva la memoria pública, hace lo mismo con ella y comprueba que los dos almacenes están separados: no son el mismo archivo, no anotan el mismo agente de Letta y no comparten ningún turno.
 3. Si la copia lleva `letta.dump`, arranca un Letta temporal con la misma imagen y sin puertos, restaura el volcado en una base aparte y compara las filas de cada tabla con las que había al copiar. Al terminar borra ese contenedor y su volumen.
 
 Códigos de salida del ensayo:
@@ -113,12 +115,13 @@ npm run backup:restore -- -Backup <carpeta de la copia> -Memory -Letta -Yes
 
 - `-Memory` restaura la memoria local y `-Letta`, el Letta en marcha. Lo normal es restaurar las dos cosas de la misma copia.
 - Por defecto, la memoria es la de desarrollo. Con `-Installed`, la de la app instalada; con `-MemoryDb <ruta>`, la que digas.
+- Si la copia lleva la memoria pública, `-Memory` restaura las dos: la privada y la pública (al lado de la privada, o en `-PublicMemoryDb <ruta>`). Al final comprueba que siguen separadas. Si la copia no la lleva, la pública que haya se queda como está, y la orden lo avisa.
 - Antes de tocar nada comprueba la copia (archivos, memoria y turnos) y que Shiro está cerrado.
 - **No borra nada.** La memoria que había queda al lado, en una carpeta `antes-<fecha>`. La base de Letta que había queda guardada dentro de Letta con el nombre `letta_antes_<fecha>`. La orden dice los dos nombres **al terminar**: apúntalos.
 - Letta tiene que estar en marcha (`docker compose up -d`) y ser de la misma imagen que el de la copia. Con otra imagen la orden se niega: restaura solo la memoria y rellena Letta con `reindex-memory`.
 - Restaura Letta primero. Si Letta falla, la base en uso no cambia y la memoria no se toca.
 - Si hay más de un contenedor de Letta, di cuál con `-LettaContainer <nombre>`.
-- Si la memoria de la copia no se puede poner, la que había vuelve a su sitio.
+- Si la memoria de la copia no se puede poner, la que había vuelve a su sitio. Con dos almacenes, si falla uno vuelven los dos.
 - Sale con el código 0 si todo fue bien. Con 1 si hubo un error, o si lo hizo pero queda un aviso que mirar (por ejemplo, Letta tarda en volver tras reiniciarlo): lo dice al final.
 
 Si algo falla a medias, la orden dice cómo quedó cada cosa y cómo seguir:
@@ -136,7 +139,7 @@ Si restauras solo una de las dos cosas, la memoria y Letta pueden no cuadrar: la
   npm run backup:restore -- -LettaUndo letta_antes_<fecha> -Yes
   ```
 
-- **La memoria.** Con Shiro cerrado, en la carpeta de datos: saca de ahí la memoria restaurada (`memory.db` y, si están, `memory.db-wal` y `memory.db-shm`) y devuelve a su sitio los archivos de la carpeta `antes-<fecha>`. Se puede hacer con el explorador de archivos. Los tres archivos van siempre juntos.
+- **La memoria.** Con Shiro cerrado, en la carpeta de datos: saca de ahí la memoria restaurada (`memory.db` y, si están, `memory.db-wal` y `memory.db-shm`) y devuelve a su sitio los archivos de la carpeta `antes-<fecha>`. Se puede hacer con el explorador de archivos. Los tres archivos van siempre juntos. Si se restauró también la memoria pública, haz lo mismo con `memory-public.db` y los suyos.
 
 Cuando hayas comprobado que Shiro recuerda lo que debe, puedes borrar lo apartado: la carpeta `antes-<fecha>` y, en Letta, las bases guardadas (`letta_antes_<fecha>` y, si volviste atrás, `letta_descartada_<fecha>`):
 
@@ -171,7 +174,7 @@ npm run reindex-memory -- --yes
 - Al arrancar Shiro con Letta en marcha se crea un agente nuevo y los turnos se reenvían por lotes. Con muchos turnos tarda un rato.
 - El agente anterior, si sigue en Letta, se queda sin usar.
 - Si la configuración fija un agente (`letta.agent_id`), no se crea ninguno: los turnos se reenvían a ese.
-- Por defecto actúa sobre la memoria de desarrollo. Para otra, con la ruta completa: `npm run reindex-memory -- --db <ruta de memory.db> --yes`.
+- Por defecto actúa sobre la memoria de desarrollo. Para otra, con la ruta completa: `npm run reindex-memory -- --db <ruta de memory.db> --yes`. La memoria pública es otro archivo, con su propio agente: para ella, la misma orden con la ruta de `memory-public.db`.
 - Con Shiro en marcha no hace nada y lo dice: el servidor tiene el agente en uso.
 - Abrir la memoria la deja en el esquema actual, como hace Shiro al arrancar: si era de una versión anterior, la migra y guarda al lado una copia previa. Pasa también cuando solo se pregunta qué haría.
 

@@ -25,7 +25,7 @@ Con contenido del usuario:
 | Anthropic (LLM nube)  | Cuando el router manda el turno a la nube                                          | El mensaje, las instrucciones del personaje, el contexto de la memoria y, si se usan, los resultados de las herramientas |
 | ElevenLabs (voz)      | En cada respuesta con voz que le toque, como proveedor activo o de respaldo        | El texto de la respuesta                                                                                                 |
 | Gemini (voz)          | Solo si está en la cadena de voz ([ADR 0034](adr/0034-tts-gemini-voz-disenada.md)) | El texto de la respuesta                                                                                                 |
-| Destino de las copias | Al ejecutar `npm run backup`                                                       | `memory.db`, el volcado de Letta y el manifiesto, **en claro**                                                           |
+| Destino de las copias | Al ejecutar `npm run backup`                                                       | `memory.db`, `memory-public.db` si existe, el volcado de Letta y el manifiesto, **en claro**                             |
 
 Sin contenido del usuario:
 
@@ -43,7 +43,7 @@ Sin revisar todavía: el tráfico propio de las imágenes de terceros (Letta) y 
 
 El procedimiento está en [`RESTORE.md`](../RESTORE.md). Resumen:
 
-- `npm run backup` copia la memoria local y, si Letta está en marcha, su volcado. El destino es una carpeta de otra unidad u otro equipo por SSH.
+- `npm run backup` copia la memoria local (el almacén privado y, si existe, el público) y, si Letta está en marcha, su volcado. El destino es una carpeta de otra unidad u otro equipo por SSH.
 - La carpeta de las copias es propia y dedicada. Cuando el script la crea en otro equipo, la deja legible solo para el usuario que copia; una carpeta local, o una que ya existía, se queda con los permisos que tenga. Se conservan las 7 copias más nuevas y, además, la última completa.
 - El `core-host` avisa al arrancar si no hay copia o si la última tiene 14 días o más, y lo lleva en el informe de salud (`lastBackup`).
 - `npm run backup:restore` pone una copia en el sitio de la memoria local, del Letta en uso o de los dos. No borra nada: lo anterior queda apartado, y sabe volver atrás.

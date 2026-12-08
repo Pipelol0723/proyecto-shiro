@@ -3,7 +3,14 @@
 // `npm run test:scripts`.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+} from 'node:fs';
 import { readdirSync } from 'node:fs';
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +30,8 @@ import {
   parseOllamaList,
   parseRowCounts,
   planRotation,
+  readManifest,
+  sha256File,
   snapshotMemory,
   verifyBackup,
 } from './memory-backup.mjs';
@@ -191,6 +200,10 @@ test('crear, comprobar y anotar una copia sin el volcado de Letta', () => {
 
   const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
   assert.equal(manifest.complete, false);
+  assert.deepEqual(manifest.publicMemory, {
+    included: false,
+    reason: 'no existía el archivo de la memoria pública',
+  });
   assert.deepEqual(
     manifest.files.map((/** @type {{ name: string }} */ file) => file.name),
     ['memory.db'],
@@ -275,6 +288,13 @@ test('un manifiesto sin la memoria, o completo sin el volcado, no pasa por una c
   await assert.rejects(verifyBackup(dir), /no incluye el volcado/);
   write({ files: [memory, { name: '../fuera.db', sha256: 'x' }] });
   await assert.rejects(verifyBackup(dir), /no está en la carpeta/);
+  write({ files: [memory], publicMemory: { included: true } });
+  assert.throws(() => readManifest(dir), /no coinciden sobre la memoria pública/);
+  const publicFile = { name: 'memory-public.db', sha256: 'x' };
+  write({ files: [memory, publicFile], publicMemory: { included: false } });
+  assert.throws(() => readManifest(dir), /no coinciden sobre la memoria pública/);
+  write({ files: [memory, publicFile] });
+  assert.throws(() => readManifest(dir), /no coinciden sobre la memoria pública/);
   write({});
   assert.equal(cli(['verify', '--dir', dir]).code, 1);
 });
@@ -340,10 +360,16 @@ test('el ensayo abre la memoria copiada y cuenta los turnos, no solo mira los ha
   const out = join(work, 'ensayo-copia');
   cli([...createArgs('ensayo.db', 'ensayo-copia'), '--no-letta', 'x']);
 
+  const manifestFile = join(out, 'manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  delete manifest.publicMemory;
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+  assert.deepEqual(await verifyBackup(out), []);
   assert.deepEqual(await checkBackup(out), {
     name: '20261120T083005Z',
     complete: false,
     turns: 4,
+    publicTurns: null,
     lettaImage: lettaImageFromCompose(
       readFileSync(new URL('../../docker-compose.yml', import.meta.url), 'utf8'),
     ),
@@ -352,8 +378,6 @@ test('el ensayo abre la memoria copiada y cuenta los turnos, no solo mira los ha
   assert.equal(JSON.parse(cli(['check', '--dir', out]).out).turns, 4);
 
   // Un manifiesto que dice otra cosa que la memoria que acompaña.
-  const manifestFile = join(out, 'manifest.json');
-  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
   writeFileSync(manifestFile, JSON.stringify({ ...manifest, memory: { turns: 9 } }));
   await assert.rejects(checkBackup(out), /tiene 4 turnos y el manifiesto dice 9/);
   const failed = cli(['check', '--dir', out]);
@@ -363,6 +387,78 @@ test('el ensayo abre la memoria copiada y cuenta los turnos, no solo mira los ha
   writeFileSync(manifestFile, JSON.stringify(manifest));
   appendFileSync(join(out, 'memory.db'), 'x');
   await assert.rejects(checkBackup(out), /memory\.db no coincide/);
+});
+
+test('el ensayo comprueba los turnos públicos y la separación de los almacenes', async () => {
+  const privatePath = join(work, 'ambitos-privado.db');
+  const publicPath = join(work, 'ambitos-publico.db');
+  const out = join(work, 'ambitos-copia');
+  const privateDb = openMemory(privatePath);
+  const publicDb = openMemory(publicPath, 1);
+  for (const [db, agent] of /** @type {const} */ ([
+    [privateDb, 'privado'],
+    [publicDb, 'público'],
+  ])) {
+    db.exec('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    db.prepare("INSERT INTO meta VALUES ('letta_agent_id', ?)").run(agent);
+  }
+  privateDb.close();
+  publicDb.exec("UPDATE messages SET id = 'p0'").close();
+  const created = cli([
+    ...createArgs('ambitos-privado.db', 'ambitos-copia'),
+    '--public-db',
+    publicPath,
+    '--no-letta',
+    'x',
+  ]);
+  assert.equal(created.code, 0, created.err);
+  const manifest = readManifest(out);
+  const manifestPath = join(out, 'manifest.json');
+  const writeManifest = () => writeFileSync(manifestPath, JSON.stringify(manifest));
+  const savedPublic = join(out, 'memory-public.db');
+  const savedPrivate = join(out, 'memory.db');
+  const scopes = ['check-scopes', '--db', savedPrivate, '--public-db'];
+  assert.deepEqual(cli([...scopes, savedPublic]), { code: 0, out: 'ok', err: '' });
+  assert.match(cli([...scopes, savedPrivate]).err, /son el mismo archivo/);
+  assert.equal(JSON.parse(cli(['check', '--dir', out]).out).publicTurns, 1);
+  assert.deepEqual(manifest.publicMemory, {
+    included: true,
+    userVersion: 1,
+    turns: 1,
+    pending: 0,
+    firstTurnAt: '2026-11-20T10:00:00.000Z',
+    lastTurnAt: '2026-11-20T10:00:00.000Z',
+  });
+  const publicFile = manifest.files.find(
+    (/** @type {{ name: string }} */ file) => file.name === 'memory-public.db',
+  );
+  assert.deepEqual(publicFile, {
+    name: 'memory-public.db',
+    bytes: readFileSync(savedPublic).length,
+    sha256: await sha256File(savedPublic),
+  });
+
+  manifest.publicMemory.turns = 9;
+  writeManifest();
+  await assert.rejects(
+    checkBackup(out),
+    /memoria pública copiada tiene 1 turnos y el manifiesto dice 9/,
+  );
+  manifest.publicMemory.turns = 1;
+
+  // Recalcula la huella para que el ensayo llegue a comprobar los ámbitos.
+  for (const [sql, error] of /** @type {const} */ ([
+    ["UPDATE meta SET value = 'privado'", /comparten letta_agent_id/],
+    [
+      "UPDATE meta SET value = 'público'; UPDATE messages SET id = 't0'",
+      /comparten un id de mensaje/,
+    ],
+  ])) {
+    new Database(savedPublic).exec(sql).close();
+    publicFile.sha256 = await sha256File(savedPublic);
+    writeManifest();
+    await assert.rejects(checkBackup(out), error);
+  }
 });
 
 test('el ensayo no deja nada nuevo en la carpeta de la copia', async () => {
@@ -492,4 +588,43 @@ test('el manifiesto no acepta una memoria que no sea la instantánea recién sac
   const created = cli(args);
   assert.equal(created.code, 0, created.err);
   assert.deepEqual(readdirSync(out).sort(), ['manifest.json', 'memory.db']);
+});
+
+test('la marca cubre también la instantánea pública, incluso cuando está vacía', async () => {
+  const privatePath = join(work, 'marca-privada.db');
+  const publicPath = join(work, 'marca-publica.db');
+  openMemory(privatePath).close();
+  openMemory(publicPath, 0).close();
+  const out = join(work, 'marca-publica-copia');
+  const snapshot = ['snapshot', '--db', privatePath, '--out', out];
+  const create = ['create', '--out', out, '--name', '20261120T083005Z', '--no-letta', 'x'];
+  const savedPublic = join(out, 'memory-public.db');
+
+  assert.equal(cli(snapshot).code, 0);
+  copyFileSync(publicPath, savedPublic);
+  const stray = cli(create);
+  assert.equal(stray.code, 1);
+  assert.match(stray.err, /memoria pública .* no es de esta instantánea/);
+
+  const withPublic = [...snapshot, '--public-db', publicPath];
+  assert.equal(cli(withPublic).code, 0);
+  copyFileSync(privatePath, savedPublic);
+  const swapped = cli(create);
+  assert.equal(swapped.code, 1);
+  assert.match(swapped.err, /memoria pública .* no es de esta instantánea/);
+
+  assert.equal(cli(withPublic).code, 0);
+  assert.equal(cli(create).code, 0);
+  assert.equal((await checkBackup(out)).publicTurns, 0);
+  assert.equal(existsSync(join(out, 'snapshot.json')), false);
+});
+
+test('una copia con la misma memoria en los dos almacenes no se da por hecha', () => {
+  const privatePath = join(work, 'repetida.db');
+  openMemory(privatePath).close();
+  const out = join(work, 'repetida-copia');
+  const taken = cli(['snapshot', '--db', privatePath, '--out', out, '--public-db', privatePath]);
+  assert.equal(taken.code, 1);
+  assert.match(taken.err, /comparten un id de mensaje/);
+  assert.deepEqual(readdirSync(out), []);
 });

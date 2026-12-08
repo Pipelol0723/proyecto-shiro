@@ -3,9 +3,9 @@
  * memory-backup.mjs — la parte de la copia de seguridad que se prueba sin red
  * (P-11a; apartado 8.1 del plan de mejora).
  *
- * `scripts/backup-homelab.ps1` lo llama para sacar la instantánea de
- * `memory.db`, escribir el manifiesto con los hashes, decidir qué copias
- * antiguas sobran y anotar la última copia correcta. El volcado de Letta, el
+ * `scripts/backup-homelab.ps1` lo llama para sacar la instantánea de los
+ * almacenes de memoria, escribir el manifiesto con los hashes, decidir qué
+ * copias antiguas sobran y anotar la última copia correcta. El volcado de Letta, el
  * envío y el borrado en el destino los hace el script de PowerShell.
  */
 import { createHash } from 'node:crypto';
@@ -20,6 +20,7 @@ import Database from 'better-sqlite3';
 export const BACKUP_NAME = /^\d{8}T\d{6}Z$/;
 /** Nombre del volcado de Letta dentro de la copia. */
 export const LETTA_DUMP = 'letta.dump';
+const PUBLIC_MEMORY = 'memory-public.db';
 /** Marca que deja `snapshot` junto a la instantánea, hasta que se escribe el manifiesto. */
 const SNAPSHOT_MARK = 'snapshot.json';
 /** Archivo que anota la última copia correcta, al lado de `memory.db`. */
@@ -114,6 +115,71 @@ function inspectMemory(db) {
 }
 
 /** @param {string} path */
+function readMemory(path) {
+  const db = new Database(path, { readonly: true, fileMustExist: true });
+  try {
+    return inspectMemory(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** @param {import('better-sqlite3').Database} db */
+function readAgentId(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get()) {
+    return undefined;
+  }
+  const row = /** @type {{ value: string } | undefined} */ (
+    db.prepare("SELECT value FROM meta WHERE key = 'letta_agent_id'").get()
+  );
+  return row?.value;
+}
+
+/**
+ * Comprueba que los dos almacenes tienen agentes y turnos separados.
+ * @param {string} privatePath
+ * @param {string} publicPath
+ */
+export function checkScopes(privatePath, publicPath) {
+  const privateFile = statSync(privatePath, { bigint: true });
+  const publicFile = statSync(publicPath, { bigint: true });
+  // Donde el sistema de archivos no da identificador (ino 0) no se puede saber:
+  // lo dirán los turnos repetidos.
+  if (
+    privateFile.ino !== 0n &&
+    privateFile.dev === publicFile.dev &&
+    privateFile.ino === publicFile.ino
+  ) {
+    throw new Error('las memorias privada y pública son el mismo archivo');
+  }
+
+  const privateDb = new Database(privatePath, { readonly: true, fileMustExist: true });
+  try {
+    const publicDb = new Database(publicPath, { readonly: true, fileMustExist: true });
+    try {
+      const privateAgent = readAgentId(privateDb);
+      if (privateAgent !== undefined && privateAgent === readAgentId(publicDb)) {
+        throw new Error('las memorias privada y pública comparten letta_agent_id');
+      }
+      // Busca por la clave primaria sin cargar todos los turnos en memoria.
+      const findTurn = privateDb.prepare('SELECT 1 FROM messages WHERE id = ?');
+      const turns = /** @type {Iterable<{ id: string }>} */ (
+        publicDb.prepare('SELECT id FROM messages').iterate()
+      );
+      for (const { id } of turns) {
+        if (findTurn.get(id)) {
+          throw new Error('las memorias privada y pública comparten un id de mensaje');
+        }
+      }
+    } finally {
+      publicDb.close();
+    }
+  } finally {
+    privateDb.close();
+  }
+}
+
+/** @param {string} path */
 export async function sha256File(path) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(path)) hash.update(chunk);
@@ -199,14 +265,21 @@ export function planRotation(copies, keep) {
 }
 
 /**
+ * @typedef {Awaited<ReturnType<typeof snapshotMemory>>} MemoryInfo
+ */
+
+/**
  * @param {{ dir: string, name: string, createdAt: string,
- *   memory: Awaited<ReturnType<typeof snapshotMemory>>,
+ *   memory: MemoryInfo,
+ *   publicMemory: ({ included: true } & MemoryInfo) | { included: false, reason: string },
  *   letta: { included: boolean, image: string | null, reason?: string,
  *     rows?: Record<string, number> | null },
  *   ollama: { name: string | undefined, id: string | undefined }[] | null }} input
  */
-export async function buildManifest({ dir, name, createdAt, memory, letta, ollama }) {
-  const names = ['memory.db', ...(letta.included ? [LETTA_DUMP] : [])];
+export async function buildManifest({ dir, name, createdAt, memory, publicMemory, letta, ollama }) {
+  const names = ['memory.db'];
+  if (publicMemory.included) names.push(PUBLIC_MEMORY);
+  if (letta.included) names.push(LETTA_DUMP);
   const files = [];
   for (const file of names) {
     const path = join(dir, file);
@@ -217,7 +290,17 @@ export async function buildManifest({ dir, name, createdAt, memory, letta, ollam
     files.push({ name: file, bytes, sha256: await sha256File(path) });
   }
   // Sin el volcado de Letta la copia vale, pero no es completa: se dice.
-  return { format: 1, name, createdAt, complete: letta.included, files, memory, letta, ollama };
+  return {
+    format: 1,
+    name,
+    createdAt,
+    complete: letta.included,
+    files,
+    memory,
+    publicMemory,
+    letta,
+    ollama,
+  };
 }
 
 /**
@@ -234,6 +317,13 @@ export function readManifest(dir) {
     throw new Error('el manifiesto nombra un archivo que no está en la carpeta de la copia');
   }
   if (!names.includes('memory.db')) throw new Error('el manifiesto no incluye la memoria');
+  const publicIncluded = manifest.publicMemory?.included;
+  if (
+    (manifest.publicMemory !== undefined && typeof publicIncluded !== 'boolean') ||
+    (publicIncluded === true) !== names.includes(PUBLIC_MEMORY)
+  ) {
+    throw new Error('el manifiesto y su lista de archivos no coinciden sobre la memoria pública');
+  }
   if (manifest.complete === true && !names.includes(LETTA_DUMP)) {
     throw new Error('el manifiesto dice que la copia es completa y no incluye el volcado de Letta');
   }
@@ -269,23 +359,30 @@ export async function checkBackup(dir) {
   const problems = await verifyBackup(dir);
   if (problems.length > 0) throw new Error(`la copia no cuadra: ${problems.join('; ')}`);
   const manifest = readManifest(dir);
-  const db = new Database(join(dir, 'memory.db'), { readonly: true, fileMustExist: true });
-  let memory;
-  try {
-    memory = inspectMemory(db);
-  } finally {
-    db.close();
-  }
+  const privatePath = join(dir, 'memory.db');
+  const memory = readMemory(privatePath);
   if (memory.turns !== manifest.memory?.turns) {
     throw new Error(
       `la memoria copiada tiene ${String(memory.turns)} turnos y el manifiesto dice ${String(manifest.memory?.turns)}`,
     );
+  }
+  let publicTurns = null;
+  if (manifest.publicMemory?.included === true) {
+    const publicPath = join(dir, PUBLIC_MEMORY);
+    publicTurns = readMemory(publicPath).turns;
+    if (publicTurns !== manifest.publicMemory.turns) {
+      throw new Error(
+        `la memoria pública copiada tiene ${String(publicTurns)} turnos y el manifiesto dice ${String(manifest.publicMemory.turns)}`,
+      );
+    }
+    checkScopes(privatePath, publicPath);
   }
   const rows = manifest.letta?.rows;
   return {
     name: manifest.name,
     complete: manifest.complete === true,
     turns: memory.turns,
+    publicTurns,
     lettaImage: manifest.letta?.image ?? null,
     lettaTables: rows ? Object.keys(rows).length : null,
   };
@@ -357,7 +454,7 @@ export function markLastBackup(dbPath, dir, now) {
  *
  * @param {string} dbPath
  * @param {string} out
- * @param {{ 'allow-empty'?: boolean }} options
+ * @param {{ 'allow-empty'?: boolean, 'public-db'?: string }} options
  */
 async function takeSnapshot(dbPath, out, options) {
   const problem = checkNode(
@@ -366,23 +463,46 @@ async function takeSnapshot(dbPath, out, options) {
   );
   if (problem !== null) throw new Error(problem);
   mkdirSync(out, { recursive: true });
-  const memory = await snapshotMemory(dbPath, join(out, 'memory.db'));
+  const mark = join(out, SNAPSHOT_MARK);
+  const privateFile = join(out, 'memory.db');
+  const publicFile = join(out, PUBLIC_MEMORY);
+  const publicSource = options['public-db'];
+  rmSync(mark, { force: true });
+  if (publicSource === undefined && existsSync(publicFile)) {
+    throw new Error('la memoria pública de la carpeta no es de esta instantánea');
+  }
+  const memory = await snapshotMemory(dbPath, privateFile);
   if (memory.turns === 0 && !options['allow-empty']) {
-    rmSync(join(out, 'memory.db'), { force: true });
+    rmSync(privateFile, { force: true });
     throw new Error(
       'la memoria no tiene ningún turno: ¿es la base correcta? No se da por copiada ' +
         '(con --allow-empty se copia igual)',
     );
   }
-  // La marca dice qué archivo es la instantánea: el manifiesto no acepta otro.
-  const sha256 = await sha256File(join(out, 'memory.db'));
-  writeFileSync(join(out, SNAPSHOT_MARK), JSON.stringify({ sha256 }));
-  return memory;
+  let publicMemory = null;
+  try {
+    if (publicSource !== undefined) {
+      publicMemory = await snapshotMemory(publicSource, publicFile);
+      // Una ruta pública que apunta a la privada daría una copia que no pasa
+      // el ensayo: mejor que falle ahora, antes de rotar las anteriores.
+      checkScopes(privateFile, publicFile);
+    }
+    // La marca cubre los dos archivos antes de que empiece el volcado.
+    const sha256 = await sha256File(privateFile);
+    const publicSha256 = publicMemory === null ? null : await sha256File(publicFile);
+    writeFileSync(mark, JSON.stringify({ sha256, publicSha256 }));
+    return { memory, publicMemory };
+  } catch (err) {
+    rmSync(privateFile, { force: true });
+    if (publicMemory !== null) rmSync(publicFile, { force: true });
+    rmSync(mark, { force: true });
+    throw err;
+  }
 }
 
 /**
  * Lo que hay en una instantánea ya sacada. Exige la marca que deja
- * `snapshot` y que el archivo siga siendo el mismo: una `memory.db` que se
+ * `snapshot` y que los archivos sigan siendo los mismos: un archivo que se
  * quedó en la carpeta de otro intento no pasa por instantánea. La marca se
  * retira: no viaja con la copia.
  *
@@ -394,17 +514,20 @@ async function readSnapshot(out) {
   if (!existsSync(file) || !existsSync(mark)) {
     throw new Error('falta la instantánea de la memoria en la copia: sácala antes con «snapshot»');
   }
-  const { sha256 } = JSON.parse(readFileSync(mark, 'utf8'));
+  const { sha256, publicSha256 } = JSON.parse(readFileSync(mark, 'utf8'));
   if (sha256 !== (await sha256File(file))) {
     throw new Error('la memoria de la carpeta no es la instantánea que se sacó: repite la copia');
   }
-  rmSync(mark);
-  const db = new Database(file, { readonly: true, fileMustExist: true });
-  try {
-    return inspectMemory(db);
-  } finally {
-    db.close();
+  const publicFile = join(out, PUBLIC_MEMORY);
+  const publicExists = existsSync(publicFile);
+  if (
+    (publicSha256 !== null) !== publicExists ||
+    (publicExists && publicSha256 !== (await sha256File(publicFile)))
+  ) {
+    throw new Error('la memoria pública de la carpeta no es de esta instantánea');
   }
+  rmSync(mark);
+  return { memory: readMemory(file), publicMemory: publicExists ? readMemory(publicFile) : null };
 }
 
 /** @param {string[]} argv */
@@ -414,6 +537,7 @@ async function main(argv) {
     args: rest,
     options: {
       db: { type: 'string' },
+      'public-db': { type: 'string' },
       out: { type: 'string' },
       dir: { type: 'string' },
       name: { type: 'string' },
@@ -447,6 +571,10 @@ async function main(argv) {
     return markLastBackup(need(values.db, 'db'), need(values.dir, 'dir'), new Date());
   }
   if (command === 'check') return JSON.stringify(await checkBackup(need(values.dir, 'dir')));
+  if (command === 'check-scopes') {
+    checkScopes(need(values.db, 'db'), need(values['public-db'], 'public-db'));
+    return 'ok';
+  }
   if (command === 'compare-rows') {
     const copied = readManifest(need(values.dir, 'dir')).letta?.rows;
     const restored = parseRowCounts(text(need(values.rows, 'rows')));
@@ -463,7 +591,8 @@ async function main(argv) {
   }
   if (command === 'snapshot') {
     const out = need(values.out, 'out');
-    return JSON.stringify(await takeSnapshot(need(values.db, 'db'), out, values));
+    const { memory } = await takeSnapshot(need(values.db, 'db'), out, values);
+    return JSON.stringify(memory);
   }
   if (command === 'create') {
     const problem = checkNode(
@@ -474,7 +603,7 @@ async function main(argv) {
     const out = need(values.out, 'out');
     const name = need(values.name, 'name');
     // Sin `--db`, la instantánea ya está en la carpeta (orden `snapshot`).
-    const memory =
+    const { memory, publicMemory } =
       values.db === undefined
         ? await readSnapshot(out)
         : await takeSnapshot(values.db, out, values).finally(() => {
@@ -487,6 +616,10 @@ async function main(argv) {
       name,
       createdAt: new Date().toISOString(),
       memory,
+      publicMemory:
+        publicMemory === null
+          ? { included: false, reason: 'no existía el archivo de la memoria pública' }
+          : { included: true, ...publicMemory },
       letta:
         skipped === undefined
           ? {
@@ -501,7 +634,7 @@ async function main(argv) {
     return JSON.stringify({ name, turns: memory.turns, complete: manifest.complete });
   }
   throw new Error(
-    'uso: memory-backup.mjs name | snapshot | create | verify | rotate | mark | check | compare-rows',
+    'uso: memory-backup.mjs name | snapshot | create | verify | rotate | mark | check | check-scopes | compare-rows',
   );
 }
 
