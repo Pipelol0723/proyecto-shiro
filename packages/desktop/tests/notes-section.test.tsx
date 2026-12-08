@@ -136,3 +136,10 @@ it('con un modo público dice que los apuntes siguen guardados, no que no hay', 
   ).toBeDefined();
   expect(screen.queryByText('No hay apuntes abiertos.')).toBeNull();
 });
+
+it('con un modo público no enseña los apuntes que ya tenía listados', () => {
+  setup([makeNote('Tema privado')], true, true);
+  expect(screen.queryByRole('list')).toBeNull();
+  expect(screen.queryByText('Tema privado')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Borrar el apunte/ })).toBeNull();
+});
