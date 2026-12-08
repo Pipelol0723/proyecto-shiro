@@ -19,6 +19,7 @@ const ready: SpontaneousSituation = {
 describe('spontaneousBlock', () => {
   it('deja hablar si cumple todas las reglas, incluso sin un intento anterior', () => {
     expect(spontaneousBlock(ready)).toBeUndefined();
+    expect(spontaneousBlock({ ...ready, activity: 'none' })).toBeUndefined();
     expect(spontaneousBlock({ ...ready, pacing: { unanswered: 0 } })).toBeUndefined();
   });
 
@@ -27,6 +28,8 @@ describe('spontaneousBlock', () => {
     ['composing', { presence: { ...ready.presence, composing: true } }],
     ['voice', { voicePlaying: true }],
     ['muted', { presence: { ...ready.presence, muted: true } }],
+    ['activity', { activity: 'gaming' as const }],
+    ['activity', { activity: 'streaming' as const }],
     ['insisting', { pacing: { unanswered: MAX_UNANSWERED } }],
     ['interval', { now: hour - minute }],
   ])('devuelve %s cuando solo falla esa condición', (reason, overrides) => {

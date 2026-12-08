@@ -23,6 +23,7 @@ function setup(
     clearLocal?: () => { deleted: number; applied: Promise<void> };
     reminders?: MemoryClearOptions['reminders'];
     beforeClear?: MemoryClearOptions['beforeClear'];
+    extra?: Pick<MemoryClearOptions, 'publicMemory' | 'publicMode'>;
   } = {},
 ) {
   const logger = new Logger('error', { module: 'test' });
@@ -57,6 +58,7 @@ function setup(
     memory,
     ...(options.reminders !== undefined ? { reminders: options.reminders } : {}),
     ...(options.beforeClear !== undefined ? { beforeClear: options.beforeClear } : {}),
+    ...options.extra,
     logger,
     userId: USER,
     now: () => now,
@@ -399,5 +401,105 @@ describe('wireMemoryClear', () => {
     await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
 
     expect(t.previewed).toEqual([]);
+  });
+});
+
+describe('wireMemoryClear — almacén público y modo público (ADR 0037 §9)', () => {
+  const broken = (): never => {
+    throw new Error('disco lleno');
+  };
+  function publicStore(count = 2, clearLocal?: () => { deleted: number; applied: Promise<void> }) {
+    return {
+      countSince: vi.fn((_since?: string) => count),
+      clearLocal: vi.fn(
+        clearLocal ??
+          ((_options?: { since?: string }) => ({ deleted: count, applied: Promise.resolve() })),
+      ),
+      clearPending: vi.fn(() => false),
+    };
+  }
+
+  it('el recuento suma los dos almacenes y dice cuántos turnos son públicos', async () => {
+    const publicMemory = publicStore(2);
+    const t = setup({ count: 3, extra: { publicMemory } });
+
+    await t.bus.emit('memory:clear-preview', { scope: 'today', userId: 'me' });
+
+    expect(publicMemory.countSince).toHaveBeenCalledWith(MIDNIGHT);
+    expect(t.previewed[0]).toMatchObject({ count: 5, publicCount: 2 });
+  });
+
+  it('borra los dos almacenes con el mismo alcance y dice cuántos turnos eran públicos', async () => {
+    const publicMemory = publicStore(2);
+    const t = setup({ count: 3, extra: { publicMemory } });
+
+    await t.bus.emit('memory:clear-preview', { scope: 'today', userId: 'me' });
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(publicMemory.clearLocal).toHaveBeenCalledWith({ since: MIDNIGHT });
+    expect(t.cleared[0]).toMatchObject({ deleted: 5, publicDeleted: 2, lettaPending: false });
+    expect(t.cleared[0]).not.toHaveProperty('incomplete');
+  });
+
+  it('si el almacén público no se puede vaciar, dice lo que borró y que quedó a medias', async () => {
+    const t = setup({ count: 3, extra: { publicMemory: publicStore(2, broken) } });
+
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(t.rejected).toEqual([]);
+    expect(t.cleared[0]).toMatchObject({ deleted: 3, publicDeleted: 0, incomplete: true });
+  });
+
+  it('si el privado no se puede vaciar, el público no se toca', async () => {
+    const publicMemory = publicStore(2);
+    const t = setup({ clearLocal: broken, extra: { publicMemory } });
+
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(publicMemory.clearLocal).not.toHaveBeenCalled();
+    expect(t.cleared).toEqual([]);
+    expect(t.rejected).toEqual([{ reason: 'failed', userId: USER }]);
+  });
+
+  it('avisa si el borrado del almacén público aún no ha llegado a Letta', async () => {
+    const publicMemory = publicStore(2);
+    publicMemory.clearPending.mockReturnValue(true);
+    const t = setup({ extra: { publicMemory } });
+
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(t.cleared[0]?.lettaPending).toBe(true);
+  });
+
+  it('con un modo público puesto no da ni el recuento', async () => {
+    const t = setup({ extra: { publicMode: () => true } });
+
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+    expect(t.previewed).toEqual([]);
+    expect(t.memory.countSince).not.toHaveBeenCalled();
+    expect(t.rejected).toEqual([{ reason: 'public-mode', userId: USER }]);
+  });
+
+  it('una ficha pedida antes de poner el modo público no borra nada y deja de valer', async () => {
+    const mode = { public: false };
+    const beforeClear = vi.fn(() => Promise.resolve());
+    const t = setup({ beforeClear, extra: { publicMode: () => mode.public } });
+    await t.bus.emit('memory:clear-preview', { scope: 'all', userId: 'me' });
+
+    mode.public = true;
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+    mode.public = false;
+    await t.bus.emit('memory:clear', { token: 'ficha-1', userId: 'me' });
+
+    expect(t.rejected).toEqual([
+      { reason: 'public-mode', userId: USER },
+      { reason: 'unknown-token', userId: USER },
+    ]);
+    expect(beforeClear).not.toHaveBeenCalled();
+    expect(t.memory.clearLocal).not.toHaveBeenCalled();
   });
 });

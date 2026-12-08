@@ -1,4 +1,11 @@
-import { EventBus, Logger, type EventMap, type Note, type TurnOutcome } from '@proyecto-shiro/core';
+import {
+  EventBus,
+  Logger,
+  type ActivityMode,
+  type EventMap,
+  type Note,
+  type TurnOutcome,
+} from '@proyecto-shiro/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { Judge, JudgeVerdict } from '../../../src/initiative/judge.js';
 import type { OwnTurn, OwnTurnResult } from '../../../src/initiative/own-turn.js';
@@ -41,6 +48,7 @@ function setup() {
   const queueIdle = vi.fn(() => true);
   const presence = vi.fn(() => present);
   const voicePlaying = vi.fn(() => false);
+  const activity = vi.fn<() => ActivityMode>(() => 'none');
   const judge = {
     ask: vi.fn<Judge['ask']>().mockResolvedValue(true),
     verdict: vi.fn<Judge['verdict']>().mockResolvedValue('yes'),
@@ -69,6 +77,7 @@ function setup() {
       queueIdle,
       presence,
       voicePlaying,
+      activity,
       judge,
       ownTurn,
       ...(withStore ? { store } : {}),
@@ -89,6 +98,7 @@ function setup() {
     notes,
     presence,
     voicePlaying,
+    activity,
     queueIdle,
     capStatus,
     regulation,
@@ -104,6 +114,7 @@ describe('check', () => {
     ['cap-unknown', ({ capStatus }) => capStatus.mockReturnValue('unknown')],
     ['busy', ({ queueIdle }) => queueIdle.mockReturnValue(false)],
     ['composing', ({ presence }) => presence.mockReturnValue({ ...present, composing: true })],
+    ['activity', ({ activity }) => activity.mockReturnValue('gaming')],
     [undefined, () => undefined],
   ] satisfies [SpontaneousSkip | undefined, (deps: ReturnType<typeof setup>) => void][])(
     'devuelve %s sin llamar al juicio ni al turno, escribir o registrar',

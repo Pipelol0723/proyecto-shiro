@@ -33,6 +33,7 @@ function setup() {
     composing: false,
     idle: true,
     playing: false,
+    public: false,
   };
   let clock = start;
   let current: Deferred<ReminderTurnResult> | undefined;
@@ -53,6 +54,7 @@ function setup() {
     clientCount: () => state.clients,
     queueIdle: () => state.idle,
     voicePlaying: () => state.playing,
+    publicMode: () => state.public,
     now: () => clock,
     turn,
     logger,
@@ -498,5 +500,63 @@ describe('ejecutor de recordatorios', () => {
     expect(due).not.toHaveBeenCalled();
     expect(purge).not.toHaveBeenCalled();
     expect(ctx.turn).not.toHaveBeenCalled();
+  });
+});
+
+describe('con un modo público puesto (ADR 0036 §6)', () => {
+  it('lo que vence pasa a pendientes y no abre turno', () => {
+    const t = setup();
+    t.tick();
+    const reminder = t.add();
+    t.state.public = true;
+
+    t.tick(6_000);
+
+    expect(t.turn).not.toHaveBeenCalled();
+    expect(t.store.get(reminder.id)?.state).toBe('pending');
+  });
+
+  it('al quitar el modo, los pendientes se dicen como en una llegada', () => {
+    const t = setup();
+    t.tick();
+    const reminder = t.add();
+    t.state.public = true;
+    t.tick(6_000);
+    t.tick(1_000);
+    expect(t.turn).not.toHaveBeenCalled();
+
+    t.state.public = false;
+    t.tick(1_000);
+
+    expect(t.turn).toHaveBeenCalledTimes(1);
+    expect(t.request().reminders.map(({ id }) => id)).toEqual([reminder.id]);
+  });
+
+  it('un turno cortado al poner el modo deja sus avisos en pendientes, también el ya dicho', async () => {
+    const t = setup();
+    t.tick();
+    const said = t.add('sacar la pizza');
+    const unsaid = t.add('regar las plantas');
+    t.tick(6_000);
+    expect(t.turn).toHaveBeenCalledTimes(1);
+    t.deliver();
+
+    t.state.public = true;
+    await t.finish({ outcome: 'cancelled', stoppedBy: 'cancel', said: [said] });
+
+    expect(t.store.get(said.id)?.state).toBe('pending');
+    expect(t.store.get(unsaid.id)?.state).toBe('pending');
+  });
+
+  it('sin modo público, quien para la voz de un aviso ya dicho lo da por oído', async () => {
+    const t = setup();
+    t.tick();
+    const said = t.add();
+    t.tick(6_000);
+    t.deliver();
+
+    await t.finish({ outcome: 'cancelled', stoppedBy: 'cancel', said: [said] });
+
+    expect(t.store.get(said.id)).toBeUndefined();
   });
 });
