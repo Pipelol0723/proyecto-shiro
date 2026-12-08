@@ -143,7 +143,13 @@ function readAgentId(db) {
 export function checkScopes(privatePath, publicPath) {
   const privateFile = statSync(privatePath, { bigint: true });
   const publicFile = statSync(publicPath, { bigint: true });
-  if (privateFile.dev === publicFile.dev && privateFile.ino === publicFile.ino) {
+  // Donde el sistema de archivos no da identificador (ino 0) no se puede saber:
+  // lo dirán los turnos repetidos.
+  if (
+    privateFile.ino !== 0n &&
+    privateFile.dev === publicFile.dev &&
+    privateFile.ino === publicFile.ino
+  ) {
     throw new Error('las memorias privada y pública son el mismo archivo');
   }
 
@@ -475,7 +481,12 @@ async function takeSnapshot(dbPath, out, options) {
   }
   let publicMemory = null;
   try {
-    if (publicSource !== undefined) publicMemory = await snapshotMemory(publicSource, publicFile);
+    if (publicSource !== undefined) {
+      publicMemory = await snapshotMemory(publicSource, publicFile);
+      // Una ruta pública que apunta a la privada daría una copia que no pasa
+      // el ensayo: mejor que falle ahora, antes de rotar las anteriores.
+      checkScopes(privateFile, publicFile);
+    }
     // La marca cubre los dos archivos antes de que empiece el volcado.
     const sha256 = await sha256File(privateFile);
     const publicSha256 = publicMemory === null ? null : await sha256File(publicFile);

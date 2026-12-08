@@ -55,7 +55,7 @@ param(
   [switch]$Yes,
   # Cuánto se espera a que Letta vuelva tras reiniciarlo.
   [int]$StartTimeoutSeconds = 120,
-  # Ruta de la memoria pública. Por defecto, al lado de memory.db.
+  # Ruta de la memoria pública. Por defecto, la de la privada con «-public» antes de la extensión.
   [string]$PublicMemoryDb
 )
 
@@ -74,7 +74,10 @@ if ($Installed) {
 }
 if (-not $PublicMemoryDb) {
   $privatePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MemoryDb)
-  $PublicMemoryDb = Join-Path (Split-Path -Parent $privatePath) 'memory-public.db'
+  # Como el servidor: el nombre de la privada con «-public» antes de la extensión.
+  $extension = [IO.Path]::GetExtension($privatePath)
+  $stem = $privatePath.Substring(0, $privatePath.Length - $extension.Length)
+  $PublicMemoryDb = "${stem}-public${extension}"
 }
 $script:rowsFile = $null
 $script:warnings = @()
