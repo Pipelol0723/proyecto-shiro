@@ -420,6 +420,137 @@ describe('companionReducer', () => {
     });
   });
 
+  describe('ACTIVITY_CHANGED (ADR 0037 §6)', () => {
+    const said = {
+      role: 'user' as const,
+      text: 'Mi clave es tulipán',
+      timestamp: '2026-12-08T10:00:00.000Z',
+    };
+
+    it('parte sin anuncio y guarda el modo y el ámbito que manda el servidor', () => {
+      expect(baseState.activity).toBeNull();
+      const result = companionReducer(baseState, {
+        type: 'ACTIVITY_CHANGED',
+        mode: 'gaming',
+        scope: 'private',
+      });
+      expect(result.activity).toEqual({ mode: 'gaming', scope: 'private' });
+    });
+
+    it('al pasar a público quita de la vista el historial y lo que se estaba diciendo', () => {
+      const talking: CompanionState = {
+        ...baseState,
+        activity: { mode: 'none', scope: 'private' },
+        history: [said],
+        speaking: true,
+        speakingTurnId: 't1',
+        speakingAudioId: 'a1',
+        subtitle: 'Tu clave es tulipán',
+        sttLive: 'mi cla',
+      };
+      const result = companionReducer(talking, {
+        type: 'ACTIVITY_CHANGED',
+        mode: 'streaming',
+        scope: 'public',
+      });
+      expect(result).toEqual({ ...baseState, activity: { mode: 'streaming', scope: 'public' } });
+    });
+
+    it('el primer anuncio, si ya es público, también vacía el chat', () => {
+      const result = companionReducer(
+        { ...baseState, history: [said] },
+        { type: 'ACTIVITY_CHANGED', mode: 'streaming', scope: 'public' },
+      );
+      expect(result.history).toEqual([]);
+    });
+
+    it('un anuncio que no pasa a público deja el chat como está', () => {
+      const chatting: CompanionState = {
+        ...baseState,
+        activity: { mode: 'streaming', scope: 'public' },
+        historyScope: 'public',
+        history: [said],
+        subtitle: 'Hola, chat',
+      };
+      const repeated = companionReducer(chatting, {
+        type: 'ACTIVITY_CHANGED',
+        mode: 'streaming',
+        scope: 'public',
+      });
+      expect(repeated).toEqual(chatting);
+      // De vuelta en privado, lo público sigue a la vista hasta que llega el historial.
+      const back = companionReducer(chatting, {
+        type: 'ACTIVITY_CHANGED',
+        mode: 'none',
+        scope: 'private',
+      });
+      expect(back).toEqual({ ...chatting, activity: { mode: 'none', scope: 'private' } });
+    });
+  });
+
+  describe('HYDRATE_FROM_MEMORY con ámbito (ADR 0037 §10)', () => {
+    const entry = (id: string, text: string) => ({
+      id,
+      role: 'user' as const,
+      text,
+      timestamp: '2026-12-08T10:00:00.000Z',
+      userId: 'me',
+    });
+    const typed = { role: 'user' as const, text: 'Hola', timestamp: '2026-12-08T10:00:00.000Z' };
+    const texts = (state: CompanionState) => state.history.map(({ text }) => text);
+
+    it('el historial de otro ámbito sustituye al que hay; otro del mismo, no', () => {
+      const inPublic: CompanionState = {
+        ...baseState,
+        activity: { mode: 'streaming', scope: 'public' },
+        history: [typed],
+      };
+      const result = companionReducer(inPublic, {
+        type: 'HYDRATE_FROM_MEMORY',
+        entries: [entry('1', 'Hola, chat')],
+        scope: 'public',
+      });
+      expect(texts(result)).toEqual(['Hola, chat']);
+      expect(result.historyScope).toBe('public');
+
+      const again = companionReducer(result, {
+        type: 'HYDRATE_FROM_MEMORY',
+        entries: [entry('2', 'Otra cosa')],
+        scope: 'public',
+      });
+      expect(again).toBe(result);
+    });
+
+    it('al volver a privado, el historial privado sustituye a lo público', () => {
+      const back: CompanionState = {
+        ...baseState,
+        activity: { mode: 'none', scope: 'private' },
+        historyScope: 'public',
+        history: [typed],
+      };
+      const result = companionReducer(back, {
+        type: 'HYDRATE_FROM_MEMORY',
+        entries: [entry('1', 'Mi clave es tulipán'), entry('2', 'Hola, chat')],
+        scope: 'private',
+      });
+      expect(texts(result)).toEqual(['Mi clave es tulipán', 'Hola, chat']);
+      expect(result.historyScope).toBe('private');
+    });
+
+    it('un historial que no es del ámbito anunciado se ignora', () => {
+      const inPublic: CompanionState = {
+        ...baseState,
+        activity: { mode: 'streaming', scope: 'public' },
+      };
+      const result = companionReducer(inPublic, {
+        type: 'HYDRATE_FROM_MEMORY',
+        entries: [entry('1', 'Mi clave es tulipán')],
+        scope: 'private',
+      });
+      expect(result).toBe(inPublic);
+    });
+  });
+
   describe('INITIATIVE_CHANGED', () => {
     it('parte sin anuncio y guarda el nivel y el tope que manda el servidor', () => {
       expect(baseState.initiative).toBeNull();
@@ -454,6 +585,18 @@ describe('companionReducer', () => {
       expect(result).toEqual({
         ...INITIAL_STATE,
         initiative: { level: 'high', capReached: true },
+      });
+    });
+
+    it('conserva el modo de actividad anunciado', () => {
+      const announced = companionReducer(baseState, {
+        type: 'ACTIVITY_CHANGED',
+        mode: 'streaming',
+        scope: 'public',
+      });
+      expect(companionReducer(announced, { type: 'RESET' }).activity).toEqual({
+        mode: 'streaming',
+        scope: 'public',
       });
     });
 

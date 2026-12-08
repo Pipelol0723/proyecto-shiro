@@ -115,6 +115,38 @@ describe('AudioProvider', () => {
     vi.unstubAllGlobals();
   });
 
+  it('al pasar a un modo público calla la voz que sonaba; con uno privado, no', async () => {
+    const bus = makeBus();
+    const cancelled: EventMap['tts:cancel'][] = [];
+    bus.on('tts:cancel', (p) => {
+      cancelled.push(p);
+    });
+    const announce = (activity: 'gaming' | 'streaming', scope: 'private' | 'public') =>
+      act(async () => {
+        await bus.emit('presence:changed', {
+          state: 'awake',
+          activity,
+          reason: 'activity',
+          scope,
+          userId: 'me',
+        });
+      });
+    render(<Harness bus={bus} />);
+    await act(async () => {
+      await bus.emit('tts:audio', AUDIO);
+    });
+
+    await announce('gaming', 'private');
+    expect(FakeAudio.instances[0]?.paused).toBe(false);
+    expect(cancelled).toEqual([]);
+
+    await announce('streaming', 'public');
+    await waitFor(() => {
+      expect(FakeAudio.instances[0]?.paused).toBe(true);
+    });
+    expect(cancelled).toEqual([{ audioId: 'a', userId: 'me' }]);
+  });
+
   it('desmontar ConversationScreen no corta el audio ni emite tts:audio-ended', async () => {
     const bus = makeBus();
     const ended: EventMap['tts:audio-ended'][] = [];

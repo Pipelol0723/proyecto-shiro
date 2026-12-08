@@ -35,6 +35,79 @@ function wrap(bus: IEventBus<EventMap>) {
   return ({ children }: { children: ReactNode }) => <BusProvider bus={bus}>{children}</BusProvider>;
 }
 
+describe('useCompanionState — modo de actividad (ADR 0037 §6 y §10)', () => {
+  const changed = (activity: unknown, scope: unknown): EventMap['presence:changed'] => ({
+    state: 'awake',
+    activity: activity as EventMap['presence:changed']['activity'],
+    reason: 'activity',
+    scope: scope as EventMap['presence:changed']['scope'],
+    userId: 'me',
+  });
+  const snapshot = (text: string, scope: 'private' | 'public'): EventMap['memory:snapshot'] => ({
+    entries: [
+      { id: text, role: 'user', text, timestamp: '2026-12-08T10:00:00.000Z', userId: 'me' },
+    ],
+    scope,
+    userId: 'me',
+  });
+
+  it('guarda el modo y el ámbito que anuncia el servidor', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      await bus.emit('presence:changed', changed('streaming', 'public'));
+    });
+
+    expect(result.current[0].activity).toEqual({ mode: 'streaming', scope: 'public' });
+  });
+
+  it('de un modo que no conoce se queda con el ámbito', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      await bus.emit('presence:changed', changed('nadando', 'public'));
+    });
+
+    expect(result.current[0].activity).toEqual({ mode: null, scope: 'public' });
+  });
+
+  it('ignora un anuncio sin un ámbito válido', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      await bus.emit('presence:changed', changed('streaming', 'secreto'));
+    });
+
+    expect(result.current[0].activity).toBeNull();
+  });
+
+  it('al pasar a público pinta el historial público, y no uno privado que llegue después', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    const texts = () => result.current[0].history.map(({ text }) => text);
+
+    await act(async () => {
+      await bus.emit('presence:changed', changed('none', 'private'));
+      await bus.emit('memory:snapshot', snapshot('Mi clave es tulipán', 'private'));
+    });
+    expect(texts()).toEqual(['Mi clave es tulipán']);
+
+    await act(async () => {
+      await bus.emit('presence:changed', changed('streaming', 'public'));
+    });
+    expect(texts()).toEqual([]);
+
+    await act(async () => {
+      await bus.emit('memory:snapshot', snapshot('Hola, chat', 'public'));
+      await bus.emit('memory:snapshot', snapshot('Mi clave es tulipán', 'private'));
+    });
+    expect(texts()).toEqual(['Hola, chat']);
+  });
+});
+
 describe('useCompanionState — notes:reported', () => {
   const note: Note = {
     id: 'n1',

@@ -17,8 +17,10 @@ import {
   isTurnTrigger,
   type Emotion,
   type EventMap,
+  type ActivityMode,
   type InitiativeLevel,
   type MemoryEntry,
+  type MemoryScope,
   type Note,
   type TurnFailureReason,
   type TurnOrigin,
@@ -110,6 +112,16 @@ export interface CompanionState {
   /** Apuntes abiertos anunciados por el servidor. `null` hasta el primer anuncio. */
   notes: Note[] | null;
   /**
+   * El modo de actividad del dueño y el ámbito de lo que se hable con él,
+   * tal como los anunció el servidor (`presence:changed`, ADR 0037 §6).
+   * `null` hasta el primer anuncio. `mode` es `null` si el servidor manda
+   * un modo que este cliente no conoce: el ámbito, que es lo que protege,
+   * se respeta igual.
+   */
+  activity: { mode: ActivityMode | null; scope: MemoryScope } | null;
+  /** De qué ámbito es el historial que se cargó de la memoria. */
+  historyScope: MemoryScope;
+  /**
    * Este cliente mandó un borrado de memoria y aún no sabe cómo acabó. Si la
    * respuesta se pierde (se cae la conexión), la instantánea que llega al
    * reconectar sustituye al historial en vez de ignorarse.
@@ -135,6 +147,8 @@ export const INITIAL_STATE: CompanionState = {
   history: [],
   initiative: null,
   notes: null,
+  activity: null,
+  historyScope: 'private',
   memoryClearUnconfirmed: false,
 };
 
@@ -167,7 +181,9 @@ export type CompanionAction =
   | { type: 'SET_EMOTION'; emotion: Emotion }
   | { type: 'INITIATIVE_CHANGED'; level: InitiativeLevel; capReached: boolean }
   | { type: 'NOTES_REPORTED'; notes: Note[] }
-  | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[] }
+  | { type: 'ACTIVITY_CHANGED'; mode: ActivityMode | null; scope: MemoryScope }
+  /** `scope` falta si lo manda un servidor anterior a los dos almacenes. */
+  | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[]; scope?: MemoryScope }
   /** Este cliente mandó la confirmación de un borrado de memoria. */
   | { type: 'MEMORY_CLEAR_SENT' }
   /** El servidor rechazó el borrado sin tocar nada. */
@@ -410,7 +426,28 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     case 'NOTES_REPORTED':
       return { ...state, notes: action.notes };
 
-    case 'HYDRATE_FROM_MEMORY':
+    case 'ACTIVITY_CHANGED': {
+      const activity = { mode: action.mode, scope: action.scope };
+      if (action.scope !== 'public' || state.activity?.scope === 'public') {
+        return { ...state, activity };
+      }
+      // Al pasar a público, lo privado sale de la vista ya, sin esperar al
+      // historial público: ni el chat, ni lo que se estaba diciendo.
+      return { ...endSpeech(state), activity, history: [], sttLive: '' };
+    }
+
+    case 'HYDRATE_FROM_MEMORY': {
+      // El ámbito que anunció el servidor manda: un historial de otro ámbito
+      // llegó a destiempo y no se pinta.
+      if (
+        action.scope !== undefined &&
+        state.activity !== null &&
+        action.scope !== state.activity.scope
+      ) {
+        return state;
+      }
+      // Tras un cambio de ámbito, el historial del nuevo sustituye al que hay.
+      const otherScope = action.scope !== undefined && action.scope !== state.historyScope;
       // Idempotente: solo aplicamos el snapshot si el historial está
       // vacío. Si el cliente ya tenía turnos en esta sesión (porque ya
       // se hidrató o porque el usuario habló), ignoramos snapshots
@@ -420,12 +457,14 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       // La excepción: se mandó un borrado y su respuesta no llegó (se cayó
       // la conexión). El chat no sabe qué se borró; la instantánea de la
       // reconexión sí, y manda ella.
-      if (state.history.length > 0 && !state.memoryClearUnconfirmed) return state;
+      if (state.history.length > 0 && !state.memoryClearUnconfirmed && !otherScope) return state;
       return {
         ...state,
         history: action.entries.filter((e) => e.role !== 'tool').map(entryToMessage),
+        historyScope: action.scope ?? state.historyScope,
         memoryClearUnconfirmed: false,
       };
+    }
 
     case 'MEMORY_CLEAR_SENT':
       return { ...state, memoryClearUnconfirmed: true };
@@ -452,8 +491,14 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     }
 
     case 'RESET':
-      // El servidor anuncia la iniciativa y los apuntes al conectar y cuando cambian.
-      return { ...INITIAL_STATE, initiative: state.initiative, notes: state.notes };
+      // El servidor anuncia la iniciativa, los apuntes y el modo al conectar y
+      // cuando cambian.
+      return {
+        ...INITIAL_STATE,
+        initiative: state.initiative,
+        notes: state.notes,
+        activity: state.activity,
+      };
 
     default: {
       // Exhaustive check — si añades una acción nueva al union, TS

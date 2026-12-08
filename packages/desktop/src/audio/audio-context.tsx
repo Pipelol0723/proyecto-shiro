@@ -48,7 +48,7 @@ export function AudioProvider({
   // Misma transición que dispara `CONNECTION_LOST` en `CompanionProvider`. El
   // corte es local (sin bus: con la conexión caída el envío se rechazaría) y
   // solo se avisa si de verdad había una frase sonando.
-  const [, dispatch] = useCompanion();
+  const [{ activity }, dispatch] = useCompanion();
   const connection = useConnectionState();
   const previous = useRef(connection);
   useEffect(() => {
@@ -57,6 +57,15 @@ export function AudioProvider({
     }
     previous.current = connection;
   }, [connection, cutLocal, dispatch]);
+  // Al pasar a un modo público se calla lo que sonaba: era de un turno
+  // privado. Va por el bus (`tts:cancel`): el servidor suelta ese audio y los
+  // demás clientes también callan.
+  const scope = activity?.scope;
+  const previousScope = useRef(scope);
+  useEffect(() => {
+    if (scope === 'public' && previousScope.current !== 'public') cancel();
+    previousScope.current = scope;
+  }, [scope, cancel]);
   // El hook devuelve un objeto nuevo en cada render; se estabiliza para que
   // un re-render del padre no repinte a todos los consumidores.
   const value = useMemo(

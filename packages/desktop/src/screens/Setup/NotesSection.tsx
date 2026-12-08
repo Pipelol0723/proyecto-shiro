@@ -21,6 +21,8 @@ export interface NotesSectionProps {
   bus: IEventBus<EventMap>;
   connected: boolean;
   notes: CompanionState['notes'];
+  /** Con un modo público puesto el servidor no manda los apuntes (ADR 0037 §10). */
+  hidden?: boolean;
   /** Por defecto, `() => new Date()`. Para los tests. */
   now?: () => Date;
 }
@@ -29,6 +31,7 @@ export function NotesSection({
   bus,
   connected,
   notes,
+  hidden = false,
   now = () => new Date(),
 }: NotesSectionProps): JSX.Element {
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(() => new Set());
@@ -82,8 +85,15 @@ export function NotesSection({
           Esperando al core-host…
         </p>
       )}
-      {notes?.length === 0 && <p className={styles.notice}>No hay apuntes abiertos.</p>}
-      {rows.length > 0 && (
+      {hidden && (
+        <p className={styles.notice}>
+          Con un modo público puesto los apuntes no se enseñan. Siguen guardados y vuelven al
+          quitarlo.
+        </p>
+      )}
+      {!hidden && notes?.length === 0 && <p className={styles.notice}>No hay apuntes abiertos.</p>}
+      {/* La lista vacía del servidor llega después del anuncio del ámbito: no se espera a ella. */}
+      {!hidden && rows.length > 0 && (
         <ul className={styles.notesList}>
           {rows.map(({ note, label }) => {
             const pending = deleting.has(note.id);

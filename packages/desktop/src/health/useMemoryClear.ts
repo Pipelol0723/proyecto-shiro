@@ -93,7 +93,11 @@ export function useMemoryClear(bus: IEventBus<EventMap>, connected: boolean): Us
       });
     });
     const offRejected = bus.on('memory:clear-rejected', (p) => {
-      if (stateRef.current.step !== 'clearing') return;
+      const { step } = stateRef.current;
+      // Con un modo público puesto el servidor rechaza ya el recuento (ADR
+      // 0037 §9). Los demás rechazos son de un borrado confirmado.
+      const ofTheCount = step === 'counting' && p.reason === 'public-mode';
+      if (step !== 'clearing' && !ofTheCount) return;
       setState({ step: 'error', problem: p.reason });
     });
     return () => {

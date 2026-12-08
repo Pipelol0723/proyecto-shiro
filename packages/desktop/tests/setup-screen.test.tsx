@@ -17,7 +17,13 @@ const secretsState: { status: 'idle' | 'saving' | 'saved' | 'error'; error: stri
 
 vi.mock('../src/use-bus', () => ({ useBus: () => ({}) }));
 vi.mock('../src/state/use-companion', () => ({
-  useCompanion: () => [{ initiative: { level: 'normal', capReached: false }, notes: [] }],
+  useCompanion: () => [
+    {
+      activity: { mode: 'gaming', scope: 'private' },
+      initiative: { level: 'normal', capReached: false },
+      notes: [],
+    },
+  ],
 }));
 vi.mock('../src/connection/use-connection', () => ({ useConnectionState: () => 'open' }));
 vi.mock('../src/connection/use-disconnected-for', () => ({ useDisconnectedFor: () => false }));
@@ -64,9 +70,14 @@ function cardOf(name: string): HTMLElement {
 }
 
 describe('SetupScreen', () => {
-  it('muestra la iniciativa confirmada y los apuntes antes de Memoria', () => {
+  it('muestra el modo, la iniciativa confirmada y los apuntes antes de Memoria', () => {
     render(<SetupScreen />);
+    const activity = screen.getByRole('heading', { name: 'Modo de actividad' });
     const initiative = screen.getByRole('heading', { name: 'Iniciativa' });
+    expect(
+      activity.compareDocumentPosition(initiative) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Jugando', checked: true })).toBeDefined();
     const notes = screen.getByRole('heading', { name: 'Apuntes' });
     const memory = screen.getByRole('heading', { name: 'Memoria' });
     expect(
