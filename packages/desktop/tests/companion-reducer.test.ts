@@ -4,13 +4,43 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import type { Note } from '@proyecto-shiro/core';
 import {
   companionReducer,
   INITIAL_STATE,
   type CompanionState,
 } from '../src/state/companion-reducer';
+import { readOpenNotes } from '../src/state/open-notes';
 
 const baseState: CompanionState = INITIAL_STATE;
+const note: Note = {
+  id: 'n1',
+  text: 'Probar la voz nueva',
+  kind: 'topic',
+  state: 'open',
+  yearly: false,
+  importance: 'normal',
+  sourceIds: [],
+  createdAt: '2026-12-08T10:00:00.000Z',
+  updatedAt: '2026-12-08T10:00:00.000Z',
+  raiseCount: 0,
+};
+
+it('lee solo apuntes abiertos válidos y conserva el objeto original', () => {
+  expect(readOpenNotes(null)).toBeUndefined();
+  const result = readOpenNotes([
+    note,
+    null,
+    { ...note, id: '' },
+    { ...note, text: '' },
+    { ...note, kind: 'other' },
+    { ...note, state: 'dropped' },
+    { ...note, yearly: 0 },
+    { ...note, dueOn: null },
+  ]);
+  expect(result).toHaveLength(1);
+  expect(result?.[0]).toBe(note);
+});
 
 describe('companionReducer', () => {
   describe('LISTEN_START', () => {
@@ -402,6 +432,12 @@ describe('companionReducer', () => {
     });
   });
 
+  it('guarda la lista de apuntes anunciada por el servidor', () => {
+    expect(baseState.notes).toBeNull();
+    const notes = [note];
+    expect(companionReducer(baseState, { type: 'NOTES_REPORTED', notes }).notes).toBe(notes);
+  });
+
   describe('RESET', () => {
     it('vuelve al state inicial, salvo el nivel de iniciativa que anunció el servidor', () => {
       const result = companionReducer(
@@ -419,6 +455,12 @@ describe('companionReducer', () => {
         ...INITIAL_STATE,
         initiative: { level: 'high', capReached: true },
       });
+    });
+
+    it('conserva los apuntes anunciados al reiniciar la conversación', () => {
+      const notes = [note];
+      const reported = companionReducer(baseState, { type: 'NOTES_REPORTED', notes });
+      expect(companionReducer(reported, { type: 'RESET' }).notes).toBe(notes);
     });
   });
 
