@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@proyecto-shiro/core';
-import type { EventMap, TurnOrigin, TurnOutcome } from '@proyecto-shiro/core';
+import type { EventMap, MemoryScope, TurnOrigin, TurnOutcome } from '@proyecto-shiro/core';
 import { createTurnQueue, type TurnSignals } from '../../../src/pipeline/turn-queue.js';
 import { deferred, makeLogger, type Deferred } from '../../helpers/pipeline-fakes.js';
 
@@ -99,8 +99,8 @@ describe('cola de turnos', () => {
     });
 
     expect(accepted).toEqual([
-      { turnId: 'aviso', origin: 'system', userId: 'u1' },
-      { turnId: 'a', origin: 'user', userId: 'u1', messageId: 'm-1' },
+      { turnId: 'aviso', origin: 'system', scope: 'private', userId: 'u1' },
+      { turnId: 'a', origin: 'user', scope: 'private', userId: 'u1', messageId: 'm-1' },
     ]);
     expect(ended).toEqual([
       { turnId: 'aviso', origin: 'system', outcome: 'replied', userId: 'u1' },
@@ -408,5 +408,155 @@ describe('cola de turnos — turn:cancel (ADR 0036 §2)', () => {
     queue.dispose();
 
     expect(off).toHaveBeenCalledOnce();
+  });
+});
+
+describe('cola de turnos — ámbito (ADR 0037 §6)', () => {
+  const aborted = (signal: AbortSignal): Promise<void> =>
+    new Promise((resolve) => {
+      if (signal.aborted) resolve();
+      else
+        signal.addEventListener(
+          'abort',
+          () => {
+            resolve();
+          },
+          { once: true },
+        );
+    });
+
+  /** Una cola a la que se le dice el ámbito, con turnos que se dejan cancelar. */
+  function scoped() {
+    const bus = new EventBus<EventMap>({ logger: makeLogger() });
+    const log: string[] = [];
+    bus.on('turn:accepted', (p) => {
+      log.push(`accepted ${p.turnId} ${String(p.scope)}`);
+    });
+    bus.on('turn:ended', (p) => {
+      log.push(`ended ${p.turnId} ${p.outcome}`);
+    });
+    const current: { scope: MemoryScope } = { scope: 'private' };
+    const queue = createTurnQueue({ bus, logger: makeLogger(), scope: () => current.scope });
+    const add = (turnId: string, gate?: Deferred): Promise<TurnOutcome> =>
+      queue.enqueue({
+        turnId,
+        origin: 'user',
+        userId: 'u1',
+        run: async (signals, context) => {
+          log.push(`run ${turnId} ${context.scope}`);
+          if (gate !== undefined) await Promise.race([gate.promise, aborted(signals.cancelled)]);
+          return signals.cancelled.aborted ? 'cancelled' : 'replied';
+        },
+      });
+    return { bus, queue, log, current, add };
+  }
+
+  it('sin nadie que diga el ámbito, cada turno es privado', async () => {
+    const { queue, accepted } = setup();
+    const seen: MemoryScope[] = [];
+    await queue.enqueue({
+      turnId: 'a',
+      origin: 'user',
+      userId: 'u1',
+      run: (_signals, context) => {
+        seen.push(context.scope);
+        return Promise.resolve('replied');
+      },
+    });
+
+    expect(accepted[0]?.scope).toBe('private');
+    expect(seen).toEqual(['private']);
+  });
+
+  it('fija el ámbito al aceptar el turno, aunque cambie mientras espera', async () => {
+    const { log, current, add } = scoped();
+    const gate = deferred();
+    const first = add('a', gate);
+    const second = add('b');
+    current.scope = 'public';
+    const third = add('c');
+
+    gate.resolve();
+    await Promise.all([first, second, third]);
+
+    expect(log.filter((line) => !line.startsWith('ended'))).toEqual([
+      'accepted a private',
+      'accepted b private',
+      'accepted c public',
+      'run a private',
+      'run b private',
+      'run c public',
+    ]);
+  });
+
+  it('cancelScope para los turnos de ese ámbito, en marcha o esperando, y resuelve cuando han acabado', async () => {
+    const { queue, log, current, add } = scoped();
+    const first = add('a', deferred());
+    const second = add('b');
+    current.scope = 'public';
+    const third = add('c');
+    await vi.waitFor(() => {
+      expect(log).toContain('run a private');
+    });
+
+    await queue.cancelScope('private');
+    const whenResolved = [...log];
+
+    expect(whenResolved).toContain('ended a cancelled');
+    expect(whenResolved).toContain('ended b cancelled');
+    expect(await Promise.all([first, second, third])).toEqual([
+      'cancelled',
+      'cancelled',
+      'replied',
+    ]);
+    expect(log).toContain('run c public');
+  });
+
+  it('cancelScope no toca los turnos de otro ámbito', async () => {
+    const { queue, current, add } = scoped();
+    current.scope = 'public';
+    const gate = deferred();
+    const turn = add('a', gate);
+
+    await queue.cancelScope('private');
+    gate.resolve();
+
+    expect(await turn).toBe('replied');
+  });
+
+  it('cancelScope espera también al turno que ya acabó y aún anuncia su final', async () => {
+    const { bus, queue, log, add } = scoped();
+    const slow = deferred();
+    bus.on('turn:ended', () => slow.promise);
+    const turn = add('a');
+    await vi.waitFor(() => {
+      expect(log).toContain('ended a replied');
+    });
+
+    let resolved = false;
+    const cancelling = queue.cancelScope('private').then(() => {
+      resolved = true;
+    });
+    await tick();
+    expect(resolved).toBe(false);
+
+    slow.resolve();
+    await cancelling;
+    expect(await turn).toBe('replied');
+  });
+
+  it('al cerrar la cola, quien esperaba a cancelScope deja de esperar', async () => {
+    const { queue, log, add } = scoped();
+    const first = add('a', deferred());
+    const second = add('b');
+    await vi.waitFor(() => {
+      expect(log).toContain('run a private');
+    });
+
+    const cancelling = queue.cancelScope('private');
+    queue.dispose();
+
+    await expect(cancelling).resolves.toBeUndefined();
+    expect(await Promise.all([first, second])).toEqual(['cancelled', 'cancelled']);
   });
 });
