@@ -52,6 +52,8 @@ export interface MemoryClearOptions {
   memory: ClearableMemory;
   /** El almacén de recordatorios, si lo hay: se vacía con el mismo alcance. */
   reminders?: Pick<ReminderStore, 'clear'>;
+  /** Se espera antes de borrar: corta lo que esté leyendo la memoria (el repaso de los apuntes). */
+  beforeClear?: () => Promise<void>;
   logger: Logger;
   /** Usuario con el que el servidor firma sus eventos de memoria. */
   userId: string;
@@ -141,6 +143,13 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
       return;
     }
     const { scope, since } = request;
+    if (options.beforeClear !== undefined) {
+      try {
+        await options.beforeClear();
+      } catch {
+        logger.warn('no se pudo cortar el repaso antes de borrar la memoria');
+      }
+    }
     try {
       // Los recordatorios van primero: si no se pueden borrar, la memoria
       // tampoco se toca y el dueño recibe `failed`. Al revés quedarían
