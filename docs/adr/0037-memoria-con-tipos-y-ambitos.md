@@ -452,7 +452,7 @@ Lo que este ADR no fijaba y decidió el agente al implementarlo:
 - **El ámbito lo sella la cola al aceptar el turno**, no el turno al empezar. Un turno aceptado en privado sigue siendo privado aunque el modo cambie mientras espera, y por eso se corta.
 - **`presence:changed` dice el ámbito** (`scope`): un cliente no tiene que saber qué modos son públicos.
 - **Un cambio de modo se anuncia cuando ha acabado de aplicarse.** Un anuncio pedido a medias, por un cliente que conecta mientras se cortan los turnos privados, no se manda: lo manda el propio cambio al acabar.
-- **Poner un modo público corta sin plazo:** espera a que acaben de cortarse los turnos privados y el repaso, tarde lo que tarde, y solo entonces lo confirma.
+- **Poner un modo público corta sin plazo:** espera a que acaben de cortarse los turnos privados, tarde lo que tarde, y solo entonces lo confirma. Un repaso en marcha no se corta: lee y apunta solo en lo privado.
 - **Un aviso del sistema sellado como privado que esperaba en la cola se cancela** al poner el modo público. **Un turno privado que esperaba** guarda solo el mensaje del dueño, en privado.
 - **Un turno público sin la vista pública falla antes de tocar nada.**
 
