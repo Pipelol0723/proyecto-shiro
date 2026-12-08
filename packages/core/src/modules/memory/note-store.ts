@@ -26,6 +26,10 @@ export interface NoteLimits {
   topicDropDays: number;
   /** Días que vale una fecha después del suyo. */
   dateValidDays: number;
+  /** Veces que Shiro saca un tema por su cuenta, como mucho. */
+  topicRaiseMax: number;
+  /** Días que deja pasar entre dos veces que saca el mismo tema. */
+  topicRaiseGapDays: number;
 }
 
 export const NOTE_LIMITS: NoteLimits = {
@@ -35,6 +39,8 @@ export const NOTE_LIMITS: NoteLimits = {
   sourceIdsMax: 20,
   topicDropDays: 30,
   dateValidDays: 2,
+  topicRaiseMax: 2,
+  topicRaiseGapDays: 3,
 };
 
 /** Hasta dónde llegó el repaso de los apuntes. */
@@ -56,6 +62,7 @@ export interface NoteApplyResult {
 }
 
 const MARKER_KEY = 'notes_review_marker';
+const DEFERRALS_KEY = 'notes_deferrals';
 const markerSchema = z.object({ since: z.string(), afterId: z.string().min(1).optional() });
 const noteText = z.string().transform((text) => text.replace(/\s+/gu, ' ').trim());
 const editableFields = {
@@ -155,12 +162,14 @@ export class NoteStore {
   private readonly updateNote: Statement<[...NoteFields, string]>;
   private readonly closeNote: Statement<['closed' | 'dropped', string, string]>;
   private readonly expireNote: Statement<['closed' | 'dropped', string]>;
+  private readonly raiseNote: Statement<[string, string]>;
   private readonly deleteNote: Statement<[string]>;
   private readonly deleteAllNotes: Statement<[]>;
   private readonly deleteNotesSince: Statement<[string, string]>;
   private readonly selectMessageById: Statement<[string]>;
-  private readonly selectMarker: Statement<[string], { value: string }>;
-  private readonly upsertMarker: Statement<[string, string]>;
+  private readonly selectMeta: Statement<[string], { value: string }>;
+  private readonly upsertMeta: Statement<[string, string]>;
+  private readonly deleteMeta: Statement<[string]>;
 
   /** `db` es la conexión de `LocalMemory`, con el esquema ya migrado. */
   constructor(
@@ -172,9 +181,20 @@ export class NoteStore {
       sourceIdsMax = NOTE_LIMITS.sourceIdsMax,
       topicDropDays = NOTE_LIMITS.topicDropDays,
       dateValidDays = NOTE_LIMITS.dateValidDays,
+      topicRaiseMax = NOTE_LIMITS.topicRaiseMax,
+      topicRaiseGapDays = NOTE_LIMITS.topicRaiseGapDays,
     }: Partial<NoteLimits> = {},
   ) {
-    this.limits = { textMax, openMax, dueMaxDays, sourceIdsMax, topicDropDays, dateValidDays };
+    this.limits = {
+      textMax,
+      openMax,
+      dueMaxDays,
+      sourceIdsMax,
+      topicDropDays,
+      dateValidDays,
+      topicRaiseMax,
+      topicRaiseGapDays,
+    };
     this.selectOpen = db.prepare(
       "SELECT * FROM notes WHERE state = 'open' ORDER BY created_at, rowid",
     );
@@ -190,17 +210,21 @@ export class NoteStore {
     `);
     this.closeNote = db.prepare('UPDATE notes SET state = ?, updated_at = ? WHERE id = ?');
     this.expireNote = db.prepare('UPDATE notes SET state = ? WHERE id = ?');
+    this.raiseNote = db.prepare(
+      "UPDATE notes SET raised_at = ?, raise_count = raise_count + 1 WHERE id = ? AND state = 'open'",
+    );
     this.deleteNote = db.prepare('DELETE FROM notes WHERE id = ?');
     this.deleteAllNotes = db.prepare('DELETE FROM notes');
     this.deleteNotesSince = db.prepare(
       'DELETE FROM notes WHERE created_at >= ? OR updated_at >= ?',
     );
     this.selectMessageById = db.prepare('SELECT 1 FROM messages WHERE id = ?');
-    this.selectMarker = db.prepare('SELECT value FROM meta WHERE key = ?');
-    this.upsertMarker = db.prepare(`
+    this.selectMeta = db.prepare('SELECT value FROM meta WHERE key = ?');
+    this.upsertMeta = db.prepare(`
       INSERT INTO meta (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `);
+    this.deleteMeta = db.prepare('DELETE FROM meta WHERE key = ?');
   }
 
   /** Los apuntes abiertos, del más antiguo al más reciente. */
@@ -258,7 +282,8 @@ export class NoteStore {
             const updatedOn = localDay(new Date(note.updatedAt));
             const base =
               note.dueOn !== undefined && note.dueOn > updatedOn ? note.dueOn : updatedOn;
-            if (todayTime < Date.parse(addDays(base, this.limits.topicDropDays))) continue;
+            const stale = todayTime >= Date.parse(addDays(base, this.limits.topicDropDays));
+            if (!stale && !this.ignored(note, todayTime)) continue;
             this.expireNote.run('dropped', note.id);
             dropped.push({ ...note, state: 'dropped' });
           }
@@ -268,9 +293,52 @@ export class NoteStore {
       .immediate();
   }
 
+  /**
+   * Shiro acaba de sacar ese apunte por su cuenta (ADR 0037 §5). No cuenta
+   * como cambio: `updatedAt` no se mueve. Devuelve si estaba abierto.
+   */
+  markRaised(id: string, now: Date): boolean {
+    return this.raiseNote.run(now.toISOString(), id).changes > 0;
+  }
+
+  /** Los apuntes aplazados: su id y el primer día en que vuelven a mirarse. */
+  deferrals(): Record<string, string> {
+    try {
+      const row = this.selectMeta.get(DEFERRALS_KEY);
+      const stored: unknown = row === undefined ? undefined : JSON.parse(row.value);
+      if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {};
+      return Object.fromEntries(
+        Object.entries(stored).filter((entry): entry is [string, string] => isNoteDay(entry[1])),
+      );
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * No sacar ese apunte antes del día `until`. De paso olvida los plazos que
+   * ya vencieron y los de apuntes que no siguen abiertos; si el apunte no está
+   * abierto, no lo aplaza.
+   */
+  defer(id: string, until: string, today: string): void {
+    if (!isNoteDay(until) || !isNoteDay(today)) {
+      throw new RangeError('NoteStore.defer: los días van como AAAA-MM-DD');
+    }
+    this.db
+      .transaction(() => {
+        const open = new Set(this.open().map((note) => note.id));
+        const kept = Object.entries({ ...this.deferrals(), [id]: until }).filter(
+          ([noteId, day]) => open.has(noteId) && day > today,
+        );
+        this.upsertMeta.run(DEFERRALS_KEY, JSON.stringify(Object.fromEntries(kept)));
+      })
+      .immediate();
+  }
+
   /** Borra todos los apuntes. Devuelve cuántos. */
   clearAll(now: Date): number {
     const { changes } = this.deleteAllNotes.run();
+    this.deleteMeta.run(DEFERRALS_KEY);
     if (this.reviewMarker() !== undefined) this.setReviewMarker({ since: now.toISOString() });
     return changes;
   }
@@ -292,7 +360,7 @@ export class NoteStore {
 
   reviewMarker(): ReviewMarker | undefined {
     try {
-      const row = this.selectMarker.get(MARKER_KEY);
+      const row = this.selectMeta.get(MARKER_KEY);
       return row === undefined ? undefined : normalizeMarker(JSON.parse(row.value));
     } catch {
       return undefined;
@@ -300,7 +368,18 @@ export class NoteStore {
   }
 
   setReviewMarker(marker: ReviewMarker): void {
-    this.upsertMarker.run(MARKER_KEY, JSON.stringify(normalizeMarker(marker)));
+    this.upsertMeta.run(MARKER_KEY, JSON.stringify(normalizeMarker(marker)));
+  }
+
+  /**
+   * Shiro sacó el tema todas las veces que podía y nadie lo recogió: no
+   * cambió desde la última, y ya pasó el plazo en que lo habría vuelto a sacar.
+   */
+  private ignored(note: Note, todayTime: number): boolean {
+    if (note.raisedAt === undefined || note.raiseCount < this.limits.topicRaiseMax) return false;
+    if (note.updatedAt > note.raisedAt) return false;
+    const raisedOn = localDay(new Date(note.raisedAt));
+    return todayTime >= Date.parse(addDays(raisedOn, this.limits.topicRaiseGapDays));
   }
 
   private applyChange(
