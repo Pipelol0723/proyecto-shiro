@@ -382,6 +382,7 @@ Lo que este ADR no fijaba y decidió el agente al implementarlo:
 Límites conocidos:
 
 - **El contador de fallos vive en memoria.** Si el servidor se reinicia, un lote que hace fallar al modelo empieza la cuenta de nuevo; con reinicios muy seguidos se reintentaría en cada arranque hasta que sus mensajes cumplan 7 días.
+- **Al apagar, el repaso se corta sin esperar a que suelte.** Si había una petición al modelo en marcha, se aborta: lo que llevara gastado puede quedar sin anotar y sale un aviso en el log. No se pierde ningún apunte, porque nada se aplica después del corte.
 - **Con el tope de gasto alcanzado, el servidor vuelve a mirar el tope en cada vuelta de cinco segundos** mientras quede algo por repasar, en vez de esperar al mes siguiente.
 - **La app se entera de que un apunte caducó en el anuncio siguiente**, no en el momento: al conectar, al borrar uno, al vaciar la memoria o cuando pasa un repaso. Con la app abierta de un día para otro y sin hablar, un apunte caducado sigue en la lista hasta entonces. En los turnos no entra: ahí la caducidad se mira cada vez.
 - **El repaso empieza a contar en su primera pasada, no al arrancar.** La primera vez que se activa, lo dicho antes de esa pasada queda sin repasar: son los cinco segundos del primer tic, o la primera conversación entera si el dueño habla antes de ese tic.
