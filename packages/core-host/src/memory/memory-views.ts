@@ -65,10 +65,18 @@ function time(entry: MemoryEntry): number {
   return Number.isNaN(at) ? 0 : at;
 }
 
-/** Resuelve `promise`, o `[]` si tarda más de `ms`. El temporizador no queda vivo. */
-function orEmptyAfter(promise: Promise<MemoryEntry[]>, ms: number): Promise<MemoryEntry[]> {
+/**
+ * Resuelve `promise`, o `[]` si tarda más de `ms`, y entonces avisa con
+ * `onTimeout`. El temporizador no queda vivo.
+ */
+function orEmptyAfter(
+  promise: Promise<MemoryEntry[]>,
+  ms: number,
+  onTimeout: () => void,
+): Promise<MemoryEntry[]> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
+      onTimeout();
       resolve([]);
     }, ms);
     promise.then(
@@ -145,6 +153,11 @@ export function createPrivateMemoryView(options: PrivateMemoryViewOptions): Memo
                 publicStore.searchSemantic?.(query, userId, publicSemanticLimit + 1) ??
                   Promise.resolve([]),
                 publicTimeoutMs,
+                () => {
+                  logger.warn(
+                    `la búsqueda por parecido del almacén público superó ${String(publicTimeoutMs)} ms: va sin recuerdos públicos parecidos`,
+                  );
+                },
               ),
             )
           : Promise.resolve([]);

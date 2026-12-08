@@ -199,3 +199,30 @@ describe('la vista pública', () => {
     await expect(view.searchSemantic('x', 'me', 4)).resolves.toStrictEqual([]);
   });
 });
+
+describe('la vista privada — avisos', () => {
+  it('si la búsqueda pública agota su plazo, queda dicho en el log', async () => {
+    vi.useFakeTimers();
+    const logger = makeLogger();
+    const child = logger.child({ module: 'memory-views' });
+    vi.spyOn(logger, 'child').mockReturnValue(child);
+    const warn = vi.spyOn(child, 'warn').mockImplementation(() => undefined);
+    const publicStore = makeStore([entry('q0', 0)]);
+    publicStore.searchSemantic.mockReturnValue(new Promise<MemoryEntry[]>(() => undefined));
+    const view = createPrivateMemoryView({
+      privateStore: makeStore(),
+      publicStore,
+      publicSemanticLimit: 2,
+      publicTimeoutMs: 800,
+      logger,
+    });
+
+    const searching = view.searchSemantic('x', 'me', 4);
+    await vi.advanceTimersByTimeAsync(800);
+    await searching;
+
+    expect(warn).toHaveBeenCalledWith(
+      'la búsqueda por parecido del almacén público superó 800 ms: va sin recuerdos públicos parecidos',
+    );
+  });
+});

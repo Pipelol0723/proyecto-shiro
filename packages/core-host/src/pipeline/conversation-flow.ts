@@ -45,12 +45,12 @@ import {
 import type {
   EventMap,
   IEventBus,
-  IMemoryModule,
   ITTSModule,
   LLMResponse,
   LoadedModules,
   Logger,
   MemoryEntry,
+  MemoryScope,
   Note,
   TurnOrigin,
   TurnOutcome,
@@ -102,7 +102,16 @@ export interface WireConversationFlowOptions {
    * `MemoryManager.getPipelineConfig()`.
    */
   memoryReads?: MemoryReadsConfig;
-  /** Los apuntes abiertos, para el contexto del turno (ADR 0037 §4). Sin ella, el turno va sin apuntes. */
+  /**
+   * La memoria de un turno según su ámbito (ADR 0037 §6): la vista privada o
+   * la pública. Sin ella, todos los turnos usan `modules.memory`, que cuenta
+   * como privada; un turno público falla entonces sin guardar nada.
+   */
+  memoryFor?: (scope: MemoryScope) => TurnMemory;
+  /**
+   * Los apuntes abiertos, para el contexto del turno (ADR 0037 §4). Sin ella,
+   * el turno va sin apuntes. Un turno público no los lleva nunca.
+   */
   openNotes?: () => readonly Note[];
   /**
    * Cache de buffers de audio TTS + origin HTTP del server. Cuando se
@@ -159,9 +168,13 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     audioCache,
   } = options;
   const child = logger.child({ module: 'ConversationFlow' });
+  const memoryFor = options.memoryFor ?? ((): TurnMemory => modules.memory);
   // Cuándo empezó el turno anterior de cada dueño, para decirle al modelo
-  // cuánto hace de su último mensaje sin leer la memoria otra vez.
+  // cuánto hace de su último mensaje sin leer la memoria otra vez. Un turno
+  // público solo cuenta los mensajes públicos (ADR 0037 §6); uno privado los
+  // cuenta todos.
   const lastOwnerMessageByUser = new Map<string, Date>();
+  const lastPublicOwnerMessageByUser = new Map<string, Date>();
   // Suscripción al `tts:cancel` del cliente: invalida el audioId en el
   // cache para que cualquier fetch en vuelo desde otro cliente reciba 410.
   // Esta lista se usa para limpiar al disposer.
@@ -227,7 +240,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
   /**
    * Un turno del dueño, de principio a fin. Lo llama la cola cuando le toca.
    * `startTime` es cuándo llegó el mensaje y `timing` corre desde entonces:
-   * lo que el turno esperó en la cola cuenta en su latencia.
+   * lo que el turno esperó en la cola cuenta en su latencia. `scope` es el
+   * ámbito que la cola le selló al aceptarlo (ADR 0037 §6).
    */
   const runUserTurn = async (
     payload: EventMap['user:message'],
@@ -236,13 +250,24 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     timing: TurnTiming,
     signals: TurnSignals,
     usage: TurnUsage | undefined,
+    scope: MemoryScope,
   ): Promise<TurnOutcome> => {
+    const isPublic = scope === 'public';
+    const memory = memoryFor(scope);
+    // Un turno público con una memoria que no es la vista pública leería y
+    // guardaría lo privado: se corta antes de tocar nada.
+    if (isPublic && memory.scope !== 'public') {
+      throw new Error('un turno público necesita la vista pública de la memoria');
+    }
     const tts = usage?.meterTTS(modules.tts) ?? modules.tts;
     // Una copia: el turno conserva su hora aunque el reloj devuelva siempre
     // el mismo objeto y lo mueva.
     const turnStartedAt = new Date(now().getTime());
-    const previousOwnerMessageAt = lastOwnerMessageByUser.get(payload.userId);
+    const previousOwnerMessageAt = (
+      isPublic ? lastPublicOwnerMessageByUser : lastOwnerMessageByUser
+    ).get(payload.userId);
     lastOwnerMessageByUser.set(payload.userId, turnStartedAt);
+    if (isPublic) lastPublicOwnerMessageByUser.set(payload.userId, turnStartedAt);
 
     // El audio se apunta antes de emitirse: así cuenta también el aviso de
     // un cliente que empiece a sonar al instante.
@@ -276,7 +301,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     //    (ADR 0036 §1): así un mensaje que espera en la cola no entra en el
     //    contexto del turno anterior, y en la memoria queda después de su
     //    respuesta.
-    void persistEntry(modules.memory, child, {
+    void persistEntry(memory, child, {
       id: userEntryId,
       role: 'user',
       text: payload.text,
@@ -300,16 +325,20 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
 
       // 2. Lectura de memoria con timeout. El bloque que cambia en cada turno
       //    va al final para que la memoria pueda aprovechar la caché del prompt.
-      const { memoryContext, lastOwnerMessageAt } = await timing.measure('context', () =>
-        fetchContext(modules.memory, payload.text, payload.userId, userEntryId, memoryReads, child),
+      const { memoryContext, lastOwnerMessageAt, hasPublic } = await timing.measure('context', () =>
+        fetchContext(memory, payload.text, payload.userId, userEntryId, memoryReads, child),
       );
       if (cancelled()) return endCancelled();
       const today = localDay(turnStartedAt);
       let notesBlock = '';
-      try {
-        notesBlock = formatTurnNotes(pickTurnNotes(openNotes?.() ?? [], today), today);
-      } catch (err) {
-        child.warn('no se pudieron preparar los apuntes del turno', { err });
+      // Los apuntes salen de la conversación privada: un turno público va sin
+      // ellos (ADR 0037 §6).
+      if (!isPublic) {
+        try {
+          notesBlock = formatTurnNotes(pickTurnNotes(openNotes?.() ?? [], today), today);
+        } catch (err) {
+          child.warn('no se pudieron preparar los apuntes del turno', { err });
+        }
       }
       const moment = formatMoment({
         now: turnStartedAt,
@@ -341,8 +370,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         // lo soporta y hay tools registradas. El gate de permisos vive en
         // `makeToolExecutor` (auto ejecuta; confirm pasa por el
         // `approvalGate` → modal del cliente). El local no recibe tools
-        // (ADR §5).
+        // (ADR §5). Un turno público tampoco, hasta D-0 (ADR 0037 §6).
         if (
+          !isPublic &&
           tier === 'cloud' &&
           typeof modules.llmCloud.generateWithTools === 'function' &&
           modules.tools.list().length > 0
@@ -361,7 +391,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
                 // Fire-and-forget vía el WAL, igual que user/assistant.
                 (entry) => {
                   recordedTool = true;
-                  void persistEntry(modules.memory, child, entry);
+                  void persistEntry(memory, child, entry);
                 },
                 // Si llega otro mensaje del dueño, un permiso pendiente se
                 // da por rechazado: no para la cola cinco minutos. Si el
@@ -415,10 +445,12 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       });
       child.debug(`turno completo en ${latencyMs}ms (tier=${effectiveTier})`);
 
-      // 5. Persistir el assistant reply al WAL.
+      // 5. Persistir el assistant reply al WAL. Si el turno usó herramientas
+      //    o llevaba memoria pública en su contexto, la respuesta se guarda
+      //    marcada y el repaso de los apuntes se la salta (ADR 0037 §3).
       const reply = response;
       await timing.measure('persist', () =>
-        persistEntry(modules.memory, child, {
+        persistEntry(memory, child, {
           id: randomUUID(),
           role: 'assistant',
           text: reply.text,
@@ -428,7 +460,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
             emotion,
             tier: effectiveTier,
             latencyMs,
-            ...(recordedTool && { unreviewable: true }),
+            ...((recordedTool || hasPublic) && { unreviewable: true }),
           },
         }),
       );
@@ -536,10 +568,10 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       origin: 'user',
       userId: payload.userId,
       ...echoed,
-      run: async (signals) => {
+      run: async (signals, { scope }) => {
         const usage = options.usage?.forTurn('user');
         try {
-          return await runUserTurn(payload, turnId, startTime, timing, signals, usage);
+          return await runUserTurn(payload, turnId, startTime, timing, signals, usage, scope);
         } finally {
           if (usage !== undefined) await usage.finish();
         }
@@ -606,7 +638,7 @@ async function reportTurnTiming(
  * propaga: el turno sigue.
  */
 async function persistEntry(
-  memory: IMemoryModule,
+  memory: Pick<TurnMemory, 'save'>,
   logger: Logger,
   entry: MemoryEntry,
 ): Promise<void> {
@@ -703,6 +735,9 @@ export async function fetchContext(
   logger.info(
     `contexto recuperado: ${String(recent.length)} recientes + ${String(semantic.length)} semánticos`,
   );
+  // En un turno privado cuentan también los mensajes del almacén público: son
+  // del dueño, porque hasta P-33 no entra texto de terceros en ningún almacén
+  // (ADR 0037 §6). Cuando D-0 deje entrar el chat, esto tiene que distinguirlos.
   const lastOwnerMessage = recent.filter((entry) => entry.role === 'user').at(-1);
   return {
     memoryContext: formatContext(recent, semantic, fromPublic),
