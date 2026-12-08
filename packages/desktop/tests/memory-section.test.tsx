@@ -322,6 +322,24 @@ describe('MemorySection', () => {
     expect(screen.getByRole('status').textContent).toMatch(/Borrando/);
   });
 
+  it('si el recuento se rechaza por un modo público, lo dice en vez de quedarse contando', async () => {
+    const { bus } = setup();
+    click(/Borrar lo de hoy/);
+
+    await serverSays(bus, 'memory:clear-rejected', { reason: 'public-mode', userId: 'default' });
+
+    expect(screen.getByRole('alert').textContent).toMatch(/Con un modo público puesto no se borra/);
+  });
+
+  it('mientras se cuenta, un rechazo de otra cosa no enseña ningún error', async () => {
+    const { bus } = setup();
+    click(/Borrar lo de hoy/);
+
+    await serverSays(bus, 'memory:clear-rejected', { reason: 'expired', userId: 'default' });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('un rechazo que no es de esta pantalla no enseña ningún error', async () => {
     const { bus } = setup();
 
