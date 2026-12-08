@@ -19,6 +19,7 @@ import {
   Logger,
   type EventMap,
   type IEventBus,
+  type Note,
 } from '@proyecto-shiro/core';
 import { BusProvider } from '../src/bus-context';
 import { useCompanionState } from '../src/state/useCompanionState';
@@ -33,6 +34,51 @@ function makeBus(): IEventBus<EventMap> {
 function wrap(bus: IEventBus<EventMap>) {
   return ({ children }: { children: ReactNode }) => <BusProvider bus={bus}>{children}</BusProvider>;
 }
+
+describe('useCompanionState — notes:reported', () => {
+  const note: Note = {
+    id: 'n1',
+    text: 'Probar la voz nueva',
+    kind: 'topic',
+    state: 'open',
+    yearly: false,
+    importance: 'normal',
+    sourceIds: [],
+    createdAt: '2026-12-08T10:00:00.000Z',
+    updatedAt: '2026-12-08T10:00:00.000Z',
+    raiseCount: 0,
+  };
+
+  it('guarda los apuntes válidos y descarta los elementos inválidos', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      await bus.emit('notes:reported', {
+        notes: [note, { ...note, id: 'n2', state: 'closed' }, { ...note, id: 'n3', text: '' }],
+        userId: 'me',
+      });
+    });
+
+    expect(result.current[0].notes).toEqual([note]);
+  });
+
+  it('ignora los anuncios cuyo campo de apuntes no es una lista', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      await bus.emit('notes:reported', { notes: [note], userId: 'me' });
+    });
+    expect(result.current[0].notes).toEqual([note]);
+
+    await act(async () => {
+      // @ts-expect-error El servidor puede enviar un campo que no sea una lista.
+      await bus.emit('notes:reported', { notes: note, userId: 'me' });
+    });
+    expect(result.current[0].notes).toEqual([note]);
+  });
+});
 
 describe('useCompanionState — wiring stt:transcribed → user:message', () => {
   it('un stt:transcribed con texto dispara user:message con ese mismo texto', async () => {

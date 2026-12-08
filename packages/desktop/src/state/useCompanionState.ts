@@ -19,6 +19,7 @@
  *   router:routed    → ROUTED
  *   llm:responded    → SHIRO_REPLY (con el origen y el disparo conocido)
  *   initiative:changed → INITIATIVE_CHANGED (nivel y tope del servidor)
+ *   notes:reported   → NOTES_REPORTED (apuntes abiertos del servidor)
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar)
  *   memory:cleared   → MEMORY_CLEARED (el dueño borró memoria: el chat pierde lo mismo)
@@ -59,6 +60,7 @@ import {
   type CompanionState,
 } from './companion-reducer';
 import { newMessageId } from './message-id';
+import { readOpenNotes } from './open-notes';
 
 export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAction>] {
   const bus = useBus();
@@ -124,6 +126,11 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
     const capReached: unknown = p.capReached;
     if (!isInitiativeLevel(level) || typeof capReached !== 'boolean') return;
     dispatch({ type: 'INITIATIVE_CHANGED', level, capReached });
+  });
+
+  useBusEvent('notes:reported', (p) => {
+    const notes = readOpenNotes(p.notes);
+    if (notes !== undefined) dispatch({ type: 'NOTES_REPORTED', notes });
   });
 
   useBusEvent('turn:measured', (p) => {

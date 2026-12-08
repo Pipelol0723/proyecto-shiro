@@ -19,6 +19,7 @@ import {
   type EventMap,
   type InitiativeLevel,
   type MemoryEntry,
+  type Note,
   type TurnFailureReason,
   type TurnOrigin,
   type TurnTrigger,
@@ -106,6 +107,8 @@ export interface CompanionState {
    * primer anuncio.
    */
   initiative: { level: InitiativeLevel; capReached: boolean } | null;
+  /** Apuntes abiertos anunciados por el servidor. `null` hasta el primer anuncio. */
+  notes: Note[] | null;
   /**
    * Este cliente mandó un borrado de memoria y aún no sabe cómo acabó. Si la
    * respuesta se pierde (se cae la conexión), la instantánea que llega al
@@ -131,6 +134,7 @@ export const INITIAL_STATE: CompanionState = {
   turnFailuresAnswered: false,
   history: [],
   initiative: null,
+  notes: null,
   memoryClearUnconfirmed: false,
 };
 
@@ -162,6 +166,7 @@ export type CompanionAction =
   | { type: 'VOICE_CUT' }
   | { type: 'SET_EMOTION'; emotion: Emotion }
   | { type: 'INITIATIVE_CHANGED'; level: InitiativeLevel; capReached: boolean }
+  | { type: 'NOTES_REPORTED'; notes: Note[] }
   | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[] }
   /** Este cliente mandó la confirmación de un borrado de memoria. */
   | { type: 'MEMORY_CLEAR_SENT' }
@@ -402,6 +407,9 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     case 'INITIATIVE_CHANGED':
       return { ...state, initiative: { level: action.level, capReached: action.capReached } };
 
+    case 'NOTES_REPORTED':
+      return { ...state, notes: action.notes };
+
     case 'HYDRATE_FROM_MEMORY':
       // Idempotente: solo aplicamos el snapshot si el historial está
       // vacío. Si el cliente ya tenía turnos en esta sesión (porque ya
@@ -444,9 +452,8 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     }
 
     case 'RESET':
-      // El nivel de iniciativa no es de la conversación: lo anuncia el servidor
-      // al conectar y al cambiarlo, y no lo repite.
-      return { ...INITIAL_STATE, initiative: state.initiative };
+      // El servidor anuncia la iniciativa y los apuntes al conectar y cuando cambian.
+      return { ...INITIAL_STATE, initiative: state.initiative, notes: state.notes };
 
     default: {
       // Exhaustive check — si añades una acción nueva al union, TS
