@@ -1,3 +1,5 @@
+import type { MemoryScope } from '../types/memory-scope.js';
+
 export interface MemoryEntry {
   /**
    * Identificador único de la entrada. UUID v7 generado por el caller
@@ -27,6 +29,12 @@ export interface MemoryEntry {
   userId: string;
   /** Metadata libre (emoción detectada, modelo usado, etc.). */
   metadata?: Record<string, unknown>;
+  /**
+   * De qué almacén salió la entrada (ADR 0037 §6). Lo pone quien la lee, no
+   * quien la guarda: al guardar no se mira, porque el almacén lo decide el
+   * ámbito del turno. Si falta, es `private`.
+   */
+  scope?: MemoryScope;
 }
 
 /**

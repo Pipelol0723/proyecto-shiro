@@ -31,6 +31,8 @@ const PROBLEM_TEXT: Record<MemoryClearProblem, string> = {
     'Pasaron más de dos minutos y la confirmación caducó. No se ha borrado nada: pídelo otra vez.',
   'unknown-token': 'La confirmación ya no valía. No se ha borrado nada: pídelo otra vez.',
   failed: 'No se pudo borrar. Puede haberse borrado una parte: mira el registro del core-host.',
+  'public-mode':
+    'Con un modo público puesto no se borra la memoria. Quita el modo y pídelo otra vez: no se ha borrado nada.',
   'no-answer': 'El core-host no contestó. No se ha borrado nada.',
   unconfirmed:
     'El core-host no confirmó el borrado: no se sabe si llegó a hacerse. Pide el recuento otra vez: dirá lo que queda.',
