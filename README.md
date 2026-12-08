@@ -802,7 +802,8 @@ temas que quedaron a medias y fechas (bloque `notes`,
 - Se ven en Setup → Apuntes, donde puedes borrarlos de uno en uno. Vaciar la
   memoria borra también los de ese periodo.
 - Caducan solos: una fecha vale su día y los dos siguientes (una anual salta
-  al año que viene) y un tema se descarta a los 30 días sin cambios.
+  al año que viene) y un tema se descarta a los 30 días sin cambios
+  (contados desde su «no antes del», si lo lleva y es posterior).
 
 Probado con el modelo de la nube sobre una conversación inventada; falta
 probarlo con la app real: ver el paso ME-2 del

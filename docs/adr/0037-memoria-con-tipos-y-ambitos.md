@@ -363,7 +363,7 @@ Lo que este ADR no fijaba y decidió el agente al implementarlo:
 - **El log lleva la clase del error y su código de estado, nunca su mensaje**, que puede citar la conversación.
 - **Agotar el plazo no aborta la petición:** se deja acabar para anotar su gasto, y mientras siga viva no se lanza otra. Ni un turno ni un vaciado la abortan; apagar el servidor, sí.
 - **Borrar un apunte desde la app corta la pasada en marcha**, que trabajaba con una lista que ya no vale.
-- **La lista se anuncia también cuando caduca un apunte** al empezar una pasada.
+- **La lista se anuncia también cuando caduca un apunte** al empezar una pasada que llega a leer mensajes.
 - **El arranque devuelve el motor** (`review`) en su resultado, para que un test o una demostración den un tic sin esperar al reloj.
 
 **Los turnos**
@@ -382,9 +382,9 @@ Lo que este ADR no fijaba y decidió el agente al implementarlo:
 Límites conocidos:
 
 - **El contador de fallos vive en memoria.** Si el servidor se reinicia, un lote que hace fallar al modelo empieza la cuenta de nuevo; con reinicios muy seguidos se reintentaría en cada arranque hasta que sus mensajes cumplan 7 días.
-- **Al apagar, el repaso se corta sin esperar a que suelte.** Si había una petición al modelo en marcha, se aborta: lo que llevara gastado puede quedar sin anotar y sale un aviso en el log. No se pierde ningún apunte, porque nada se aplica después del corte.
+- **Al apagar, el repaso se corta sin esperar a que suelte.** Si había una petición al modelo en marcha, se aborta: lo que llevara gastado puede quedar sin anotar y puede salir un aviso en el log. No se pierde ningún apunte, porque nada se aplica después del corte.
 - **Con el tope de gasto alcanzado, el servidor vuelve a mirar el tope en cada vuelta de cinco segundos** mientras quede algo por repasar, en vez de esperar al mes siguiente.
-- **La app se entera de que un apunte caducó en el anuncio siguiente**, no en el momento: al conectar, al borrar uno, al vaciar la memoria o cuando pasa un repaso. Con la app abierta de un día para otro y sin hablar, un apunte caducado sigue en la lista hasta entonces. En los turnos no entra: ahí la caducidad se mira cada vez.
+- **La app se entera de que un apunte caducó en el anuncio siguiente**, no en el momento: al conectar, al borrar uno, al vaciar la memoria o cuando un repaso llega a leer mensajes nuevos. Con la app abierta de un día para otro y sin hablar, un apunte caducado sigue en la lista hasta entonces. En los turnos no entra: ahí la caducidad se mira cada vez.
 - **El repaso empieza a contar en su primera pasada, no al arrancar.** La primera vez que se activa, lo dicho antes de esa pasada queda sin repasar: son los cinco segundos del primer tic, o la primera conversación entera si el dueño habla antes de ese tic.
 - **La calidad de lo que apunta está probada una vez**, con el modelo de la nube (`claude-sonnet-4-6`) y una conversación inventada de doce mensajes: apuntó las dos fechas y el tema, dejó fuera el relleno, y en la pausa siguiente cerró la fecha resuelta y corrigió el tema. No hay una evaluación con conversaciones reales, ni ninguna prueba con el modelo local.
 - **Coste:** la primera pasada fueron unos 1 900 tokens de entrada y 230 de salida, y la segunda, 1 700 y 140. Una llena (40 mensajes de 1200 caracteres) rondaría los 14 000 de entrada.
