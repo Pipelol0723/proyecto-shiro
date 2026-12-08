@@ -17,7 +17,7 @@ const secretsState: { status: 'idle' | 'saving' | 'saved' | 'error'; error: stri
 
 vi.mock('../src/use-bus', () => ({ useBus: () => ({}) }));
 vi.mock('../src/state/use-companion', () => ({
-  useCompanion: () => [{ initiative: { level: 'normal', capReached: false } }],
+  useCompanion: () => [{ initiative: { level: 'normal', capReached: false }, notes: [] }],
 }));
 vi.mock('../src/connection/use-connection', () => ({ useConnectionState: () => 'open' }));
 vi.mock('../src/connection/use-disconnected-for', () => ({ useDisconnectedFor: () => false }));
@@ -64,13 +64,15 @@ function cardOf(name: string): HTMLElement {
 }
 
 describe('SetupScreen', () => {
-  it('muestra el ajuste de iniciativa confirmado por el servidor antes de Memoria', () => {
+  it('muestra la iniciativa confirmada y los apuntes antes de Memoria', () => {
     render(<SetupScreen />);
     const initiative = screen.getByRole('heading', { name: 'Iniciativa' });
+    const notes = screen.getByRole('heading', { name: 'Apuntes' });
     const memory = screen.getByRole('heading', { name: 'Memoria' });
     expect(
-      initiative.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING,
+      initiative.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(notes.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Normal', checked: true })).toBeDefined();
   });
 
