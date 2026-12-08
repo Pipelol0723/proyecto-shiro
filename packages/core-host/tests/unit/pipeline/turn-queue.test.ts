@@ -545,18 +545,30 @@ describe('cola de turnos — ámbito (ADR 0037 §6)', () => {
     expect(await turn).toBe('replied');
   });
 
-  it('al cerrar la cola, quien esperaba a cancelScope deja de esperar', async () => {
-    const { queue, log, add } = scoped();
-    const first = add('a', deferred());
-    const second = add('b');
-    await vi.waitFor(() => {
-      expect(log).toContain('run a private');
+  it('al cerrar la cola, quien esperaba a cancelScope deja de esperar aunque el turno no atienda', async () => {
+    const { queue, add } = scoped();
+    const gate = deferred();
+    const started = deferred();
+    // Un turno que no mira si lo han cancelado.
+    const deaf = queue.enqueue({
+      turnId: 'sordo',
+      origin: 'user',
+      userId: 'u1',
+      run: async () => {
+        started.resolve();
+        await gate.promise;
+        return 'replied';
+      },
     });
+    const waitingTurn = add('b');
+    await started.promise;
 
     const cancelling = queue.cancelScope('private');
     queue.dispose();
 
     await expect(cancelling).resolves.toBeUndefined();
-    expect(await Promise.all([first, second])).toEqual(['cancelled', 'cancelled']);
+    await expect(waitingTurn).resolves.toBe('cancelled');
+    gate.resolve();
+    await deaf;
   });
 });

@@ -153,14 +153,24 @@ describe('modo de actividad', () => {
     expect(log).toEqual(['changed none private', 'scope private']);
   });
 
-  it('pedir el modo que ya está puesto solo lo vuelve a anunciar', async () => {
-    const { log, saved, cancelPrivateTurns, set } = setup({ stored: 'streaming' });
+  it('pedir el modo que ya está puesto lo vuelve a anunciar, sin cortar nada', async () => {
+    const { log, cancelPrivateTurns, onScopeChanged, set } = setup({ stored: 'streaming' });
 
     await set('streaming');
 
     expect(log).toEqual(['changed streaming public']);
-    expect(saved).toEqual([]);
     expect(cancelPrivateTurns).not.toHaveBeenCalled();
+    expect(onScopeChanged).not.toHaveBeenCalled();
+  });
+
+  it('el modo de un arranque a prueba de fallos se guarda cuando el dueño lo confirma', async () => {
+    const { activity, saved, set } = setup({ stored: 'unreadable' });
+    expect(activity.get()).toBe('streaming');
+
+    await set('streaming');
+
+    // Sin esto, el siguiente arranque leería «sin modo» en mitad del directo.
+    expect(saved).toEqual(['streaming']);
   });
 
   it('dos cambios seguidos se aplican de uno en uno, en orden', async () => {
