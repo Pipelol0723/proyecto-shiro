@@ -368,3 +368,12 @@ Enmienda que pide el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su tabla
 - **El módulo de presencia recibe su primera señal, `presence:reported`, antes de AV-4.** El cliente cuenta si su ventana está a la vista, si tiene la voz silenciada y si el dueño tiene un mensaje a medias (ADR 0036, §4).
 - **Hoy solo se guarda.** Vive en `packages/core-host/src/presence/presence-tracker.ts` y nadie lo consume todavía. El tiempo de inactividad, el horario, la forma dormida y los eventos de este ADR siguen sin implementar: llegan con AV-4.
 - **Sigue habiendo una sola presencia.** AV-4 parte de ese mismo módulo; no crea otro.
+
+## Nota 2026-12-08 — el modo de actividad llega antes de AV-4 (ME-4)
+
+Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12.
+
+- De §7 se adelanta el modo de actividad del dueño: `presence:set` con la acción `activity`, y `presence:changed` con `activity` y un campo nuevo, `scope`, que dice el ámbito de los turnos que se acepten con ese modo. Dormir y despertar (`sleep`, `wake`) siguen siendo de AV-4: el servidor no los atiende y `state` vale siempre `awake`.
+- El modo se guarda junto a la memoria local y sobrevive a un reinicio. Si no se puede leer, el arranque pone un modo público: es el lado seguro en mitad de un directo.
+- `presence:changed` sale al conectar un cliente y al cambiar el modo. Al poner un modo público sale después de cortar los turnos privados en cola o en marcha: quien lo recibe sabe que ya no llega nada privado.
+- El modo todavía no cambia de modelo al avatar ni toca sus reglas: eso sigue siendo de este ADR, con AV-4.
