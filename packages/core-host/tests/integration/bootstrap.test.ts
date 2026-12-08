@@ -25,6 +25,7 @@ import {
   type Character,
   type EventMap,
   type ILLMModule,
+  type LLMRequest,
   type LLMResponse,
   type LLMTier,
   type ModuleLoader,
@@ -32,10 +33,11 @@ import {
 } from '@proyecto-shiro/core';
 import { WebSocket } from 'ws';
 import { parse as parseYaml } from 'yaml';
-import { MemoryManager, SystemTTS } from '@proyecto-shiro/core/node';
+import { MemoryManager, NotesConfigError, SystemTTS } from '@proyecto-shiro/core/node';
 import { bootstrap, type BootstrapResult } from '../../src/bootstrap.js';
 import { WebSocketServerTransport } from '../../src/transports/websocket-server-transport.js';
-import { makeFakeLLM, makeFakeRouter } from '../helpers/pipeline-fakes.js';
+import { REVIEW_SYSTEM_PROMPT } from '../../src/notes/review-prompt.js';
+import { makeFakeLLM, makeFakeRouter, type FakeLLM } from '../helpers/pipeline-fakes.js';
 
 const FIXTURE_YAML = `
 version: 1
@@ -150,6 +152,103 @@ describe('core-host bootstrap end-to-end', () => {
         logger: makeLogger(),
       }),
     ).rejects.toThrow(/^config initiative inválida — level:/);
+  });
+
+  it('arranca con el repaso de apuntes desactivado', async () => {
+    result = await bootstrap({
+      port: 0,
+      config: ModulesConfigSchema.parse({ ...loadFixtureConfig(), notes: { reviewer: 'none' } }),
+      character: FIXTURE_CHARACTER,
+      logger: makeLogger(),
+      registerModules: withFakes(),
+    });
+
+    expect(result.transport.port).toBeGreaterThan(0);
+    expect(result.review).toBeUndefined();
+  });
+
+  it.each(['cloud', 'local'] as const)(
+    'con el repaso en %s: tras un turno y una pausa, apunta y anuncia la lista',
+    async (reviewer) => {
+      const answer = JSON.stringify({
+        changes: [
+          { op: 'open', kind: 'topic', text: 'Iba a probar la voz nueva.', sources: ['m1'] },
+        ],
+      });
+      const respond = (request: LLMRequest): LLMResponse => ({
+        text: request.systemPrompt === REVIEW_SYSTEM_PROMPT ? answer : 'Vale.',
+        emotion: 'neutral',
+      });
+      const cloud = makeFakeLLM('llm:cloud-fake', { response: respond });
+      const local = makeFakeLLM('llm:local-fake', { response: respond });
+      const reviews = (llm: FakeLLM): LLMRequest[] =>
+        llm.requests.filter((request) => request.systemPrompt === REVIEW_SYSTEM_PROMPT);
+      result = await bootstrap({
+        port: 0,
+        config: ModulesConfigSchema.parse({
+          ...loadFixtureConfig(),
+          // Una pausa de 60 ms, para no esperar los diez minutos.
+          notes: { reviewer, review_after_minutes: 0.001 },
+        }),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes({ cloud, local }),
+      });
+      const { review, transport } = result;
+      expect(review).toBeDefined();
+      const client = new WebSocketTransport({
+        url: `ws://127.0.0.1:${transport.port}/bus`,
+        logger: makeLogger(),
+        webSocketCtor: WebSocket as unknown as WebSocketCtor,
+      });
+      const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+      const reported: EventMap['notes:reported'][] = [];
+      let ended = 0;
+      clientBus.on('notes:reported', (p) => {
+        reported.push(p);
+      });
+      clientBus.on('turn:ended', () => {
+        ended += 1;
+      });
+
+      try {
+        await waitFor(() => client.getState() === 'open');
+        // El tic se da a mano, sin esperar a la vuelta de cinco segundos. La
+        // primera pasada solo deja la marca: no repasa hacia atrás.
+        review?.tick();
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        await clientBus.emit('user:message', { text: 'Mañana pruebo la voz nueva', userId: 'me' });
+        await waitFor(() => ended === 1);
+        expect(reviews(cloud)).toHaveLength(0);
+        expect(reviews(local)).toHaveLength(0);
+
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        review?.tick();
+        await waitFor(() => reported.some(({ notes }) => notes.length === 1));
+
+        expect(reported.at(-1)?.notes[0]).toMatchObject({
+          kind: 'topic',
+          state: 'open',
+          text: 'Iba a probar la voz nueva.',
+        });
+        expect(reviews(reviewer === 'cloud' ? cloud : local)).toHaveLength(1);
+        expect(reviews(reviewer === 'cloud' ? local : cloud)).toHaveLength(0);
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  it('rechaza un modelo de repaso inválido antes de abrir el transporte', async () => {
+    await expect(
+      bootstrap({
+        port: -1,
+        config: ModulesConfigSchema.parse({ ...loadFixtureConfig(), notes: { reviewer: 'nadie' } }),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+      }),
+    ).rejects.toThrow(NotesConfigError);
   });
 
   it('escucha en 127.0.0.1 por defecto', async () => {
