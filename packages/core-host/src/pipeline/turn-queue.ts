@@ -24,12 +24,18 @@
  * `turn:ended` del anterior. Por eso ni un `run` ni un manejador de esos dos
  * eventos pueden esperar a un `enqueue` suyo: se quedarían esperándose a sí
  * mismos. Encolar sin esperar sí se puede.
+ *
+ * Cada turno tiene un ámbito, `private` o `public` (ADR 0037 §6), que la
+ * cola fija al aceptarlo y no cambia: sale en su `turn:accepted` y se lo da
+ * a su `run`. `cancelScope` para todos los de un ámbito; con él se cortan
+ * los turnos privados al poner un modo público.
  */
 
 import type {
   EventMap,
   IEventBus,
   Logger,
+  MemoryScope,
   TurnOrigin,
   TurnOutcome,
   TurnTrigger,
@@ -48,6 +54,12 @@ export interface TurnSignals {
   displaced: AbortSignal;
 }
 
+/** Lo que la cola fija de un turno al aceptarlo. */
+export interface TurnContext {
+  /** El ámbito del turno: no cambia aunque cambie el modo de actividad. */
+  scope: MemoryScope;
+}
+
 export interface TurnRequest {
   turnId: string;
   origin: TurnOrigin;
@@ -57,7 +69,7 @@ export interface TurnRequest {
   /** Solo en los turnos propios: qué lo disparó. Sale en `turn:accepted`. */
   trigger?: TurnTrigger;
   /** Hace el turno y dice cómo acabó. Si lanza, acaba como `failed`. */
-  run: (signals: TurnSignals) => Promise<TurnOutcome>;
+  run: (signals: TurnSignals, context: TurnContext) => Promise<TurnOutcome>;
 }
 
 export interface TurnQueue {
@@ -76,6 +88,13 @@ export interface TurnQueue {
    */
   cancel(turnId: string): boolean;
   /**
+   * Pide parar todos los turnos de un ámbito, en marcha o esperando, como
+   * `cancel`, y resuelve cuando todos han acabado y su `turn:ended` ha salido.
+   * No toca los de otro ámbito. No puede esperarlo un `run` ni un manejador
+   * de `turn:accepted` o de `turn:ended`: se esperaría a sí mismo.
+   */
+  cancelScope(scope: MemoryScope): Promise<void>;
+  /**
    * Deja de atender, para el cierre del servidor: pide parar al turno en
    * marcha, sin esperarlo, y descarta lo que esperaba. Es el único caso en que
    * un turno aceptado se queda sin su `turn:ended`.
@@ -85,22 +104,35 @@ export interface TurnQueue {
 
 interface Entry {
   request: TurnRequest;
+  scope: MemoryScope;
   /** Se resuelve cuando ha salido el `turn:accepted` de este turno. */
   announced: Promise<void>;
   cancel: AbortController;
   movedOn: AbortController;
   displaced: AbortController;
   settle: (outcome: TurnOutcome) => void;
+  /** Se resuelve cuando el turno ha acabado del todo, o al cerrar la cola. */
+  ended: Promise<void>;
+  markEnded: () => void;
 }
 
 /** Quién pasa primero. Dentro del mismo nivel, por orden de llegada. */
 const RANK: Record<TurnOrigin, number> = { user: 0, system: 1, shiro: 2 };
 
-export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Logger }): TurnQueue {
+export interface TurnQueueOptions {
+  bus: IEventBus<EventMap>;
+  logger: Logger;
+  /** El ámbito de un turno que se acepta ahora. Sin ella, todos son privados. */
+  scope?: () => MemoryScope;
+}
+
+export function createTurnQueue(options: TurnQueueOptions): TurnQueue {
   const { bus } = options;
   const logger = options.logger.child({ module: 'TurnQueue' });
   const waiting: Entry[] = [];
   let running: Entry | undefined;
+  /** El turno que ya acabó y cuyo `turn:ended` aún está saliendo. */
+  let closing: Entry | undefined;
   let draining = false;
   let disposed = false;
 
@@ -136,11 +168,14 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
     );
     if (ownerWaiting) entry.movedOn.abort();
     try {
-      return await entry.request.run({
-        cancelled: entry.cancel.signal,
-        ownerMovedOn: entry.movedOn.signal,
-        displaced: entry.displaced.signal,
-      });
+      return await entry.request.run(
+        {
+          cancelled: entry.cancel.signal,
+          ownerMovedOn: entry.movedOn.signal,
+          displaced: entry.displaced.signal,
+        },
+        { scope: entry.scope },
+      );
     } catch (err) {
       if (entry.cancel.signal.aborted) return 'cancelled';
       logger.error(`el turno ${entry.request.turnId} lanzó un error`, { err });
@@ -156,9 +191,12 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
         running = entry;
         const outcome = await runTurn(entry);
         running = undefined;
+        closing = entry;
         const { turnId, origin, userId } = entry.request;
         await announce('turn:ended', { turnId, origin, outcome, userId });
+        closing = undefined;
         entry.settle(outcome);
+        entry.markEnded();
       }
     } finally {
       draining = false;
@@ -198,18 +236,28 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
         const announced = new Promise<void>((resolve) => {
           markAnnounced = resolve;
         });
+        let markEnded: () => void = () => undefined;
+        const ended = new Promise<void>((resolve) => {
+          markEnded = resolve;
+        });
+        // El ámbito se lee una vez, aquí: es el del momento en que se acepta.
+        const scope = options.scope?.() ?? 'private';
         waiting.push({
           request,
+          scope,
           announced,
           cancel: new AbortController(),
           movedOn: new AbortController(),
           displaced: new AbortController(),
           settle,
+          ended,
+          markEnded,
         });
         // Se emite ya, sin esperar: así los anuncios salen en orden de llegada.
         void announce('turn:accepted', {
           turnId,
           origin,
+          scope,
           userId,
           ...(messageId !== undefined ? { messageId } : {}),
           ...(trigger !== undefined ? { trigger } : {}),
@@ -224,11 +272,30 @@ export function createTurnQueue(options: { bus: IEventBus<EventMap>; logger: Log
 
     cancel,
 
+    async cancelScope(scope: MemoryScope): Promise<void> {
+      const live = [...(running !== undefined ? [running] : []), ...waiting].filter(
+        (entry) => entry.scope === scope,
+      );
+      let stopped = 0;
+      for (const entry of live) {
+        if (entry.cancel.signal.aborted) continue;
+        entry.cancel.abort();
+        stopped += 1;
+      }
+      if (stopped > 0) logger.info(`${String(stopped)} turnos de ámbito ${scope} cancelados`);
+      // El que ya acabó no se cancela, pero su final también se espera.
+      const finishing = closing?.scope === scope ? [closing] : [];
+      await Promise.all([...finishing, ...live].map((entry) => entry.ended));
+    },
+
     dispose(): void {
       disposed = true;
       stopListening();
       running?.cancel.abort();
-      for (const entry of waiting.splice(0)) entry.settle('cancelled');
+      for (const entry of waiting.splice(0)) {
+        entry.settle('cancelled');
+        entry.markEnded();
+      }
     },
   };
 }
