@@ -383,6 +383,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   const sendSnapshot = async (scope: MemoryScope, evenIfEmpty: boolean): Promise<void> => {
     try {
       const entries = await memoryFor(scope).getRecent(snapshotUserId, memoryReads.snapshotLimit);
+      // El ámbito cambió mientras se leía: lo manda quien atiende el cambio.
+      if (activity.scope() !== scope) return;
       if (entries.length === 0 && !evenIfEmpty) return; // sin historial, nada que hidratar
       await bus.emit('memory:snapshot', {
         entries: toSnapshotEntries(entries),
