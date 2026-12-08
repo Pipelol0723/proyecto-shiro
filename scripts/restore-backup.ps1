@@ -9,11 +9,11 @@
   Antes de tocar nada comprueba la copia (archivos, memoria y turnos) y que
   Shiro está cerrado.
 
-  La memoria local: aparta la que hay (el archivo y sus dos archivos de al
-  lado, `-wal` y `-shm`) a una carpeta `antes-<fecha>`, comprueba que no queda
-  ninguno y copia la de la copia. Si quedara al lado un archivo de la memoria
-  anterior, SQLite lo aplicaría encima de la restaurada. Si la copia no se
-  puede poner, la memoria que había vuelve a su sitio.
+  La memoria local: aparta cada almacén que se va a restaurar (el archivo y
+  sus dos archivos de al lado, `-wal` y `-shm`) a una carpeta `antes-<fecha>`,
+  comprueba que no queda ninguno y pone los archivos de la copia. Si quedara
+  un archivo anterior al lado, SQLite lo aplicaría encima del restaurado.
+  Si falla algún paso, los almacenes anteriores vuelven a su sitio.
 
   Letta: restaura el volcado en una base aparte del Letta en marcha, compara
   las filas con las de la copia, cambia esa base por la que hay en una sola
@@ -54,7 +54,9 @@ param(
   # Sin esto no se cambia nada.
   [switch]$Yes,
   # Cuánto se espera a que Letta vuelva tras reiniciarlo.
-  [int]$StartTimeoutSeconds = 120
+  [int]$StartTimeoutSeconds = 120,
+  # Ruta de la memoria pública. Por defecto, al lado de memory.db.
+  [string]$PublicMemoryDb
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,6 +71,10 @@ if ($Installed) {
   $MemoryDb = Join-Path $env:LOCALAPPDATA "$($tauri.identifier)\data\memory.db"
 } elseif (-not $MemoryDb) {
   $MemoryDb = Join-Path $PSScriptRoot '..\packages\core-host\data\memory.db'
+}
+if (-not $PublicMemoryDb) {
+  $privatePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MemoryDb)
+  $PublicMemoryDb = Join-Path (Split-Path -Parent $privatePath) 'memory-public.db'
 }
 $script:rowsFile = $null
 $script:warnings = @()
@@ -256,54 +262,93 @@ function Restore-Letta([string]$Container, [string]$Stamp, $Summary) {
 }
 
 function Restore-Memory([string]$Stamp, $Manifest) {
-  $dataDir = Split-Path -Parent $MemoryDb
-  # Los tres archivos de una memoria de SQLite, se llame como se llame.
-  $leaf = Split-Path -Leaf $MemoryDb
-  $files = $leaf, "$leaf-wal", "$leaf-shm"
-  if (-not (Test-Path -LiteralPath $dataDir)) { New-Item -ItemType Directory -Path $dataDir | Out-Null }
-  $present = @($files | Where-Object { Test-Path -LiteralPath (Join-Path $dataDir $_) })
-  $aside = Join-Path $dataDir "antes-$Stamp"
+  $stores = @(@{ name = 'memory.db'; path = $MemoryDb; label = 'memoria' })
+  if ($Manifest.publicMemory.included) {
+    $stores += @{ name = 'memory-public.db'; path = $PublicMemoryDb; label = 'memoria pública' }
+  }
 
-  # Devuelve a su sitio lo que se haya apartado: la memoria anterior no se
-  # queda partida entre dos carpetas, ni la carpeta de datos sin memoria.
-  $moved = @()
-  $putBack = {
-    foreach ($name in $moved) { Move-Item -LiteralPath (Join-Path $aside $name) -Destination $dataDir }
-    if ((Test-Path -LiteralPath $aside) -and -not (Get-ChildItem -LiteralPath $aside -Force)) {
-      Remove-Item -LiteralPath $aside -Force
+  $usedPaths = @()
+  foreach ($store in $stores) {
+    $store.path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($store.path)
+    $store.dir = Split-Path -Parent $store.path
+    $store.aside = Join-Path $store.dir "antes-$Stamp"
+    $store.files = $store.path, "$($store.path)-wal", "$($store.path)-shm"
+    $store.moved = @()
+    $store.copyStarted = $false
+    foreach ($file in $store.files) {
+      if ($usedPaths -contains $file) { throw 'las rutas de la memoria privada y pública se pisan' }
+      $usedPaths += $file
     }
   }
 
-  if ($present.Count -gt 0) {
-    if (Test-Path -LiteralPath $aside) { throw "ya existe ${aside}: no se aparta nada encima" }
-    New-Item -ItemType Directory -Path $aside | Out-Null
-    try {
-      foreach ($name in $present) {
-        Move-Item -LiteralPath (Join-Path $dataDir $name) -Destination $aside
-        $moved += $name
-      }
-    } catch {
-      $reason = $_.Exception.Message
-      & $putBack
-      throw "no se pudo apartar la memoria que hay ($reason). No se ha cambiado nada"
-    }
-  }
-
+  # Si los almacenes son vecinos, comparten la carpeta de lo apartado.
+  $createdAside = @{}
   try {
-    # Ninguno de los tres puede quedar al lado de la memoria restaurada.
-    $left = @($files | Where-Object { Test-Path -LiteralPath (Join-Path $dataDir $_) })
-    if ($left.Count -gt 0) { throw "siguen en la carpeta: $($left -join ', ')" }
-    Copy-Item -LiteralPath (Join-Path $Backup 'memory.db') -Destination $MemoryDb
-    $expected = ($Manifest.files | Where-Object { $_.name -eq 'memory.db' }).sha256
-    if ((Get-Sha256 $MemoryDb) -ne $expected) { throw 'la memoria no llegó igual que en la copia' }
+    foreach ($store in $stores) {
+      $step = $store.label
+      if (-not (Test-Path -LiteralPath $store.dir -PathType Container)) {
+        New-Item -ItemType Directory -Path $store.dir | Out-Null
+      }
+      foreach ($file in $store.files) {
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$file debe ser un archivo" }
+        if (-not $createdAside.ContainsKey($store.aside)) {
+          if (Test-Path -LiteralPath $store.aside) { throw "ya existe $($store.aside): no se aparta nada encima" }
+          New-Item -ItemType Directory -Path $store.aside | Out-Null
+          $createdAside[$store.aside] = $true
+        }
+        Move-Item -LiteralPath $file -Destination $store.aside
+        $store.moved += $file
+      }
+      # Un WAL anterior se aplicaría encima de la base restaurada.
+      $left = @($store.files | Where-Object { Test-Path -LiteralPath $_ })
+      if ($left.Count -gt 0) { throw "siguen en la carpeta: $($left -join ', ')" }
+      $store.copyStarted = $true
+      Copy-Item -LiteralPath (Join-Path $Backup $store.name) -Destination $store.path
+      $expected = ($Manifest.files | Where-Object { $_.name -eq $store.name }).sha256
+      if ((Get-Sha256 $store.path) -ne $expected) { throw 'la memoria no llegó igual que en la copia' }
+    }
+    if ($stores.Count -eq 2) {
+      $step = 'separación de los almacenes'
+      Invoke-Helper check-scopes --db $stores[0].path --public-db $stores[1].path | Out-Null
+    }
   } catch {
     $reason = $_.Exception.Message
-    Remove-Item -LiteralPath $MemoryDb -Force -ErrorAction SilentlyContinue
-    & $putBack
-    throw "no se pudo poner la memoria de la copia ($reason). La memoria que había sigue en su sitio"
+    # Un fallo en un almacén no impide devolver los archivos del otro.
+    $undoErrors = @()
+    for ($index = $stores.Count - 1; $index -ge 0; $index -= 1) {
+      $store = $stores[$index]
+      try {
+        if ($store.copyStarted -and (Test-Path -LiteralPath $store.path)) {
+          Remove-Item -LiteralPath $store.path -Force
+        }
+      } catch {
+        $undoErrors += $_.Exception.Message
+      }
+      foreach ($file in $store.moved) {
+        $saved = Join-Path $store.aside (Split-Path -Leaf $file)
+        try { Move-Item -LiteralPath $saved -Destination $file }
+        catch { $undoErrors += "no se pudo devolver $saved a ${file}: $($_.Exception.Message)" }
+      }
+    }
+    foreach ($aside in $createdAside.Keys) {
+      try {
+        if (-not (Get-ChildItem -LiteralPath $aside -Force)) {
+          Remove-Item -LiteralPath $aside -Force
+        }
+      } catch {
+        $undoErrors += $_.Exception.Message
+      }
+    }
+    if ($undoErrors.Count -gt 0) {
+      throw "falló la restauración ($step, $reason). No se pudo deshacer todo: $($undoErrors -join ' | ')"
+    }
+    throw "falló la restauración ($step, $reason). La memoria que había sigue en su sitio"
   }
-  if ($present.Count -gt 0) { Write-Step "memoria restaurada. La anterior queda en $aside" }
-  else { Write-Step 'memoria restaurada. No había ninguna antes' }
+  foreach ($store in $stores) {
+    if ($store.moved.Count -gt 0) { Write-Step "$($store.label) restaurada. La anterior queda en $($store.aside)" }
+    else { Write-Step "$($store.label) restaurada. No había ninguna antes" }
+  }
 }
 
 # Vuelve a una base de Letta que la restauración dejó guardada. La que está en
@@ -343,7 +388,14 @@ function Invoke-Restore {
   if ($Letta) { $container = Get-LettaContainer $summary.lettaImage }
 
   if ($Letta) { Write-Step "Letta: restaurar el volcado en el contenedor $container. La base de ahora se guarda como «letta_antes_<fecha>»" }
-  if ($Memory) { Write-Step "memoria: poner la de la copia en $MemoryDb. La que hay se aparta a «antes-<fecha>», al lado" }
+  if ($Memory) {
+    Write-Step "memoria privada: poner la de la copia en $MemoryDb. La que hay se aparta a «antes-<fecha>», al lado"
+    if ($manifest.publicMemory.included) {
+      Write-Step "memoria pública: poner la de la copia en $PublicMemoryDb. La que hay se aparta a «antes-<fecha>», al lado"
+    } else {
+      Write-Step 'la copia no lleva la memoria pública. La privada volverá a la fecha de la copia y la pública se quedará como está'
+    }
+  }
   if (-not $Yes) {
     Write-Step 'No se ha cambiado nada. Para hacerlo, repite con -Yes'
     return
@@ -364,7 +416,11 @@ function Invoke-Restore {
   }
 
   if ($Memory -and $Letta) {
-    Write-Step 'la memoria y Letta son ahora los de la misma copia'
+    if ($manifest.publicMemory.included) {
+      Write-Step 'las memorias privada y pública y Letta son ahora los de la misma copia'
+    } else {
+      Write-Step 'la memoria privada y Letta son ahora los de la misma copia'
+    }
   } else {
     $other = if ($Memory) { 'Letta no se ha tocado' } else { 'la memoria local no se ha tocado' }
     Write-Step ("$other. Si no es de esta misma copia, no cuadran: «npm run reindex-memory -- --yes» " +

@@ -534,9 +534,9 @@ cp -r docs/design/chibi-prototype/test-model/assets \
 | `npm run verify`                                | Todos los checks del CI, en orden                           |
 | `npm run test:scripts`                          | Tests de los scripts de la raíz (`node --test`)             |
 | `npm run audit:prod`                            | Audit de producción: falla con high o critical              |
-| `npm run backup`                                | Copia de seguridad de la memoria ([RESTORE.md](RESTORE.md)) |
-| `npm run backup:check`                          | Ensayo de restauración de una copia                         |
-| `npm run backup:restore`                        | Restaura una copia (sin `-Yes` solo dice lo que haría)      |
+| `npm run backup`                                | Copia la privada y la pública si existe ([guía](RESTORE.md)) |
+| `npm run backup:check`                          | Ensaya la restauración y comprueba los ámbitos              |
+| `npm run backup:restore`                        | Restaura cada almacén incluido (con `-Yes`)                 |
 | `npm run reindex-memory`                        | Prepara la memoria local para volver a llenar Letta         |
 | `npm run agents:sync`                           | Regenera AGENTS.md desde los bloques de CLAUDE.md           |
 | `npm run agents:check`                          | Falla si AGENTS.md no coincide con CLAUDE.md                |

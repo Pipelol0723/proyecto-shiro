@@ -7,8 +7,8 @@
   de verdad:
 
     1. Los archivos coinciden con el manifiesto.
-    2. La memoria copiada se abre, pasa la comprobación de SQLite y tiene los
-       turnos que dice el manifiesto.
+    2. Cada almacén copiado pasa la comprobación de SQLite y tiene los turnos
+       que dice el manifiesto. Los almacenes tienen turnos y agentes separados.
     3. Si la copia lleva el volcado de Letta, arranca un Letta temporal con la
        misma imagen y sin puertos, restaura el volcado en una base aparte y
        compara las filas de cada tabla con las que había al copiar. Al terminar
@@ -64,7 +64,12 @@ function Invoke-Quiet([scriptblock]$Command) {
 
 function Invoke-Check {
   $summary = "$(Invoke-Helper check --dir $Backup)" | ConvertFrom-Json
-  Write-Step "memoria: $($summary.turns) turnos, como dice el manifiesto; los archivos coinciden"
+  Write-Step "memoria privada: $($summary.turns) turnos, como dice el manifiesto; los archivos coinciden"
+  if ($null -eq $summary.publicTurns) {
+    Write-Step 'la copia no lleva la memoria pública'
+  } else {
+    Write-Step "memoria pública: $($summary.publicTurns) turnos, como dice el manifiesto, en un almacén separado"
+  }
   if (-not $summary.complete) {
     Write-Step 'la copia no lleva el volcado de Letta: lo que lleva, la memoria, está comprobado'
     return
