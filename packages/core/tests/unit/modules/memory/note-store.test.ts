@@ -9,6 +9,7 @@ const options = { today, now };
 const topic = { op: 'open', kind: 'topic', text: 'La voz nueva' } as const;
 const date = { op: 'open', kind: 'date', text: 'Cumpleaños', dueOn: today } as const;
 const markerKey = 'notes_review_marker';
+const deferralsKey = 'notes_deferrals';
 
 function openMemory(onTestFinished: (cleanup: () => void) => void, notes?: Partial<NoteLimits>) {
   const memory = new LocalMemory({ dbPath: ':memory:', notes });
@@ -452,4 +453,113 @@ it('revierte los cambios si SQLite falla al guardar el marcador', ({ onTestFinis
   ).toThrow('fallo al guardar el marcador');
   expect(memory.notes.open()).toEqual([]);
   expect(memory.notes.reviewMarker()).toStrictEqual(marker);
+});
+
+it('anota que Shiro sacó un apunte sin contarlo como cambio', ({ onTestFinished }) => {
+  const { notes } = openMemory(onTestFinished);
+  const [open, closed] = notes.apply([topic, topic], options).opened;
+  notes.apply([{ op: 'close', id: closed?.id, state: 'closed' }], options);
+  const id = open?.id ?? '';
+
+  expect(notes.markRaised(id, later)).toBe(true);
+  expect(notes.get(id)).toStrictEqual({ ...open, raisedAt: later.toISOString(), raiseCount: 1 });
+  const again = new Date('2026-12-10T09:00:00.000Z');
+  expect(notes.markRaised(id, again)).toBe(true);
+  expect(notes.get(id)).toStrictEqual({ ...open, raisedAt: again.toISOString(), raiseCount: 2 });
+
+  expect(notes.markRaised(closed?.id ?? '', later)).toBe(false);
+  expect(notes.get(closed?.id ?? '')?.raiseCount).toBe(0);
+  expect(notes.markRaised('ausente', later)).toBe(false);
+});
+
+it('descarta el tema que Shiro sacó dos veces y nadie recogió, a los tres días de la última', ({
+  onTestFinished,
+}) => {
+  const { notes } = openMemory(onTestFinished);
+  const [ignored, pickedUp, once] = notes.apply([topic, topic, topic], options).opened;
+  const raisedAt = new Date(2026, 11, 10, 9);
+  const raisedOn = localDay(raisedAt);
+  for (const note of [ignored, pickedUp]) {
+    notes.markRaised(note?.id ?? '', new Date(2026, 11, 7, 20));
+    notes.markRaised(note?.id ?? '', raisedAt);
+  }
+  notes.markRaised(once?.id ?? '', raisedAt);
+  // El dueño recogió el segundo: el repaso lo corrigió después de que Shiro lo sacara.
+  notes.apply([{ op: 'update', id: pickedUp?.id, text: 'Sigue pendiente' }], {
+    today: raisedOn,
+    now: new Date(2026, 11, 10, 9, 30),
+  });
+
+  expect(notes.sweep({ today: addDays(raisedOn, 2) })).toStrictEqual({ closed: [], dropped: [] });
+  const { closed, dropped } = notes.sweep({ today: addDays(raisedOn, 3) });
+  expect(closed).toEqual([]);
+  expect(dropped.map((note) => note.id)).toEqual([ignored?.id]);
+  expect(notes.get(ignored?.id ?? '')).toMatchObject({ state: 'dropped', raiseCount: 2 });
+  expect(notes.open().map((note) => note.id)).toEqual([pickedUp?.id, once?.id]);
+});
+
+it('usa las veces y los días configurados para descartar un tema que nadie recogió', ({
+  onTestFinished,
+}) => {
+  const { notes } = openMemory(onTestFinished, { topicRaiseMax: 1, topicRaiseGapDays: 1 });
+  const [note] = notes.apply([topic], options).opened;
+  const raisedAt = new Date(2026, 11, 8, 9);
+  notes.markRaised(note?.id ?? '', raisedAt);
+  const raisedOn = localDay(raisedAt);
+
+  expect(notes.sweep({ today: raisedOn }).dropped).toEqual([]);
+  expect(notes.sweep({ today: addDays(raisedOn, 1) }).dropped.map(({ id }) => id)).toEqual([
+    note?.id,
+  ]);
+});
+
+it('aplaza apuntes y olvida los plazos vencidos y los de apuntes que ya no están abiertos', ({
+  onTestFinished,
+}) => {
+  const { notes } = openMemory(onTestFinished);
+  const [first, second, closed] = notes.apply([topic, date, topic], options).opened;
+  const [firstId, secondId, closedId] = [first?.id ?? '', second?.id ?? '', closed?.id ?? ''];
+  const tomorrow = addDays(today, 1);
+  expect(notes.deferrals()).toStrictEqual({});
+
+  notes.defer(firstId, tomorrow, today);
+  notes.defer(closedId, tomorrow, today);
+  notes.defer('ausente', tomorrow, today);
+  expect(notes.deferrals()).toStrictEqual({ [firstId]: tomorrow, [closedId]: tomorrow });
+
+  notes.apply([{ op: 'close', id: closedId, state: 'dropped' }], options);
+  // Al aplazar otro se limpian el plazo que ya venció y el del apunte cerrado.
+  notes.defer(secondId, addDays(today, 2), tomorrow);
+  expect(notes.deferrals()).toStrictEqual({ [secondId]: addDays(today, 2) });
+});
+
+it('rechaza aplazar con un día que no existe y lee vacío lo que no entiende', ({
+  onTestFinished,
+}) => {
+  const memory = openMemory(onTestFinished);
+  const { notes } = memory;
+  const [note] = notes.apply([topic], options).opened;
+  const id = note?.id ?? '';
+  const tomorrow = addDays(today, 1);
+
+  expect(() => notes.defer(id, 'mañana', today)).toThrow(RangeError);
+  expect(() => notes.defer(id, tomorrow, 'hoy')).toThrow(RangeError);
+  expect(notes.deferrals()).toStrictEqual({});
+
+  notes.defer(id, tomorrow, today);
+  for (const value of ['{', 'null', '[]', '"texto"']) {
+    memory.setMeta(deferralsKey, value);
+    expect(notes.deferrals()).toStrictEqual({});
+  }
+  memory.setMeta(deferralsKey, JSON.stringify({ [id]: tomorrow, otro: 2, tercero: '2026-13-40' }));
+  expect(notes.deferrals()).toStrictEqual({ [id]: tomorrow });
+});
+
+it('olvida los aplazamientos al borrar todos los apuntes', ({ onTestFinished }) => {
+  const { notes } = openMemory(onTestFinished);
+  const [note] = notes.apply([topic], options).opened;
+  notes.defer(note?.id ?? '', addDays(today, 1), today);
+
+  expect(notes.clearAll(later)).toBe(1);
+  expect(notes.deferrals()).toStrictEqual({});
 });
