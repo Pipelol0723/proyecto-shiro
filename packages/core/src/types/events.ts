@@ -21,6 +21,7 @@ import type { Emotion } from './emotions.js';
 import type { InitiativeLevel } from './initiative.js';
 import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
 import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
+import type { Note } from './notes.js';
 import type { TurnOrigin, TurnOutcome, TurnTrigger } from './turn.js';
 import type { TurnFailureReason } from './turn-failure.js';
 
@@ -523,6 +524,11 @@ export interface EventMap {
   };
   /** Un `memory:clear` que no se hizo. Con `unknown-token` y `expired` no se tocó nada. */
   'memory:clear-rejected': { reason: MemoryClearRejection; userId: string };
+
+  /** core → clientes. Los apuntes abiertos. Sale al conectar un cliente y cuando cambia la lista. */
+  'notes:reported': { notes: Note[]; userId: string };
+  /** cliente → core. Borra ese apunte; no toca los turnos de los que salió. */
+  'notes:delete': { id: string; userId: string };
 }
 
 /**

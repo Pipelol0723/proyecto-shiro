@@ -46,6 +46,7 @@ import type { Logger } from '../../core/logger.js';
 import type { ModuleDeps } from '../../core/module-loader.js';
 import { LettaMemory, LettaMemoryConfigSchema } from './letta-memory.js';
 import { LocalMemory } from './local-memory.js';
+import type { NoteStore } from './note-store.js';
 
 /** Clave del WAL (tabla `meta`) donde se persiste el agente auto-provisionado. */
 const META_AGENT_ID = 'letta_agent_id';
@@ -528,6 +529,11 @@ export class MemoryManager implements IMemoryModule {
    */
   getLocalDbPath(): string {
     return this.config.local.db_path;
+  }
+
+  /** Los apuntes del almacén local (ADR 0037 §2). */
+  get notes(): NoteStore {
+    return this.local.notes;
   }
 
   /**
