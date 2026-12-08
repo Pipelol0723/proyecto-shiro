@@ -44,13 +44,18 @@ import {
   type GeminiVoiceStatus,
   type IEventBus,
   type ITTSModule,
+  type MemoryScope,
   type ModulesConfig,
 } from '@proyecto-shiro/core';
 import {
+  assertSeparateStores,
   InitiativeStore,
   MemoryManager,
   parseInitiativeConfig,
   parseNotesConfig,
+  parsePublicMemoryConfig,
+  PresenceStore,
+  publicMemoryManagerConfig,
   registerFsTools,
   registerReminderTools,
   registerShellTool,
@@ -76,9 +81,15 @@ import { logBackupNotice, readLastBackup } from './health/last-backup.js';
 import { checkSystemHealth, resolveHealthTargets } from './health/system-health.js';
 import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
+import {
+  createPrivateMemoryView,
+  createPublicMemoryView,
+  type MemoryView,
+} from './memory/memory-views.js';
 import { wireNotes } from './notes/wire-notes.js';
 import { createReviewRunner, type ReviewRunner } from './notes/review-runner.js';
 import { createNoteRaiser } from './notes/note-raiser.js';
+import { createActivityMode } from './presence/activity-mode.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { createVoiceActivity } from './presence/voice-activity.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
@@ -149,6 +160,8 @@ export interface BootstrapResult {
   reminders?: ReminderRunner;
   /** Para pruebas y demos: permite dar un tic. Falta con `notes.reviewer: none`. */
   review?: ReviewRunner;
+  /** El almacén público de la memoria (ADR 0037 §6). Para pruebas y demos. */
+  publicMemory: MemoryManager;
   /** Cierra todo limpiamente — útil para tests y para SIGINT en server. */
   shutdown: () => Promise<void>;
 }
@@ -175,6 +188,10 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // dejar encendido algo que el dueño apagó (ADR 0036 §8).
   const initiativeSettings = parseInitiativeConfig(options.config.initiative);
   const notesSettings = parseNotesConfig(options.config.notes);
+  // Igual con el bloque `public` de la memoria: una errata en sus modos
+  // dejaría como privado un directo (ADR 0037 §6).
+  const rawMemoryConfig = options.config.modules.memory.config;
+  const publicSettings = parsePublicMemoryConfig(rawMemoryConfig);
   const logger = options.logger ?? new Logger();
   const child = logger.child({ module: 'bootstrap' });
 
@@ -279,11 +296,41 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   //     quien controla el wiring; si en el futuro se permite swappear
   //     el slot memory por algo sin start/stop, este cast hay que revisarlo.
   const memoryManager = orchestrator.getModules().memory as MemoryManager;
+  // 4b bis. El almacén público (ADR 0037 §6): otro gestor igual, con su
+  //     archivo y su agente de Letta. Si no se puede abrir, o comparte archivo
+  //     o agente con el privado, el servidor no arranca: mejor eso que un
+  //     directo que lee o guarda en la memoria privada.
+  let publicMemory: MemoryManager;
+  try {
+    publicMemory = loader.load<MemoryManager>(
+      'MemoryManager',
+      publicMemoryManagerConfig(rawMemoryConfig, publicSettings, memoryManager.getLocalDbPath()),
+      { logger: logger.child({ store: 'public' }), bus },
+    );
+    try {
+      assertSeparateStores(
+        { dbPath: memoryManager.getLocalDbPath(), agentId: memoryManager.getAgentId() },
+        { dbPath: publicMemory.getLocalDbPath(), agentId: publicMemory.getAgentId() },
+      );
+    } catch (err) {
+      await publicMemory.stop();
+      throw err;
+    }
+  } catch (err) {
+    // Lo ya abierto se cierra: el puerto queda libre para el siguiente intento.
+    await memoryManager.stop();
+    await orchestrator.shutdown();
+    await transport.close();
+    throw err;
+  }
   // No se espera: su primer paso es un ping a Letta, que puede tardar decenas
   // de segundos si no contesta. Lo reciente sale de SQLite y los turnos se
   // guardan igual; el drenado hacia Letta empieza cuando el ping termine.
   void memoryManager.start().catch((err: unknown) => {
     child.warn('la memoria no pudo arrancar su sincronización con Letta', { err });
+  });
+  void publicMemory.start().catch((err: unknown) => {
+    child.warn('la memoria pública no pudo arrancar su sincronización con Letta', { err });
   });
 
   // 4b'. WhisperSTT: healthcheck no bloqueante. Si el microservicio Python
@@ -317,20 +364,37 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   //     entra aunque aquí se pida con el `user_id` de la config.
   //     El cliente decide aplicarlos solo si su historial está vacío
   //     (idempotencia en el reducer). Ver ADR 0017 sección "Sync con cliente".
-  transport.onConnection(() => {
-    void (async (): Promise<void> => {
-      try {
-        const entries = await memoryManager.getRecent(snapshotUserId, memoryReads.snapshotLimit);
-        if (entries.length === 0) return; // sin historial, nada que hidratar
-        await bus.emit('memory:snapshot', {
-          entries: toSnapshotEntries(entries),
-          userId: snapshotUserId,
-        });
-      } catch (err) {
-        child.warn('memory:snapshot al conectar falló', { err });
-      }
-    })();
+  //     Con dos almacenes (ADR 0037 §6) sale de la vista del ámbito vigente:
+  //     con un modo público puesto, solo del almacén público. Se manda también
+  //     al cambiar de ámbito, y entonces aunque esté vacío: la app tiene que
+  //     quitar de la vista lo que enseñaba.
+  const privateView = createPrivateMemoryView({
+    privateStore: memoryManager,
+    publicStore: publicMemory,
+    publicSemanticLimit: publicSettings.semantic_limit,
+    // Menos de lo que espera el turno: una búsqueda pública lenta no lo deja
+    // también sin los recuerdos privados.
+    publicTimeoutMs: Math.floor(memoryReads.timeoutMs * 0.8),
+    logger,
   });
+  const publicView = createPublicMemoryView({ publicStore: publicMemory });
+  const memoryFor = (scope: MemoryScope): MemoryView =>
+    scope === 'public' ? publicView : privateView;
+  const sendSnapshot = async (scope: MemoryScope, evenIfEmpty: boolean): Promise<void> => {
+    try {
+      const entries = await memoryFor(scope).getRecent(snapshotUserId, memoryReads.snapshotLimit);
+      // El ámbito cambió mientras se leía: lo manda quien atiende el cambio.
+      if (activity.scope() !== scope) return;
+      if (entries.length === 0 && !evenIfEmpty) return; // sin historial, nada que hidratar
+      await bus.emit('memory:snapshot', {
+        entries: toSnapshotEntries(entries),
+        scope,
+        userId: snapshotUserId,
+      });
+    } catch (err) {
+      child.warn('memory:snapshot falló', { err });
+    }
+  };
 
   const memoryDbPath = memoryManager.getLocalDbPath();
   // 4c ter. Recordatorios y temporizadores (ADR 0036 §6): su tabla, en el
@@ -349,18 +413,59 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     });
   }
 
+  // 4c quater. El modo de actividad del dueño (ADR 0037 §6): juego o directo.
+  //     Decide el ámbito de los turnos que se aceptan y se guarda junto a la
+  //     memoria local, para que un reinicio en mitad de un directo no lo
+  //     vuelva privado. Si no se puede leer, este arranque empieza en público.
+  let presenceStore: PresenceStore | undefined;
+  try {
+    presenceStore = new PresenceStore({ dbPath: memoryDbPath });
+  } catch (err) {
+    child.warn('no se pudo abrir dónde se guarda el modo de actividad', { err });
+  }
+  const activity = createActivityMode({
+    bus,
+    publicModes: publicSettings.modes,
+    ...(presenceStore !== undefined ? { store: presenceStore } : {}),
+    // La cola y los apuntes se montan más abajo: aquí solo se los nombra, y
+    // nadie llama a esto antes de que el servidor empiece a atender.
+    cancelPrivateTurns: () => turns.cancelScope('private'),
+    onScopeChanged: (scope) => {
+      void sendSnapshot(scope, true);
+      void notes.announce();
+    },
+    userId: snapshotUserId,
+    logger,
+  });
+  const publicMode = (): boolean => activity.scope() === 'public';
+  transport.onConnection(() => {
+    void activity.announce();
+    // En público se manda aunque esté vacío: la app no se queda con lo privado.
+    void sendSnapshot(activity.scope(), publicMode());
+  });
+
   // 4c bis. Borrar memoria a petición del dueño (P-11b): recuento y, con su
-  //     ficha, borrado. Ver `memory/clear-requests.ts`.
+  //     ficha, borrado. Llega a los dos almacenes y, con un modo público
+  //     puesto, no se vacía nada (ADR 0037 §9). Ver `memory/clear-requests.ts`.
   let review: ReviewRunner | undefined;
   const disposeMemoryClear = wireMemoryClear({
     bus,
     memory: memoryManager,
+    publicMemory,
+    publicMode,
     beforeClear: () => review?.stop() ?? Promise.resolve(),
     ...(reminderStore !== undefined ? { reminders: reminderStore } : {}),
     logger: child,
     userId: snapshotUserId,
   });
-  const notes = wireNotes({ bus, notes: memoryManager.notes, userId: snapshotUserId, logger });
+  const notes = wireNotes({
+    bus,
+    notes: memoryManager.notes,
+    // Con un modo público puesto la app no enseña los apuntes: son privados.
+    hidden: publicMode,
+    userId: snapshotUserId,
+    logger,
+  });
   transport.onConnection(() => {
     void notes.announce();
   });
@@ -553,7 +658,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   //    Los turnos pasan por una cola única (ADR 0036 §1), que comparten los
   //    mensajes del dueño y los avisos del sistema.
   const modulesWithTtsChain = { ...modules, tts: ttsChain };
-  const turns = createTurnQueue({ bus, logger });
+  //    Cada turno queda sellado con el ámbito que haya al aceptarlo (ADR 0037 §6).
+  const turns = createTurnQueue({ bus, logger, scope: () => activity.scope() });
   if (notesSettings.reviewer !== 'none') {
     review = createReviewRunner({
       bus,
@@ -580,6 +686,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     logger,
     simulationSpeed: options.simulationSpeed,
     memoryReads,
+    memoryFor,
     openNotes: () => notes.current(),
     turns,
     usage: usageMeter,
@@ -603,7 +710,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     voice: initiativeSettings.voice,
     llmCloud: modules.llmCloud,
     llmLocal: modules.llmLocal,
-    memory: modules.memory,
+    memory: privateView,
     memoryReads,
     tts: ttsChain,
     audioCache,
@@ -626,7 +733,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     mode: initiativeSettings.judge,
     llmCloud: modules.llmCloud,
     llmLocal: modules.llmLocal,
-    memory: modules.memory,
+    memory: privateView,
     memoryReads,
     userId: snapshotUserId,
     timeoutMs: initiativeSettings.judge_timeout_seconds * 1000,
@@ -640,6 +747,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     queueIdle: () => turns.idle(),
     presence: () => presence.get(),
     voicePlaying: () => voiceActivity.playing(),
+    // Mientras el dueño juega o está en directo, lo espontáneo calla (ADR 0036 §6).
+    activity: () => activity.get(),
     judge,
     ownTurn,
     notes: noteRaiser,
@@ -688,7 +797,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       voice: initiativeSettings.voice,
       llmCloud: modules.llmCloud,
       llmLocal: modules.llmLocal,
-      memory: modules.memory,
+      memory: privateView,
       memoryReads,
       tts: ttsChain,
       ...(freeTts !== undefined ? { freeTts } : {}),
@@ -705,6 +814,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       clientCount: () => transport.clientCount,
       queueIdle: () => turns.idle(),
       voicePlaying: () => voiceActivity.playing(),
+      // Con un modo público puesto, los avisos esperan a que el dueño lo quite (§6).
+      publicMode,
       turn,
       logger,
     });
@@ -747,8 +858,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       // Opción B (ADR 0023 Fase 2): el reporte también se guarda como turno
       // `assistant`, así aparece en el chat al recargar. Fire-and-forget por
       // el WAL.
-      onDelivered: (text, emotion) => {
-        void memoryManager
+      // Se guarda donde se dijo: lo dicho en directo, en el almacén público.
+      onDelivered: (text, emotion, scope) => {
+        void (scope === 'public' ? publicMemory : memoryManager)
           .save(buildSelfDevAnnounceTurn(text, emotion, snapshotUserId))
           .catch((err: unknown) => {
             child.warn('persistir el reporte de self-dev falló — se ignora', { err });
@@ -799,6 +911,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     disposeSelfDev();
     turns.dispose();
     presence.dispose();
+    activity.dispose();
     initiative.dispose();
     unsubscribeHealth();
     cloudKey.dispose();
@@ -807,7 +920,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     unsubscribeSecrets();
     audioCache?.stop();
     await memoryManager.stop();
+    await publicMemory.stop();
     usageLedger?.close();
+    presenceStore?.close();
     initiativeStore?.close();
     reminderStore?.close();
     await orchestrator.shutdown();
@@ -846,6 +961,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     triggers,
     ...(reminders !== undefined ? { reminders } : {}),
     ...(review !== undefined ? { review } : {}),
+    publicMemory,
     shutdown,
   };
 }

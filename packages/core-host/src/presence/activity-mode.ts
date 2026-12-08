@@ -88,7 +88,7 @@ export function createActivityMode(options: ActivityModeOptions): ActivityModeHa
   }
   if (mode !== 'none') logger.info(`modo de actividad al arrancar: ${mode} (${scopeOf(mode)})`);
 
-  const announce = async (): Promise<void> => {
+  const announceNow = async (): Promise<void> => {
     try {
       await bus.emit('presence:changed', {
         state: 'awake',
@@ -100,6 +100,15 @@ export function createActivityMode(options: ActivityModeOptions): ActivityModeHa
     } catch (err) {
       logger.warn('no se pudo anunciar el modo de actividad', { err });
     }
+  };
+
+  /** Cambios pedidos que aún no se han anunciado. */
+  let applying = 0;
+  // Con un cambio a medias lo anuncia el propio cambio al acabar. El anuncio
+  // llega a todos los clientes: antes sería confirmar un modo público con un
+  // turno privado todavía en marcha.
+  const announce = async (): Promise<void> => {
+    if (applying === 0) await announceNow();
   };
 
   const persist = (): void => {
@@ -121,7 +130,7 @@ export function createActivityMode(options: ActivityModeOptions): ActivityModeHa
       // Se guarda igual: el modo de un arranque a prueba de fallos no lo
       // estaba, y tampoco el que no se pudo guardar al ponerlo.
       persist();
-      await announce();
+      await announceNow();
       return;
     }
     const before = scopeOf(mode);
@@ -138,7 +147,7 @@ export function createActivityMode(options: ActivityModeOptions): ActivityModeHa
         logger.error('no se pudo esperar a que acabaran los turnos privados', { err });
       }
     }
-    await announce();
+    await announceNow();
     if (before !== after) {
       try {
         await onScopeChanged?.(after);
@@ -165,7 +174,12 @@ export function createActivityMode(options: ActivityModeOptions): ActivityModeHa
       logger.warn('se ignora un presence:set con un modo que no existe');
       return;
     }
-    pending = pending.then(() => apply(requested));
+    applying += 1;
+    pending = pending
+      .then(() => apply(requested))
+      .finally(() => {
+        applying -= 1;
+      });
     return pending;
   });
 

@@ -3,7 +3,7 @@ import { EventBus, Logger, type EventMap } from '@proyecto-shiro/core';
 import { LocalMemory } from '@proyecto-shiro/core/node';
 import { wireNotes } from '../../../src/notes/wire-notes.js';
 
-function setup(onTestFinished: (cleanup: () => void) => void) {
+function setup(onTestFinished: (cleanup: () => void) => void, hidden?: () => boolean) {
   const local = new LocalMemory({ dbPath: ':memory:' });
   const { notes } = local;
   const logger = new Logger('error');
@@ -17,6 +17,7 @@ function setup(onTestFinished: (cleanup: () => void) => void) {
     now: () => new Date(2026, 11, 7, 12),
     userId: 'owner',
     logger,
+    ...(hidden !== undefined ? { hidden } : {}),
   });
   onTestFinished(() => {
     wiring.dispose();
@@ -138,4 +139,19 @@ it('deja de escuchar el borrado y el vaciado al desmontar', async ({ onTestFinis
   await cleared();
   expect(notes.open()).toEqual([note]);
   expect(reported).not.toHaveBeenCalled();
+});
+
+it('mientras están ocultos anuncia una lista vacía, y los apuntes siguen ahí', async ({
+  onTestFinished,
+}) => {
+  const state = { hidden: true };
+  const { note, wiring, reported } = setup(onTestFinished, () => state.hidden);
+
+  await wiring.announce();
+  expect(reported).toHaveBeenLastCalledWith({ notes: [], userId: 'owner' });
+  expect(wiring.current()).toEqual([note]);
+
+  state.hidden = false;
+  await wiring.announce();
+  expect(reported).toHaveBeenLastCalledWith({ notes: [note], userId: 'owner' });
 });

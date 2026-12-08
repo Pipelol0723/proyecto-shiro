@@ -12,6 +12,12 @@ export interface WireNotesOptions {
   notes: NoteStore;
   /** Por defecto, `() => new Date()`. */
   now?: () => Date;
+  /**
+   * Mientras devuelva `true` se anuncia una lista vacía: con un modo público
+   * puesto la app no enseña los apuntes, que salen de la conversación privada
+   * (ADR 0037 §6). `current()` los sigue devolviendo.
+   */
+  hidden?: () => boolean;
   userId: string;
   logger: Logger;
 }
@@ -40,7 +46,8 @@ export function wireNotes(options: WireNotesOptions): NotesWiring {
 
   const announce = async (): Promise<void> => {
     try {
-      await bus.emit('notes:reported', { notes: current(), userId });
+      const hidden = options.hidden?.() === true;
+      await bus.emit('notes:reported', { notes: hidden ? [] : current(), userId });
     } catch (err) {
       logger.warn('no se pudieron anunciar los apuntes', { err });
     }

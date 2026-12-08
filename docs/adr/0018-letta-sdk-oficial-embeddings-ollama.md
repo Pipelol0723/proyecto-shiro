@@ -134,3 +134,11 @@ Mapa de dónde tocar (el detalle vive con el código):
 - Letta — Proveedor Ollama: <https://docs.letta.com/guides/server/providers/ollama/>
 - Letta — TypeScript SDK: <https://docs.letta.com/api/typescript> · npm `@letta-ai/letta-client`
 - Letta — gotcha `OLLAMA_BASE_URL`: <https://github.com/letta-ai/letta/issues/2388>
+
+## Nota 2026-12-08 — un segundo agente para la memoria pública (ME-4)
+
+Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y que cumple su §6.
+
+- El almacén público tiene su propio agente de Letta, que se crea solo como el del privado: con `public.agent_id` vacío, en el primer arranque con Letta encendido, con el nombre de `public.agent_name` (por defecto `shiro-memory-public`) y el mismo modelo y los mismos embeddings. Su id se guarda en su archivo SQLite.
+- Los dos agentes no pueden ser el mismo: el servidor lo comprueba al arrancar con los ids que ya conoce, y si coinciden no arranca. Un almacén que aún no tiene agente no choca con nadie: el suyo se crea aparte.
+- La búsqueda por parecido de un turno privado pregunta a los dos agentes por separado (por defecto, 3 recuerdos del privado y 2 del público). La del público tiene un plazo propio, más corto, para que un agente lento no deje al turno también sin los recuerdos privados.

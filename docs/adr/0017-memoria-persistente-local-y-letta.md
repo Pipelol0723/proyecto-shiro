@@ -431,3 +431,13 @@ Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y q
 - **El repaso no se queda apuntando a algo borrado.** Hasta dónde llegó el repaso se guarda junto a los apuntes. Si la entrada en la que se quedó cae en el borrado, el repaso sigue desde el momento del vaciado: todo lo posterior a ella también se borró. Al vaciarlo todo pasa lo mismo.
 - **Lo que no cambia.** El recuento previo (`memory:clear-previewed`) y `memory:cleared` siguen hablando solo de turnos: los apuntes no se cuentan. El resto del contrato del vaciado con dos almacenes es de ME-4.
 - Las copias de seguridad ya hechas conservan los apuntes borrados, igual que los turnos.
+
+## Nota 2026-12-08 — dos almacenes: el privado y el público (ME-4)
+
+Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y que cumple su §6, §9 y §10.
+
+- **Dos gestores.** El arranque monta un segundo `MemoryManager`, el almacén público, con la misma configuración que el privado salvo su archivo SQLite (por defecto `memory-public.db`, al lado del privado) y su agente de Letta. Sus ajustes van en `modules.memory.config.public`. Si los dos apuntan al mismo archivo o al mismo agente, o el público no se puede abrir, el servidor no arranca.
+- **Vistas.** El código de un turno no recibe un gestor sino una vista. La privada guarda en el almacén privado y lee de los dos: lo reciente son los últimos N entre ambos, por hora, y lo parecido se pide a cada uno por separado. La pública solo conoce el almacén público.
+- **Sync con cliente.** `memory:snapshot` lleva `scope` y cada entrada dice de qué almacén salió. Sale de la vista del ámbito vigente al conectar un cliente y al cambiar de ámbito. Al cambiar, y al conectar con un modo público puesto, se manda aunque esté vacío: la app sustituye lo que enseñaba.
+- **Vaciar.** `memory:clear-preview` y `memory:clear` llegan a los dos almacenes con el mismo alcance. El recuento suma los dos y dice cuántos turnos son públicos (`publicCount`); `memory:cleared` lleva `publicDeleted`. Se borra primero el privado: si falla, el público no se toca. Si falla el público con el privado ya borrado, `memory:cleared` lleva `incomplete: true`. Con un modo público puesto no se da el recuento ni se borra (`memory:clear-rejected`, motivo `public-mode`), y una ficha pedida antes deja de valer.
+- **Lo que no cambia.** Los apuntes, los recordatorios, el gasto, el nivel de iniciativa y el modo de actividad se guardan en el archivo del privado. El archivo público tiene tabla de apuntes, pero nadie apunta en ella.

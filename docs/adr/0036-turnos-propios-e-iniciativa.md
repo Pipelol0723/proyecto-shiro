@@ -693,3 +693,14 @@ Enmiendas que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y 
 - **El juicio barato (§5) recibe el apunte** y pregunta si sigue viniendo a cuento. Un «no» aplaza ese apunte un día y gasta la ocasión. Con `initiative.judge: none` no se pregunta a nadie.
 - **Una decisión del agente, a revisar por el dueño.** El §5 dice que, ante la duda o el fallo del juicio, la respuesta es no. Para un apunte, el fallo (el modelo no contesta, se agota el plazo) no cuenta como un «no»: el apunte no se aplaza y la ocasión sigue como si no lo hubiera, sin preguntar otra vez. El saludo y la vuelta abren su turno de siempre, y el silencio, que ya pedía juicio, no abre nada. Así, con `judge: local` y el modelo local apagado, un apunte pendiente no se come el saludo de cada día. Lo razona la nota de cierre de ME-3 del ADR 0037.
 - **Lo que no cambia.** Los turnos propios siguen sin herramientas y bajo el tope mensual; el turno por un apunte lleva solo ese apunte, no la lista (ADR 0037 §4); y los encargos se dicen en cualquier nivel.
+
+## Nota 2026-12-08 — el ámbito de cada turno y el modo de actividad (ME-4)
+
+Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y que cumple su §6.
+
+- **§1, la cola.** Cada turno queda sellado con un ámbito, `private` o `public`, al aceptarlo: el que marque el modo de actividad del dueño en ese momento. Va en `turn:accepted` (`scope`) y la cola se lo pasa al código del turno, que con él recibe su vista de la memoria. No cambia aunque el modo cambie con el turno en marcha.
+- **Poner un modo público corta lo privado.** La cola cancela los turnos privados en espera y el que esté en marcha, como `turn:cancel`, y el modo no se confirma hasta que han acabado. No hay plazo: se espera lo que tarde el turno en marcha en atender el corte.
+- **Un turno público** lee y guarda solo en el almacén público, va sin apuntes y sin herramientas (hasta D-0), y su «hace cuánto del último mensaje» cuenta solo los mensajes públicos.
+- **§6, regla 6.** Con el modo de juego o el de directo lo espontáneo calla: el saludo, la vuelta, el comentario tras un silencio y los apuntes que Shiro saca. No gasta intento ni juicio.
+- **§6, los encargos.** Con un modo público puesto, un recordatorio que vence pasa a pendientes y se dice al quitar el modo, como en una llegada. Un turno de recordatorios cortado al poner el modo deja en pendientes todos sus avisos, también el que ya había dicho. El modo de juego, si no está marcado como público, no retiene los recordatorios.
+- **Avisos del sistema.** Se guardan en el almacén del ámbito con el que se dijeron. Uno privado que esperaba en la cola cuando se pone un modo público se cancela y no se dice.
