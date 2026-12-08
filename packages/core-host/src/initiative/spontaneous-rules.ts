@@ -1,16 +1,19 @@
 /**
- * Reglas 4, 5, 7 y 8 de cuándo habla y cuándo calla Shiro (ADR 0036 §6).
- * Las reglas 1 a 3 las comprueba own-turn.ts y la 6 llega con AV-4.
+ * Reglas 4 a 8 de cuándo habla y cuándo calla Shiro (ADR 0036 §6). Las
+ * reglas 1 a 3 las comprueba own-turn.ts. De la 6 se mira el modo de
+ * actividad del dueño (ADR 0037 §6); dormir a Shiro llega con AV-4.
  *
  * Contar los turnos espontáneos entregados desde el último mensaje del dueño
  * y duplicar el intervalo por cada uno da los mismos tiempos que el ADR:
  * si el dueño habla antes de que toque el siguiente, la cuenta vuelve a cero.
  */
+import type { ActivityMode } from '@proyecto-shiro/core';
 import type { InitiativePacing } from '@proyecto-shiro/core/node';
 import type { PresenceState } from '../presence/presence-tracker.js';
 
 /** La regla del §6 que no deja hablar ahora. */
-export type SpontaneousBlock = 'away' | 'composing' | 'voice' | 'muted' | 'insisting' | 'interval';
+export type SpontaneousBlock =
+  'away' | 'composing' | 'voice' | 'muted' | 'activity' | 'insisting' | 'interval';
 
 /** Turnos espontáneos seguidos sin respuesta a partir de los cuales Shiro no empieza nada más (regla 8). */
 export const MAX_UNANSWERED = 3;
@@ -26,6 +29,8 @@ export function pacedIntervalMs(minIntervalMs: number, unanswered: number): numb
 export interface SpontaneousSituation {
   presence: PresenceState;
   voicePlaying: boolean;
+  /** El modo de actividad del dueño (ADR 0035). Sin él, ninguno. */
+  activity?: ActivityMode;
   pacing: InitiativePacing;
   /** El intervalo mínimo del regulador, sin duplicar. */
   minIntervalMs: number;
@@ -33,10 +38,11 @@ export interface SpontaneousSituation {
   now: number;
 }
 
-/** La primera regla del §6 (4, 5, 7 u 8) que no se cumple; `undefined` si se cumplen todas. */
+/** La primera regla del §6 (de la 4 a la 8) que no se cumple; `undefined` si se cumplen todas. */
 export function spontaneousBlock({
   presence,
   voicePlaying,
+  activity,
   pacing,
   minIntervalMs,
   now,
@@ -45,6 +51,8 @@ export function spontaneousBlock({
   if (presence.composing) return 'composing';
   if (voicePlaying) return 'voice';
   if (presence.muted) return 'muted';
+  // Jugando o en directo, Shiro no empieza nada por su cuenta (regla 6).
+  if (activity !== undefined && activity !== 'none') return 'activity';
   if (pacing.unanswered >= MAX_UNANSWERED) return 'insisting';
 
   const { lastAttemptEndedAt } = pacing;

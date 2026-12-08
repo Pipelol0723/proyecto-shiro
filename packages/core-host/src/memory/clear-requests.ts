@@ -23,6 +23,11 @@
  * (se vacía y se vuelve a llenar): puede tardar, y `memory:cleared` dice si
  * sigue pendiente.
  *
+ * Con un almacén público (ADR 0037 §9), el recuento y el borrado alcanzan a
+ * los dos, primero el privado. Si el público falla con el privado ya vacío,
+ * se anuncia lo borrado con `incomplete`: pedirlo otra vez borra lo que
+ * quede. Con un modo público puesto no se da el recuento ni se borra nada.
+ *
  * Solo hay una ficha viva: pedir otro recuento invalida la anterior. El bus
  * no distingue clientes (ADR 0027, sin token todavía), así que cualquiera que
  * esté conectado puede pedirlo: es la misma frontera que el resto del bus.
@@ -50,6 +55,10 @@ export interface ClearableMemory {
 export interface MemoryClearOptions {
   bus: IEventBus<EventMap>;
   memory: ClearableMemory;
+  /** El almacén público, si lo hay: se cuenta y se vacía con el mismo alcance. */
+  publicMemory?: ClearableMemory;
+  /** ¿Hay un modo público puesto? Con él no se cuenta ni se borra. Sin ella, nunca. */
+  publicMode?: () => boolean;
   /** El almacén de recordatorios, si lo hay: se vacía con el mismo alcance. */
   reminders?: Pick<ReminderStore, 'clear'>;
   /** Se espera antes de borrar: corta lo que esté leyendo la memoria (el repaso de los apuntes). */
@@ -99,7 +108,8 @@ function field(payload: unknown, name: string): unknown {
 
 /** Engancha los dos pasos al bus. Devuelve cómo soltarlos. */
 export function wireMemoryClear(options: MemoryClearOptions): () => void {
-  const { bus, memory, reminders, logger, userId } = options;
+  const { bus, memory, publicMemory, reminders, logger, userId } = options;
+  const publicMode = options.publicMode ?? ((): boolean => false);
   const now = options.now ?? ((): Date => new Date());
   const newToken = options.newToken ?? randomUUID;
   const ttlMs = options.ttlMs ?? MEMORY_CLEAR_TOKEN_TTL_MS;
@@ -112,13 +122,21 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
       logger.warn(`memory:clear-preview con un alcance que no existe: ${String(scope)}`);
       return;
     }
+    if (publicMode()) {
+      // Ni el recuento: diría delante de todos cuánta memoria privada hay.
+      pending = undefined;
+      await bus.emit('memory:clear-rejected', { reason: 'public-mode', userId });
+      return;
+    }
     const at = now();
     const since = memoryClearSince(scope, at);
     const expiresAt = at.getTime() + ttlMs;
     pending = { token: newToken(), scope, since, expiresAt };
+    const publicCount = publicMemory?.countSince(since);
     await bus.emit('memory:clear-previewed', {
       scope,
-      count: memory.countSince(since),
+      count: memory.countSince(since) + (publicCount ?? 0),
+      ...(publicCount === undefined ? {} : { publicCount }),
       ...(since === undefined ? {} : { since }),
       token: pending.token,
       expiresAt: new Date(expiresAt).toISOString(),
@@ -142,6 +160,10 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
       await bus.emit('memory:clear-rejected', { reason: 'expired', userId });
       return;
     }
+    if (publicMode()) {
+      await bus.emit('memory:clear-rejected', { reason: 'public-mode', userId });
+      return;
+    }
     const { scope, since } = request;
     if (options.beforeClear !== undefined) {
       try {
@@ -159,8 +181,24 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
       );
       // `applied` no rechaza: lo que falle en Letta queda anotado y lo
       // reintenta el drainer.
-      const { deleted, applied } = memory.clearLocal(since === undefined ? {} : { since });
+      const period = since === undefined ? {} : { since };
+      const { deleted: privateDeleted, applied } = memory.clearLocal(period);
       void applied;
+      let publicDeleted: number | undefined;
+      let incomplete = false;
+      if (publicMemory !== undefined) {
+        try {
+          const cleared = publicMemory.clearLocal(period);
+          void cleared.applied;
+          publicDeleted = cleared.deleted;
+        } catch (err) {
+          // Lo privado ya está borrado: se dice lo que se borró y que falta.
+          logger.error('no se pudo borrar el almacén público de la memoria', { err });
+          publicDeleted = 0;
+          incomplete = true;
+        }
+      }
+      const deleted = privateDeleted + (publicDeleted ?? 0);
       const alsoReminders =
         clearedReminders === undefined ? '' : ` y ${String(clearedReminders)} recordatorios`;
       logger.info(
@@ -169,8 +207,10 @@ export function wireMemoryClear(options: MemoryClearOptions): () => void {
       await bus.emit('memory:cleared', {
         scope,
         deleted,
+        ...(publicDeleted === undefined ? {} : { publicDeleted }),
+        ...(incomplete ? { incomplete } : {}),
         ...(since === undefined ? {} : { since }),
-        lettaPending: memory.clearPending(),
+        lettaPending: memory.clearPending() || (publicMemory?.clearPending() ?? false),
         userId,
       });
     } catch (err) {

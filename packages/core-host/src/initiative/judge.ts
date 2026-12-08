@@ -14,7 +14,8 @@
  * comenta el silencio y queda un aviso en el log.
  */
 
-import { localDay, type ILLMModule, type IMemoryModule, type Logger } from '@proyecto-shiro/core';
+import { localDay, type ILLMModule, type Logger } from '@proyecto-shiro/core';
+import type { TurnMemory } from '../memory/memory-views.js';
 import { formatNoteLine } from '../notes/turn-notes.js';
 import { fetchContext, type MemoryReadsConfig } from '../pipeline/conversation-flow.js';
 import { formatMoment } from '../pipeline/moment-context.js';
@@ -58,7 +59,7 @@ export interface JudgeOptions {
   mode: 'local' | 'cloud' | 'none';
   llmCloud: ILLMModule;
   llmLocal: ILLMModule;
-  memory: IMemoryModule;
+  memory: TurnMemory;
   memoryReads: MemoryReadsConfig;
   userId: string;
   /** Cuánto se espera la respuesta, en ms (`initiative.judge_timeout_seconds`). */

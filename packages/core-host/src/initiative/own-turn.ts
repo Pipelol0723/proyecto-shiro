@@ -32,7 +32,6 @@ import {
   type EventMap,
   type IEventBus,
   type ILLMModule,
-  type IMemoryModule,
   type ITTSModule,
   type LLMResponse,
   type Logger,
@@ -41,6 +40,7 @@ import {
   type TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { AudioCache } from '../audio/audio-cache.js';
+import type { TurnMemory } from '../memory/memory-views.js';
 import {
   dispatchTTS,
   fetchContext,
@@ -79,7 +79,8 @@ export interface OwnTurnOptions {
   voice: 'cloud' | 'local';
   llmCloud: ILLMModule;
   llmLocal: ILLMModule;
-  memory: IMemoryModule;
+  /** La memoria de los turnos privados: lo espontáneo no se dice en público. */
+  memory: TurnMemory;
   memoryReads: MemoryReadsConfig;
   tts: ITTSModule;
   audioCache: AudioCache | undefined;
@@ -146,13 +147,16 @@ export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
       origin,
       userId,
       trigger,
-      run: async (signals) => {
+      run: async (signals, { scope }) => {
+        // Con un modo público puesto no se abre ningún turno propio (§6, regla
+        // 6). Si aun así este nació público, se descarta sin dejar rastro.
+        if (scope === 'public') return 'cancelled';
         // Hasta entregar el texto, cualquier otra cosa que llegue descarta el
         // turno sin dejar rastro: una cancelación, un mensaje del dueño o un
         // aviso del sistema.
         const stop = AbortSignal.any([signals.cancelled, signals.ownerMovedOn, signals.displaced]);
         if (stop.aborted) return 'cancelled';
-        const { memoryContext, lastOwnerMessageAt, recent } = await fetchContext(
+        const { memoryContext, lastOwnerMessageAt, recent, hasPublic } = await fetchContext(
           memory,
           undefined,
           userId,
@@ -233,7 +237,9 @@ export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
               text,
               timestamp: new Date().toISOString(),
               userId,
-              metadata,
+              // Con memoria pública en el contexto, el repaso se la salta
+              // (ADR 0037 §3).
+              metadata: hasPublic ? { ...metadata, unreviewable: true } : metadata,
             });
           } catch (err) {
             logger.warn('no se pudo guardar el turno propio', { err, turnId });
