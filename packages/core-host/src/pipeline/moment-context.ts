@@ -20,6 +20,18 @@ interface MomentOptions {
  * solo sale si esa fecha existe, se puede leer y no es posterior a `now`.
  */
 export function formatMoment({ now, lastOwnerMessageAt, timeZone }: MomentOptions): string {
+  const { date, time } = formatMomentDateTime(now, timeZone);
+  const moment =
+    'Datos del momento (tenlos en cuenta; no los menciones si no vienen a cuento):\n' +
+    `- Ahora: ${date}, ${time}.`;
+
+  const elapsedMs = now.getTime() - (lastOwnerMessageAt?.getTime() ?? NaN);
+  if (Number.isNaN(elapsedMs) || elapsedMs < 0) return moment;
+
+  return `${moment}\n- Último mensaje del usuario: hace ${formatElapsed(elapsedMs)}.`;
+}
+
+export function formatMomentDateTime(now: Date, timeZone?: string): { date: string; time: string } {
   // Las partes permiten fijar la puntuación y el separador de hora entre versiones de ICU.
   const parts = new Intl.DateTimeFormat('es-ES', {
     timeZone,
@@ -35,14 +47,7 @@ export function formatMoment({ now, lastOwnerMessageAt, timeZone }: MomentOption
     parts.find((item) => item.type === type)?.value ?? '';
   const date = `${part('weekday')}, ${part('day')} de ${part('month')} de ${part('year')}`;
   const time = `${part('hour')}:${part('minute')}`;
-  const moment =
-    'Datos del momento (tenlos en cuenta; no los menciones si no vienen a cuento):\n' +
-    `- Ahora: ${date}, ${time}.`;
-
-  const elapsedMs = now.getTime() - (lastOwnerMessageAt?.getTime() ?? NaN);
-  if (Number.isNaN(elapsedMs) || elapsedMs < 0) return moment;
-
-  return `${moment}\n- Último mensaje del usuario: hace ${formatElapsed(elapsedMs)}.`;
+  return { date, time };
 }
 
 /** El tiempo transcurrido en la unidad más grande que cabe, hacia abajo. */
