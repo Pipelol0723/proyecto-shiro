@@ -384,14 +384,36 @@ por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
    con cada uno sin respuesta). Si suena una voz lo sabe
    `packages/core-host/src/presence/voice-activity.ts`, por los eventos de
    voz del bus.
-2. **El juicio barato**, solo para el silencio (`judge.ts`): una pregunta de
-   sí o no al modelo que diga `initiative.judge`, con un tiempo límite. Ante
-   la duda, no. Su gasto se anota a nombre de Shiro.
+2. **El juicio barato**, para el silencio y para cualquier ocasión en la que
+   se vaya a sacar un apunte (`judge.ts`): una pregunta de sí o no al modelo
+   que diga `initiative.judge`, con un tiempo límite. Ante la duda, no. Su
+   gasto se anota a nombre de Shiro.
 3. **El turno propio**, que todavía puede callar.
 
 Las cuentas del intervalo y de los comentarios sin respuesta se guardan en la
 tabla `initiative_pacing` del mismo SQLite. Lo que no puede decirse en el
-momento se descarta: lo espontáneo no deja pendientes.
+momento se descarta: lo espontáneo no deja pendientes, salvo un apunte, que
+sigue abierto en su tabla.
+
+Los **disparos de la memoria** (`date` y `topic`, ADR 0037 §5) no tienen
+reloj propio. En cada ocasión, el intento pregunta antes a
+`notes/note-raiser.ts` si hay un apunte al que le toca (`notes/due-notes.ts`):
+una fecha, en su día y en los dos siguientes; un tema, con su «no antes del»
+cumplido o tras 12 horas sin cambios, si se sacó menos de dos veces y no en
+los últimos tres días. Van primero las fechas y, a igualdad, lo más importante
+y lo más antiguo. Si lo hay:
+
+- El juicio recibe el apunte y pregunta si sigue viniendo a cuento. Con un
+  «sí», el turno propio se abre por el apunte: su disparo es el del apunte, no
+  el de la ocasión; el regulador tiene que admitir los dos, y el contexto
+  lleva solo ese apunte.
+- Un «no», o un turno que acaba callando, aplaza el apunte un día (clave
+  `notes_deferrals` de la tabla `meta`) y la ocasión se gasta.
+- Si el juicio no contesta, el apunte no se aplaza y la ocasión sigue como si
+  no lo hubiera: el saludo y la vuelta abren su turno de siempre y el
+  silencio no abre nada.
+- Cuando el turno entrega su texto, el apunte queda anotado como sacado
+  (`raise_count` y `raised_at`) y el servidor anuncia la lista otra vez.
 
 Los **encargos** son otra cosa: los pidió el dueño, así que se dicen en
 cualquier nivel de iniciativa, también con ella apagada, y no pasan por el
@@ -686,7 +708,8 @@ graph LR
   abiertos en su contexto (`turn-notes.ts`). El servidor anuncia la lista a
   los clientes con `notes:reported`, al conectar y cuando cambia, y borra uno
   con `notes:delete` (`wire-notes.ts`); la app la enseña en Setup → Apuntes.
-  Que Shiro saque un apunte por su cuenta es del paso ME-3.
+  Shiro los saca también por su cuenta: son los disparos de la memoria del
+  intento espontáneo, más arriba.
 - **Letta** se usa como _archival store_ semántico (no invocamos su flujo de
   agente; el LLM es nuestro). Los embeddings son **locales vía Ollama**.
 - **Auto-provisión**: si no hay `agent_id` configurado, el manager crea el
