@@ -456,26 +456,38 @@ export class LocalMemory {
   }
 
   /**
-   * Borra toda la conversación, la guardara quien la guardara. La tabla
-   * `meta` no se toca (ahí vive el agente de Letta). Síncrono.
+   * Borra toda la conversación y sus apuntes. Devuelve cuántos turnos borró.
+   * Síncrono.
    */
   clearAll(): number {
-    const result = this.stmtClearAll.run();
-    this.logger?.debug(`clearAll: ${String(result.changes)} filas borradas`);
+    const now = new Date();
+    const { turns, notes } = this.db.transaction(() => {
+      const turns = this.stmtClearAll.run().changes;
+      const notes = this.notes.clearAll(now);
+      return { turns, notes };
+    })();
+    this.logger?.debug(`clearAll: ${String(turns)} turnos y ${String(notes)} apuntes borrados`);
     this.scrubJournal();
-    return result.changes;
+    return turns;
   }
 
   /**
-   * Borra los turnos desde ese instante, incluido, los guardara quien los
-   * guardara. `since` es una fecha ISO en UTC, como las que se guardan.
-   * Devuelve cuántos borró. Síncrono.
+   * Borra los turnos y los apuntes creados o cambiados desde ese instante,
+   * incluido. `since` es una fecha ISO en UTC, como las que se guardan.
+   * Devuelve cuántos turnos borró. Síncrono.
    */
   clearSince(since: string): number {
-    const result = this.stmtClearSince.run(since);
-    this.logger?.debug(`clearSince(${since}): ${String(result.changes)} filas borradas`);
+    const now = new Date();
+    const { turns, notes } = this.db.transaction(() => {
+      const turns = this.stmtClearSince.run(since).changes;
+      const notes = this.notes.clearSince(since, now);
+      return { turns, notes };
+    })();
+    this.logger?.debug(
+      `clearSince(${since}): ${String(turns)} turnos y ${String(notes)} apuntes borrados`,
+    );
     this.scrubJournal();
-    return result.changes;
+    return turns;
   }
 
   /**

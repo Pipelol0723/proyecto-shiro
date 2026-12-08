@@ -70,3 +70,28 @@ export function addDays(day: string, days: number): string {
   const iso = date.toISOString();
   return iso.slice(0, iso.indexOf('T'));
 }
+
+/**
+ * El día en que cae una fecha, visto desde `today`. Si no es anual, es `dueOn`.
+ * Si es anual, es la primera vez que cae (en el año de `dueOn` o después) cuyo
+ * plazo no ha pasado: vale ese día y los `validDays` siguientes. Un 29 de
+ * febrero cae en 28 los años que no lo tienen.
+ */
+export function noteDay(dueOn: string, yearly: boolean, today: string, validDays = 2): string {
+  if (!yearly || dueOn >= today) return dueOn;
+
+  const cutoff = new Date(`${addDays(today, -validDays)}T00:00:00.000Z`);
+  const original = new Date(`${dueOn}T00:00:00.000Z`);
+  const year = Math.max(original.getUTCFullYear(), cutoff.getUTCFullYear());
+  const month = original.getUTCMonth();
+  const day = original.getUTCDate();
+  const occurrence = new Date(original);
+  occurrence.setUTCFullYear(year, month, day);
+  if (occurrence.getUTCMonth() !== month) occurrence.setUTCDate(0);
+  if (occurrence < cutoff) {
+    occurrence.setUTCFullYear(year + 1, month, day);
+    if (occurrence.getUTCMonth() !== month) occurrence.setUTCDate(0);
+  }
+  const iso = occurrence.toISOString();
+  return iso.slice(0, iso.indexOf('T'));
+}
