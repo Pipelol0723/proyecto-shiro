@@ -398,9 +398,9 @@ sigue abierto en su tabla.
 Los **disparos de la memoria** (`date` y `topic`, ADR 0037 §5) no tienen
 reloj propio. En cada ocasión, el intento pregunta antes a
 `notes/note-raiser.ts` si hay un apunte al que le toca (`notes/due-notes.ts`):
-una fecha, en su día y en los dos siguientes; un tema, con su «no antes del»
-cumplido o tras 12 horas sin cambios, si se sacó menos de dos veces y no en
-los últimos tres días. Van primero las fechas y, a igualdad, lo más importante
+una fecha, en su día y en los dos siguientes; un tema, cuando llega su «no
+antes del» o, si no lo lleva, tras 12 horas sin cambios, siempre que se haya
+sacado menos de dos veces y no en los últimos tres días. Van primero las fechas y, a igualdad, lo más importante
 y lo más antiguo. Si lo hay:
 
 - El juicio recibe el apunte y pregunta si sigue viniendo a cuento. Con un

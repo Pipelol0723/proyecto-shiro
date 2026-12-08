@@ -307,7 +307,8 @@ initiative:
   voice: cloud
   # Quién juzga si comentar un silencio o sacar un apunte: local, cloud o none
   # (se salta el juicio). Con local hace falta Ollama en marcha. Si no contesta,
-  # Shiro no comenta los silencios y deja el apunte para otra ocasión.
+  # Shiro no comenta los silencios ni saca el apunte, que mira otra vez en la
+  # ocasión siguiente; el saludo y la vuelta salen como siempre.
   judge: local
   # Segundos de espera para el juicio. Si se agotan, Shiro no comenta el silencio.
   # judge_timeout_seconds: 30

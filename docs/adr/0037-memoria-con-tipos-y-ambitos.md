@@ -429,7 +429,7 @@ Límites conocidos:
 
 - **Un «no» del juicio aplaza el apunte aunque el motivo sea el momento y no el apunte.** Con el modelo real, el juicio dijo que no a un tema cuando Shiro llevaba dos comentarios seguidos sin respuesta: el tema quedó para el día siguiente.
 - Con un apunte al que le toca, el saludo y la vuelta esperan al juicio: hasta su plazo (30 segundos) si el modelo va lento. Con el de la nube tardó menos de un segundo.
-- Si el dueño habla mientras se espera al juicio, esa consulta se pierde y se repite en la siguiente ocasión.
+- Si el dueño habla mientras se espera al juicio y la respuesta no es un «no», esa consulta se pierde y se repite en la siguiente ocasión.
 - El log de depuración del juicio dice el tipo del apunte, no la ocasión, y marca igual un «no» que un juicio que no contestó.
 
 Cómo se probó:

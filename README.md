@@ -814,8 +814,8 @@ temas que quedaron a medias y fechas (bloque `notes`,
   - Lo que no puede decir en el momento no se pierde: el apunte sigue abierto
     y lo mira en la siguiente ocasión.
   - `initiative.kinds` enciende o apaga las fechas (`date`) y los temas
-    (`topic`) por separado; hace falta también encendida la ocasión en la
-    que saldrían.
+    (`topic`) por separado, también en `low`, donde saldrían al abrir la
+    app. Hace falta encendida además la ocasión en la que saldrían.
 - Se ven en Setup → Apuntes, donde puedes borrarlos de uno en uno. Vaciar la
   memoria borra también los de ese periodo.
 - Caducan solos: una fecha vale su día y los dos siguientes (una anual salta
