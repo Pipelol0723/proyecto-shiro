@@ -102,8 +102,25 @@ export function createActivityMode(options: ActivityModeOptions): ActivityModeHa
     }
   };
 
+  const persist = (): void => {
+    if (store === undefined) {
+      logger.warn('el modo de actividad vale solo para este arranque: no hay dónde guardarlo');
+      return;
+    }
+    try {
+      store.setActivity(mode);
+    } catch (err) {
+      logger.warn('el modo de actividad vale solo para este arranque: no se pudo guardar', {
+        err,
+      });
+    }
+  };
+
   const apply = async (requested: ActivityMode): Promise<void> => {
     if (requested === mode) {
+      // Se guarda igual: el modo de un arranque a prueba de fallos no lo
+      // estaba, y tampoco el que no se pudo guardar al ponerlo.
+      persist();
       await announce();
       return;
     }
@@ -112,17 +129,7 @@ export function createActivityMode(options: ActivityModeOptions): ActivityModeHa
     mode = requested;
     const after = scopeOf(mode);
     logger.info(`modo de actividad: ${mode} (${after}), a petición de un cliente`);
-    if (store === undefined) {
-      logger.warn('el modo de actividad vale solo para este arranque: no hay dónde guardarlo');
-    } else {
-      try {
-        store.setActivity(mode);
-      } catch (err) {
-        logger.warn('el modo de actividad vale solo para este arranque: no se pudo guardar', {
-          err,
-        });
-      }
-    }
+    persist();
     if (before === 'private' && after === 'public') {
       try {
         await cancelPrivateTurns();

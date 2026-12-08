@@ -292,6 +292,10 @@ export function createTurnQueue(options: TurnQueueOptions): TurnQueue {
       disposed = true;
       stopListening();
       running?.cancel.abort();
+      // Quien espere a `cancelScope` deja de esperar, también por el turno en
+      // marcha: puede no atender a la cancelación.
+      running?.markEnded();
+      closing?.markEnded();
       for (const entry of waiting.splice(0)) {
         entry.settle('cancelled');
         entry.markEnded();
