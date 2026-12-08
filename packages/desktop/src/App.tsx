@@ -39,6 +39,7 @@ import type { ThemeName } from './themes';
 import { UpdateBanner } from './updater/UpdateBanner';
 import { ToolApprovalModal } from './components/ToolApproval';
 import { SelfDevStatus } from './components/SelfDev';
+import { ActivityChip } from './components/Activity';
 import { UsageChip } from './components/Usage';
 import styles from './App.module.css';
 
@@ -161,6 +162,7 @@ function AppShell({
       <Sidebar active={screen} onChange={setScreen} />
       <main className={styles.main}>
         <Header screen={screen} theme={theme} onThemeChange={setTheme}>
+          <ActivityChip />
           <UsageChip />
         </Header>
         <div className={styles.content}>

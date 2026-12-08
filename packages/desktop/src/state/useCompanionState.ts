@@ -20,8 +20,10 @@
  *   llm:responded    → SHIRO_REPLY (con el origen y el disparo conocido)
  *   initiative:changed → INITIATIVE_CHANGED (nivel y tope del servidor)
  *   notes:reported   → NOTES_REPORTED (apuntes abiertos del servidor)
+ *   presence:changed → ACTIVITY_CHANGED (modo de actividad y ámbito del servidor)
  *   tts:audio-ended  → SPEAK_END
- *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar)
+ *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar y al
+ *                      cambiar de ámbito)
  *   memory:cleared   → MEMORY_CLEARED (el dueño borró memoria: el chat pierde lo mismo)
  *   memory:clear     → MEMORY_CLEAR_SENT (lo emite este cliente al confirmar; si la
  *                      respuesta se pierde, la instantánea de la reconexión manda)
@@ -51,7 +53,13 @@
  */
 
 import { useReducer } from 'react';
-import { isInitiativeLevel, isTurnFailureReason, isTurnTrigger } from '@proyecto-shiro/core';
+import {
+  isActivityMode,
+  isInitiativeLevel,
+  isMemoryScope,
+  isTurnFailureReason,
+  isTurnTrigger,
+} from '@proyecto-shiro/core';
 import { useBus, useBusEvent } from '../use-bus';
 import {
   companionReducer,
@@ -133,6 +141,16 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
     if (notes !== undefined) dispatch({ type: 'NOTES_REPORTED', notes });
   });
 
+  useBusEvent('presence:changed', (p) => {
+    // Llega de fuera. Sin un ámbito que se entienda no se sabe qué enseñar:
+    // se queda con lo último. Un modo desconocido (un servidor más nuevo) no
+    // quita que el ámbito se respete.
+    const mode: unknown = p.activity;
+    const scope: unknown = p.scope;
+    if (!isMemoryScope(scope)) return;
+    dispatch({ type: 'ACTIVITY_CHANGED', mode: isActivityMode(mode) ? mode : null, scope });
+  });
+
   useBusEvent('turn:measured', (p) => {
     dispatch({ type: 'TURN_MEASURED', turnId: p.turnId, stages: p.stages, totalMs: p.totalMs });
   });
@@ -153,7 +171,12 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
   });
 
   useBusEvent('memory:snapshot', (p) => {
-    dispatch({ type: 'HYDRATE_FROM_MEMORY', entries: p.entries });
+    const scope: unknown = p.scope;
+    dispatch({
+      type: 'HYDRATE_FROM_MEMORY',
+      entries: p.entries,
+      ...(isMemoryScope(scope) ? { scope } : {}),
+    });
   });
 
   useBusEvent('memory:cleared', (p) => {

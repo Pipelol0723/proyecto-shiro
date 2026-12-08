@@ -1,0 +1,16 @@
+.chip {
+  padding: 2px 8px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-sm);
+  color: var(--ink-mute);
+  font-family: var(--font-body);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Público: tiene que verse antes de escribir. */
+.public {
+  border-color: var(--molesta-color);
+  color: var(--molesta-color);
+  font-weight: 600;
+}

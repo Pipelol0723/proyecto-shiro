@@ -21,6 +21,7 @@ import { useDisconnectedFor } from '../../connection/use-disconnected-for';
 import { useSystemHealth } from '../../health/useSystemHealth';
 import { useSecretsSave } from '../../health/useSecretsSave';
 import { useCompanion } from '../../state/use-companion';
+import { ActivitySection } from './ActivitySection';
 import { InitiativeSection } from './InitiativeSection';
 import { MemorySection } from './MemorySection';
 import { NotesSection } from './NotesSection';
@@ -142,7 +143,7 @@ function StatusBadge({
 
 export function SetupScreen(): JSX.Element {
   const bus = useBus();
-  const [{ initiative, notes }] = useCompanion();
+  const [{ activity, initiative, notes }] = useCompanion();
   const connected = useConnectionState() === 'open';
   // La tarjeta por «sin conexión» espera la misma gracia que el banner.
   const disconnectedAWhile = useDisconnectedFor();
@@ -371,8 +372,14 @@ export function SetupScreen(): JSX.Element {
         </p>
       </div>
 
+      <ActivitySection bus={bus} connected={connected} activity={activity} />
       <InitiativeSection bus={bus} connected={connected} initiative={initiative} />
-      <NotesSection bus={bus} connected={connected} notes={notes} />
+      <NotesSection
+        bus={bus}
+        connected={connected}
+        notes={notes}
+        hidden={activity?.scope === 'public'}
+      />
       <MemorySection bus={bus} connected={connected} />
 
       <div className={styles.section}>
