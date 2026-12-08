@@ -29,7 +29,6 @@ import {
   type EventMap,
   type IEventBus,
   type ILLMModule,
-  type IMemoryModule,
   type ITTSModule,
   type LLMResponse,
   type Logger,
@@ -37,6 +36,7 @@ import {
 } from '@proyecto-shiro/core';
 import type { Reminder } from '@proyecto-shiro/core/node';
 import type { AudioCache } from '../audio/audio-cache.js';
+import type { TurnMemory } from '../memory/memory-views.js';
 import {
   dispatchTTS,
   fetchContext,
@@ -61,7 +61,8 @@ export interface ReminderTurnOptions {
   voice: 'cloud' | 'local';
   llmCloud: ILLMModule;
   llmLocal: ILLMModule;
-  memory: IMemoryModule;
+  /** La memoria de los turnos privados: con un modo público los avisos esperan. */
+  memory: TurnMemory;
   memoryReads: MemoryReadsConfig;
   tts: ITTSModule;
   /** Voz del sistema para decir el aviso sin gastar cuando se alcanza el tope. */
@@ -132,7 +133,14 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
         origin,
         userId,
         trigger,
-        run: async (signals) => {
+        run: async (signals, { scope }) => {
+          // Con un modo público puesto los avisos esperan (ADR 0036 §6). Si
+          // aun así este turno nació público, no dice nada: quien lo abrió
+          // deja sus avisos en pendientes.
+          if (scope === 'public') {
+            stoppedBy = 'cancel';
+            return 'cancelled';
+          }
           const stop = AbortSignal.any([signals.cancelled, signals.ownerMovedOn]);
           const cancel = (): 'cancelled' => {
             stoppedBy = signals.cancelled.aborted ? 'cancel' : 'owner';
@@ -150,9 +158,10 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
           const usage = underCap ? options.usage?.forTurn(origin) : undefined;
           try {
             let latencyMs = 0;
+            let carriedPublic = false;
             let reply: Pick<EventMap['llm:responded'], 'text' | 'emotion' | 'tier' | 'fallback'>;
             if (underCap) {
-              const { memoryContext, lastOwnerMessageAt } = await fetchContext(
+              const { memoryContext, lastOwnerMessageAt, hasPublic } = await fetchContext(
                 memory,
                 undefined,
                 userId,
@@ -160,6 +169,7 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
                 memoryReads,
                 logger,
               );
+              carriedPublic = hasPublic;
               if (stop.aborted) return cancel();
               const at = now();
               const moment = formatMoment({
@@ -233,7 +243,9 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
                 text,
                 timestamp: new Date().toISOString(),
                 userId,
-                metadata,
+                // Con memoria pública en el contexto, el repaso se la salta
+                // (ADR 0037 §3).
+                metadata: carriedPublic ? { ...metadata, unreviewable: true } : metadata,
               });
             } catch (err) {
               logger.warn('no se pudo guardar el turno de recordatorios', { err, turnId });

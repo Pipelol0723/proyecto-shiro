@@ -18,6 +18,10 @@
  * - Un turno que falla deja sus avisos en pendientes: un fallo que se repite
  *   no abre un turno cada pocos segundos.
  * - Los caducados se borran sin decirse.
+ * - Con un modo público puesto (ADR 0037 §6) no se dice ninguno: lo que vence
+ *   pasa a pendientes, y quitar el modo cuenta como una llegada. Un turno de
+ *   avisos que ese modo cortó deja en pendientes todos los suyos, también el
+ *   que ya había dicho: el dueño no llegó a atenderlo.
  *
  * Un tic nunca lanza: un fallo del almacén se anota y se vuelve a mirar en el
  * siguiente. Si lo que falla es anotar el final de un aviso, ese aviso no
@@ -38,6 +42,8 @@ export interface ReminderRunnerOptions {
   clientCount: () => number;
   queueIdle: () => boolean;
   voicePlaying: () => boolean;
+  /** ¿Hay un modo público puesto? Sin ella, nunca. */
+  publicMode?: () => boolean;
   turn: ReminderTurn;
   logger: Logger;
   now?: () => number;
@@ -51,6 +57,8 @@ export interface ReminderRunner {
 export function createReminderRunner(options: ReminderRunnerOptions): ReminderRunner {
   const { store, presence, clientCount, queueIdle, voicePlaying, turn, now = Date.now } = options;
   const logger = options.logger.child({ module: 'ReminderRunner' });
+  const publicMode = options.publicMode ?? ((): boolean => false);
+  let wasPublic = false;
   let firstTick = true;
   let wasInFront = false;
   let arrivalDue = false;
@@ -102,15 +110,23 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
       const { outcome = 'failed', said = [], stoppedBy, turnId } = result ?? {};
       const finishedAt = now();
       const saidIds = new Set(said.map(({ id }) => id));
+      // Cortado por el modo público: nadie paró la voz, la cortó el servidor.
+      // Se mira el modo de ahora, que es lo que hay: si el dueño lo puso y lo
+      // quitó antes de este punto, el corte cuenta como suyo. Lo dicho se da
+      // por oído y lo demás espera otra llegada; no se pierde nada.
+      const cutByMode = outcome === 'cancelled' && publicMode();
       for (const { id } of said) {
         record(id, () => {
           // Quien para la voz estaba delante. Sin nadie delante, se repite a la llegada.
-          if (witnessed || stoppedBy === 'cancel') store.remove(id);
+          if (!cutByMode && (witnessed || stoppedBy === 'cancel')) store.remove(id);
           else store.markPending(id, finishedAt);
         });
       }
 
-      if (outcome === 'failed' || (outcome === 'cancelled' && stoppedBy === 'cancel')) {
+      if (
+        outcome === 'failed' ||
+        (outcome === 'cancelled' && (stoppedBy === 'cancel' || cutByMode))
+      ) {
         // Lo que no llegó a decirse espera otra llegada. La de este turno ya
         // se gastó al abrirlo; una que llegue mientras tanto sigue valiendo.
         for (const { id } of reminders) {
@@ -164,6 +180,19 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
             store.markPending(id);
           });
         return;
+      }
+      if (publicMode()) {
+        // Espera a que el dueño quite el modo (§6): hasta entonces, a pendientes.
+        wasPublic = true;
+        for (const { id } of store.due(at))
+          record(id, () => {
+            store.markPending(id);
+          });
+        return;
+      }
+      if (wasPublic) {
+        wasPublic = false;
+        arrivalDue = true;
       }
       if (running) return;
 

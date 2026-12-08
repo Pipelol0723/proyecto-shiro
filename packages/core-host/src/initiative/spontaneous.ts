@@ -14,7 +14,14 @@
  * y se vuelve a mirar en la siguiente ocasión.
  */
 
-import type { EventMap, IEventBus, Logger, OccasionKind, TurnOutcome } from '@proyecto-shiro/core';
+import type {
+  ActivityMode,
+  EventMap,
+  IEventBus,
+  Logger,
+  OccasionKind,
+  TurnOutcome,
+} from '@proyecto-shiro/core';
 import type { InitiativePacing, InitiativeStore } from '@proyecto-shiro/core/node';
 import type { NoteRaiser } from '../notes/note-raiser.js';
 import type { PresenceState } from '../presence/presence-tracker.js';
@@ -50,6 +57,8 @@ export interface SpontaneousOptions {
   queueIdle: () => boolean;
   presence: () => PresenceState;
   voicePlaying: () => boolean;
+  /** El modo de actividad del dueño: con uno puesto, nada espontáneo (regla 6). Sin ella, ninguno. */
+  activity?: () => ActivityMode;
   judge: Judge;
   ownTurn: OwnTurn;
   /** Los apuntes a los que les toca (ADR 0037 §5). Sin ella, no se saca ninguno. */
@@ -64,7 +73,7 @@ export interface SpontaneousOptions {
 export interface Spontaneous {
   /**
    * Lo que impide ahora mismo un intento de ese tipo, sin efectos ni log:
-   * regulador, tope, cola y reglas 4, 5, 7 y 8. `undefined` si nada lo impide.
+   * regulador, tope, cola y reglas 4 a 8. `undefined` si nada lo impide.
    */
   check(kind: OccasionKind): SpontaneousSkip | undefined;
   /** Intenta decir algo por un disparo. Resuelve cuando acaba; no rechaza. */
@@ -135,6 +144,7 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     return spontaneousBlock({
       presence: presence(),
       voicePlaying: voicePlaying(),
+      activity: options.activity?.() ?? 'none',
       pacing,
       minIntervalMs,
       now: now(),
