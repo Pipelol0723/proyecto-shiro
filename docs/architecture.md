@@ -221,7 +221,8 @@ acciones cuando el usuario actúa:
 | (sin acción)            | `bus.on('tts:audio')` → `useTtsPlayback` hace fetch + reproduce el blob                                                                   | `tts:audio`             |
 | (cliente origina)       | `bus.emit('tts:cancel')` cuando el usuario interrumpe a Shiro mid-speech                                                                  | `tts:cancel`            |
 | `SPEAK_END`             | `bus.on('tts:audio-ended')` — emitido por el cliente al `ended` del audio                                                                 | `tts:audio-ended`       |
-| `HYDRATE_FROM_MEMORY`   | `bus.on('memory:snapshot')` — server empuja al reconectar                                                                                 | `memory:snapshot`       |
+| `HYDRATE_FROM_MEMORY`   | `bus.on('memory:snapshot')` — server empuja al conectar y al cambiar de ámbito                                                            | `memory:snapshot`       |
+| `ACTIVITY_CHANGED`      | `bus.on('presence:changed')` — el modo de actividad y su ámbito; al pasar a público el chat se vacía y la voz se calla                    | `presence:changed`      |
 | `MEMORY_CLEARED`        | `bus.on('memory:cleared')` — el dueño borró memoria: el chat pierde lo mismo                                                              | `memory:cleared`        |
 | `MEMORY_CLEAR_SENT`     | `bus.on('memory:clear')` — este cliente confirmó un borrado; si la respuesta se pierde, la instantánea de la reconexión sustituye al chat | `memory:clear`          |
 | `MEMORY_CLEAR_REJECTED` | `bus.on('memory:clear-rejected')` — el servidor lo rechazó sin borrar (salvo `failed`)                                                    | `memory:clear-rejected` |
@@ -710,6 +711,7 @@ graph LR
   con `notes:delete` (`wire-notes.ts`); la app la enseña en Setup → Apuntes.
   Shiro los saca también por su cuenta: son los disparos de la memoria del
   intento espontáneo, más arriba.
+- **Dos almacenes** ([ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md) §6 a §10). El arranque monta dos `MemoryManager`: el privado y el público (`memory-public.db`, con su propio agente de Letta). Cada turno lleva un ámbito, que sella la cola al aceptarlo: es público si el dueño tiene puesto un modo de actividad marcado como público (`modules.memory.config.public.modes`; de partida, solo `streaming`). El turno no recibe un gestor sino una vista: la privada guarda en el privado y lee de los dos, con lo público rotulado; la pública solo conoce el público, y su turno no lleva apuntes ni herramientas. El modo lo lleva `packages/core-host/src/presence/activity-mode.ts`: se pide con `presence:set`, se guarda entre arranques y se anuncia con `presence:changed`, que dice el ámbito. Al poner un modo público se cortan antes los turnos privados y el repaso; mientras dura, Shiro no empieza nada por su cuenta, los recordatorios esperan y la memoria no se vacía. `memory:snapshot` sale de la vista del ámbito vigente. `npm run backup` copia los dos archivos.
 - **Letta** se usa como _archival store_ semántico (no invocamos su flujo de
   agente; el LLM es nuestro). Los embeddings son **locales vía Ollama**.
 - **Auto-provisión**: si no hay `agent_id` configurado, el manager crea el

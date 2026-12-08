@@ -1,6 +1,6 @@
 # ADR 0037: Memoria con tipos y ámbitos — apuntes y memoria pública
 
-- **Status**: Accepted (en curso: ME-1 a ME-3 hechos)
+- **Status**: Accepted (implementado: ME-1 a ME-4)
 - **Fecha**: 2026-12-07
 - **Decidido por**: Pipelol0723
 
@@ -439,3 +439,67 @@ Cómo se probó:
 - Con el modelo real de la nube haciendo de juicio y de turno propio, sobre cuatro conversaciones y apuntes inventados: avisó de la fecha de hoy, preguntó por la de ayer, retomó un tema y, con un tema que el dueño ya había contado, el juicio dijo que no. De esa prueba salió un ajuste: sin decirle que de una fecha de hoy no se sabe si ya pasó, el modelo preguntaba «¿cómo fue?» por un examen de esa misma mañana.
 
 **Sin probar con el modelo local como juez ni con la app y la memoria reales del dueño.**
+
+## Nota 2026-12-08 — ME-4 queda hecho
+
+La memoria pública, separada. En ocho PR (#293 a #300): los ámbitos, los modos de actividad y los ajustes del almacén público; las dos vistas de la memoria; la cola, que sella el ámbito de cada turno, y el modo guardado; el turno del dueño con la memoria de su ámbito; lo que Shiro deja de empezar con un modo puesto; el montaje en el arranque; el control en la app; y la copia (§6 a §10). Las enmiendas que el §12 pedía a este paso están en las notas del 2026-12-08 de los ADR [0017](0017-memoria-persistente-local-y-letta.md), [0018](0018-letta-sdk-oficial-embeddings-ollama.md), [0035](0035-avatar-eleccion-de-modelo-en-caliente.md) y [0036](0036-turnos-propios-e-iniciativa.md), y la [revisión de seguridad](../security-review-2026-07.md) lo recoge en su tabla SEC-xx.
+
+Lo que este ADR no fijaba y decidió el agente al implementarlo:
+
+**El modo y el ámbito**
+
+- **El modo se guarda entre arranques y, ante la duda, es público.** Si lo guardado no se puede leer, el servidor arranca en modo público: es el lado que no enseña nada privado.
+- **El ámbito lo sella la cola al aceptar el turno**, no el turno al empezar. Un turno aceptado en privado sigue siendo privado aunque el modo cambie mientras espera, y por eso se corta.
+- **`presence:changed` dice el ámbito** (`scope`): un cliente no tiene que saber qué modos son públicos.
+- **Un cambio de modo se anuncia cuando ha acabado de aplicarse.** Un anuncio pedido a medias, por un cliente que conecta mientras se cortan los turnos privados, no se manda: lo manda el propio cambio al acabar.
+- **Poner un modo público corta sin plazo:** espera a que acaben de cortarse los turnos privados y el repaso, tarde lo que tarde, y solo entonces lo confirma.
+- **Un aviso del sistema sellado como privado que esperaba en la cola se cancela** al poner el modo público. **Un turno privado que esperaba** guarda solo el mensaje del dueño, en privado.
+- **Un turno público sin la vista pública falla antes de tocar nada.**
+
+**Lo que lee y guarda cada turno**
+
+- **Lo público se rotula ` (en público)`** en el contexto de un turno privado.
+- **Lo reciente de un turno privado son los últimos N entre los dos almacenes, por hora; a igual hora, lo privado va antes.** Lo parecido se pide a cada almacén por separado, y un almacén público vacío no se consulta.
+- **«Hace cuánto» cuenta también los mensajes públicos del dueño** en un turno privado.
+- **El repaso de los apuntes lee solo el almacén privado**, y la memoria de sesión de self-dev es siempre privada.
+
+**Lo que Shiro empieza**
+
+- **`gaming` calla lo espontáneo pero no retiene los recordatorios;** los retiene un modo público.
+- **Un saludo que tocaba con un modo puesto se pierde:** no se guarda para cuando se quite.
+- **Un turno de recordatorios cortado por el modo deja todos sus recordatorios pendientes.**
+- **Un modo puesto y quitado entre dos vueltas del servidor cuenta como un corte del dueño.**
+
+**Vaciar la memoria**
+
+- **Con un modo público se rechaza también el recuento** (`memory:clear-preview`), no solo el borrado, y una ficha pedida antes deja de valer. Tras cortar el repaso se mira otra vez el modo.
+- **Se borra primero el privado.** Si falla, el público no se toca; si falla el público con el privado ya borrado, `memory:cleared` lleva `incomplete: true`.
+
+**El arranque y el historial**
+
+- **El servidor no arranca si el almacén público no se puede abrir**, igual que si los dos comparten archivo o agente.
+- **El historial se manda también vacío** al cambiar de ámbito y al conectar con un modo público: la app sustituye lo que enseñaba. Un historial que se estaba leyendo cuando cambió el ámbito no se manda.
+
+**La app**
+
+- **La app no corta nada por adelantado al pulsar:** no sabe qué modos son públicos y espera al anuncio del servidor. De un modo que no conoce respeta el ámbito.
+- **Al pasar a público** vacía el chat, deja de enseñar los apuntes y calla la voz con `tts:cancel`, para todos los clientes. **Al volver a privado**, lo público sigue a la vista hasta que llega el historial privado, que ya lo incluye.
+- **Un historial que no es del ámbito anunciado no se pinta.**
+
+**La copia**
+
+- Está en la nota del 2026-12-08 (2) del [ADR 0017](0017-memoria-persistente-local-y-letta.md): el manifiesto no sube de formato, sin archivo público la copia no es parcial, y restaurar una copia sin el público deja el público actual como está.
+
+Límites conocidos:
+
+- **Quitar un modo público no pide confirmación.** Quitarlo vuelve a enseñar la conversación privada: hacerlo sin querer en mitad de un directo la enseñaría. Queda propuesto al dueño.
+- **Una voz de un turno privado que llegara después del anuncio público sonaría:** la app no sabe de qué ámbito es un audio. Hoy no pasa, porque el servidor acaba de cortar los turnos privados antes de anunciar.
+- En privado, los mensajes que vienen del almacén público se ven en el chat como los demás, sin rótulo, y el diálogo de vaciar no dice cuántos turnos son públicos.
+- Nadie pone el modo solo: detectar que el dueño juega o está en directo es otro paso.
+- **Al actualizar**, el primer arranque crea el archivo público al lado del privado y, con Letta en marcha, un agente más (`shiro-memory-public`).
+
+Cómo se probó:
+
+- Tests en cada pieza, y de integración que arrancan el servidor entero con los dos almacenes.
+- De punta a punta en el navegador, con el servidor de verdad y modelos de mentira que dicen qué llevan en su contexto: en privado el turno ve lo dicho antes y el apunte; en directo no lleva nada privado, el chat se vacía, el vaciado se rechaza y al recargar solo llega el historial público; al quitar el modo vuelve la conversación privada, y el turno lleva lo público rotulado. De esa prueba salió un arreglo: la app no enseñaba el rechazo del recuento.
+- **Sin probar** con la app real del dueño, con Letta y sus dos agentes, con la voz, ni con una copia o una restauración de verdad.
