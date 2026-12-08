@@ -241,7 +241,7 @@ describe('core-host bootstrap end-to-end', () => {
     }
   });
 
-  it('anuncia la iniciativa al conectar y al cambiarla desde el cliente', async () => {
+  it('anuncia la iniciativa y los apuntes al conectar y publica los cambios de iniciativa', async () => {
     result = await bootstrap({
       port: 0,
       config: loadFixtureConfig(),
@@ -259,9 +259,14 @@ describe('core-host bootstrap end-to-end', () => {
     clientBus.on('initiative:changed', (change) => {
       changes.push(change);
     });
+    const reports: EventMap['notes:reported'][] = [];
+    clientBus.on('notes:reported', (report) => {
+      reports.push(report);
+    });
 
     try {
-      await waitFor(() => changes.length > 0);
+      await waitFor(() => changes.length > 0 && reports.length > 0);
+      expect(reports[0]).toEqual({ notes: [], userId: 'default' });
       expect(changes[0]).toMatchObject({ level: 'off', capReached: false });
       await clientBus.emit('initiative:set', { level: 'normal', userId: 'me' });
       await waitFor(() => changes.length > 1);

@@ -75,6 +75,7 @@ import { logBackupNotice, readLastBackup } from './health/last-backup.js';
 import { checkSystemHealth, resolveHealthTargets } from './health/system-health.js';
 import { watchCloudKey, type CloudKeyIssue } from './health/cloud-key-watch.js';
 import { wireMemoryClear } from './memory/clear-requests.js';
+import { wireNotes } from './notes/wire-notes.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { createVoiceActivity } from './presence/voice-activity.js';
 import { createUsageMeter, type UsageMeter } from './usage/usage-meter.js';
@@ -350,6 +351,10 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     ...(reminderStore !== undefined ? { reminders: reminderStore } : {}),
     logger: child,
     userId: snapshotUserId,
+  });
+  const notes = wireNotes({ bus, notes: memoryManager.notes, userId: snapshotUserId, logger });
+  transport.onConnection(() => {
+    void notes.announce();
   });
 
   // 4d. Healthcheck del sistema para el setup wizard (ADR 0024 §6). El
@@ -755,6 +760,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     unsubscribeHealth();
     cloudKey.dispose();
     disposeMemoryClear();
+    notes.dispose();
     unsubscribeSecrets();
     audioCache?.stop();
     await memoryManager.stop();
