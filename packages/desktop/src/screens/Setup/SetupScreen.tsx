@@ -23,6 +23,7 @@ import { useSecretsSave } from '../../health/useSecretsSave';
 import { useCompanion } from '../../state/use-companion';
 import { InitiativeSection } from './InitiativeSection';
 import { MemorySection } from './MemorySection';
+import { NotesSection } from './NotesSection';
 import styles from './SetupScreen.module.css';
 
 /** Un campo del payload `secrets:save`. */
@@ -141,7 +142,7 @@ function StatusBadge({
 
 export function SetupScreen(): JSX.Element {
   const bus = useBus();
-  const [{ initiative }] = useCompanion();
+  const [{ initiative, notes }] = useCompanion();
   const connected = useConnectionState() === 'open';
   // La tarjeta por «sin conexión» espera la misma gracia que el banner.
   const disconnectedAWhile = useDisconnectedFor();
@@ -371,6 +372,7 @@ export function SetupScreen(): JSX.Element {
       </div>
 
       <InitiativeSection bus={bus} connected={connected} initiative={initiative} />
+      <NotesSection bus={bus} connected={connected} notes={notes} />
       <MemorySection bus={bus} connected={connected} />
 
       <div className={styles.section}>
