@@ -24,6 +24,7 @@ import { dirname } from 'node:path';
 import Database, { type Database as DatabaseInstance, type Statement } from 'better-sqlite3';
 import type { MemoryEntry, MemoryQuery, RecentOptions } from '../../interfaces/IMemoryModule.js';
 import type { Logger } from '../../core/logger.js';
+import { NoteStore, type NoteLimits } from './note-store.js';
 
 /**
  * Versión del esquema de `memory.db`, guardada en `PRAGMA user_version`.
@@ -90,6 +91,7 @@ export interface LocalMemoryOptions {
    * esa env var (la setea el lanzador Tauri) sin tocar este código.
    */
   nativeBinding?: string;
+  notes?: Partial<NoteLimits>;
 }
 
 /**
@@ -188,6 +190,8 @@ function toStoredInstant(value: string, name: 'since' | 'until'): string {
 }
 
 export class LocalMemory {
+  readonly notes: NoteStore;
+
   private readonly db: DatabaseInstance;
   private readonly logger: Logger | undefined;
 
@@ -245,6 +249,7 @@ export class LocalMemory {
       this.db.pragma('secure_delete = ON');
 
       this.migrate(options.dbPath);
+      this.notes = new NoteStore(this.db, options.notes);
     } catch (err) {
       // Sin esto el archivo quedaba abierto (y en Windows, bloqueado).
       this.db.close();
