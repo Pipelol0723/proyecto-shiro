@@ -673,3 +673,12 @@ Cumple el disparo `reminder` del §3, los encargos del §6 (cuándo se dicen, su
 - **Lo que todavía no aplica:** la fila del modo de directo del §6 (llega con D-0) y despertar a Shiro (AV-4 y AV-5).
 - **Límites conocidos:** una hora local que no existe por un cambio de hora se guarda desplazada, y la respuesta de la herramienta dice la hora guardada; cada turno del dueño que va a la nube lleva tres definiciones de herramienta más; con el tope a punto de cruzarse, un turno de avisos puede llamar al modelo una vez más (el estado del tope se mira al empezar el turno); y si el servidor se apaga mientras un aviso se está diciendo, se repite en el siguiente arranque.
 - **IN-6 queda hecho (2026-12-07), y con él los pasos que cumplen este ADR.** Sin probar con la app en marcha: el detalle y lo que falta por probar están en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+## Nota 2026-12-08 — el tope de Shiro cubre también el repaso de los apuntes (ME-2)
+
+Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y que cumple su §3.
+
+- **Qué cambia en el §9.** El tope `initiative.monthly_cap_usd` deja de ser solo de los turnos propios: cubre todo lo que Shiro gasta por su cuenta, y eso incluye el repaso que escribe los apuntes. El repaso no es un turno (no pasa por la cola ni dice nada), pero su gasto se anota en el origen `shiro` y cuenta para el mismo tope.
+- **Con cualquier nivel de iniciativa.** El repaso corre también con la iniciativa apagada (ADR 0037 §3), así que desde ME-2 Shiro puede gastar con la iniciativa en «Apagada». Para que no gaste nada por su cuenta: `notes.reviewer: none`, o `local`, que no cuesta.
+- **Con el tope alcanzado, o sin saber cuánto se lleva gastado**, no hay repaso en la nube hasta el mes siguiente o hasta que el dueño suba el tope. El repaso con el modelo local no mira el tope. Lo que lleve más de 7 días sin repasar se da por repasado.
+- **Lo que no cambia.** Los turnos del dueño se cuentan y nunca se bloquean. La app sigue enseñando lo gastado por origen (`usage:reported`): el repaso sale sumado en lo de Shiro, sin desglose propio.
