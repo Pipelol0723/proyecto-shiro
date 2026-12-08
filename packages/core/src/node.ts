@@ -34,6 +34,12 @@ export {
   parseInitiativeConfig,
 } from './initiative/initiative-config.js';
 export type { InitiativeSettings } from './initiative/initiative-config.js';
+export {
+  NotesConfigError,
+  NotesSettingsSchema,
+  parseNotesConfig,
+} from './modules/memory/notes-config.js';
+export type { NotesSettings } from './modules/memory/notes-config.js';
 export { InitiativeStore } from './initiative/initiative-store.js';
 export type { InitiativePacing, InitiativeStoreOptions } from './initiative/initiative-store.js';
 export {
