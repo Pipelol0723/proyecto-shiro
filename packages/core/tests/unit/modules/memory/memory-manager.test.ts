@@ -135,6 +135,17 @@ describe('MemoryManager', () => {
       expect(withPath.getLocalDbPath()).toBe('./datos/memoria.db');
     });
 
+    it('expone el almacén de apuntes del SQLite local', () => {
+      const { opened } = manager.notes.apply(
+        [{ op: 'open', kind: 'topic', text: 'Un tema pendiente' }],
+        { today: '2026-12-07' },
+      );
+
+      expect(opened).toHaveLength(1);
+      expect(manager.notes).toBe(local.notes);
+      expect(manager.notes.open()).toEqual(opened);
+    });
+
     it('expone id determinista por user_id', () => {
       expect(manager.id).toBe(`memory:manager:${USER}`);
     });
