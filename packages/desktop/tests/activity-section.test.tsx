@@ -18,8 +18,8 @@ function setup(activity: ActivitySectionProps['activity'], connected = true) {
   const view = render(<ActivitySection bus={bus} connected={connected} activity={activity} />);
   return {
     requests,
-    update(next: ActivitySectionProps['activity']) {
-      view.rerender(<ActivitySection bus={bus} connected={connected} activity={next} />);
+    update(next: ActivitySectionProps['activity'], nextConnected = connected) {
+      view.rerender(<ActivitySection bus={bus} connected={nextConnected} activity={next} />);
     },
   };
 }
@@ -115,4 +115,37 @@ it('de un modo público que no conoce también pregunta antes de quitarlo', () =
   const dialog = within(screen.getByRole('alertdialog', { name: 'Vas a quitar el modo público.' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Cambiar a «Jugando»' }));
   expect(requests).toEqual([{ action: 'activity', activity: 'gaming', userId: 'me' }]);
+});
+
+it('con la confirmación abierta, elegir otra opción cambia el destino y devuelve el foco a «Cancelar»', () => {
+  const { requests } = setup({ mode: 'streaming', scope: 'public' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Nada especial' }));
+  const gaming = screen.getByRole('radio', { name: 'Jugando' });
+  // Un clic de verdad deja el foco en la opción.
+  gaming.focus();
+  fireEvent.click(gaming);
+  const dialog = within(screen.getByRole('alertdialog'));
+  expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Cancelar' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Cambiar a «Jugando»' }));
+  expect(requests).toEqual([{ action: 'activity', activity: 'gaming', userId: 'me' }]);
+});
+
+it('al cerrar la confirmación, el foco vuelve a la opción que la abrió', () => {
+  setup({ mode: 'streaming', scope: 'public' });
+  const none = screen.getByRole('radio', { name: 'Nada especial' });
+  fireEvent.click(none);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+  expect(document.activeElement).toBe(none);
+});
+
+it('la confirmación se olvida si se cae la conexión, y no reaparece al volver', () => {
+  const activity: ActivitySectionProps['activity'] = { mode: 'streaming', scope: 'public' };
+  const { requests, update } = setup(activity);
+  fireEvent.click(screen.getByRole('radio', { name: 'Nada especial' }));
+  update(activity, false);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  // El mismo anuncio: el servidor no dijo nada nuevo al reconectar.
+  update(activity, true);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(requests).toEqual([]);
 });
