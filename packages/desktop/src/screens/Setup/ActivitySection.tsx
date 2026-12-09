@@ -55,19 +55,25 @@ export function ActivitySection({ bus, connected, activity }: ActivitySectionPro
   const groupId = useId();
   const disabled = !connected || activity === null;
   const [pending, setPending] = useState<PendingLeave | null>(null);
-  // La pregunta vale solo para el anuncio con el que se hizo: si el servidor
-  // anuncia otra cosa (otro cliente cambió el modo), se retira y no vuelve.
-  const asking =
-    !disabled && activity.scope === 'public' && pending?.asked === activity ? pending.mode : null;
+  // La pregunta vale solo para el anuncio con el que se hizo y mientras hay
+  // conexión: si el servidor anuncia otra cosa (otro cliente cambió el modo) o
+  // la conexión se cae, se olvida y no vuelve sola.
+  const asking = pending !== null && !disabled && pending.asked === activity ? pending : null;
+  if (pending !== null && asking === null) setPending(null);
+  const cancel = useRef<HTMLButtonElement | null>(null);
   // La opción que abrió la confirmación: al cerrarse, el foco vuelve a ella en
   // vez de perderse.
   const opener = useRef<HTMLInputElement | null>(null);
-  const open = asking !== null;
   useEffect(() => {
-    if (open) return;
+    if (asking !== null) {
+      // El foco va a lo que no cambia nada, también al elegir otra opción con
+      // la confirmación ya abierta.
+      cancel.current?.focus();
+      return;
+    }
     const active = document.activeElement;
     if (active === null || active === document.body) opener.current?.focus();
-  }, [open]);
+  }, [asking]);
 
   const request = (mode: ActivityMode): void => {
     void bus.emit('presence:set', { action: 'activity', activity: mode, userId: LOCAL_USER_ID });
@@ -133,8 +139,8 @@ export function ActivitySection({ bus, connected, activity }: ActivitySectionPro
           }}
         >
           <p id={titleId} className={styles.memoryConfirmTitle}>
-            {activity?.mode
-              ? `Vas a quitar «${MODE_COPY[activity.mode].label}».`
+            {asking.asked.mode
+              ? `Vas a quitar «${MODE_COPY[asking.asked.mode].label}».`
               : 'Vas a quitar el modo público.'}
           </p>
           <p id={bodyId} className={styles.degraded}>
@@ -142,12 +148,11 @@ export function ActivitySection({ bus, connected, activity }: ActivitySectionPro
             te esté viendo la verá.
           </p>
           <div className={styles.memoryActions}>
-            {/* El foco va a lo que no cambia nada. */}
             <button
+              ref={cancel}
               type="button"
               className={styles.memoryButton}
               onClick={() => setPending(null)}
-              autoFocus
             >
               Cancelar
             </button>
@@ -156,10 +161,10 @@ export function ActivitySection({ bus, connected, activity }: ActivitySectionPro
               className={styles.memoryDanger}
               onClick={() => {
                 setPending(null);
-                request(asking);
+                request(asking.mode);
               }}
             >
-              Cambiar a «{MODE_COPY[asking].label}»
+              Cambiar a «{MODE_COPY[asking.mode].label}»
             </button>
           </div>
         </div>
