@@ -145,7 +145,7 @@ describe('propuestas (IN-9)', () => {
     ],
     [
       'improve',
-      'varias de tus respuestas al usuario han fallado últimamente',
+      'varias de tus últimas respuestas al usuario han fallado o han salido por el modelo de reserva',
       [
         '- Dilo y propón, solo de palabra, mirar qué está fallando. Tú no puedes arreglarlo ni empezar nada: mejorarte lo decide y lo arranca el usuario.',
         '- Si ya se habló de esos fallos, calla: responde con "silent" en true y deja "text" vacío.',
