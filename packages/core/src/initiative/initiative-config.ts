@@ -34,7 +34,7 @@ export const InitiativeSettingsSchema = z.strictObject({
   break_after_minutes: z.number().positive().default(120),
   /** Minutos sin estar delante para que cuente como un descanso. */
   break_rest_minutes: z.number().positive().default(5),
-  /** Respuestas fallidas en este arranque para que proponga mirarlo. */
+  /** Turnos fallidos en la última hora para que proponga mirar qué pasa. */
   improve_after_failures: z.number().int().positive().default(3),
   min_interval_minutes: z.number().positive().optional(),
   kinds: z.partialRecord(TriggerKindSchema, z.boolean()).default({}),

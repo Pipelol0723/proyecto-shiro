@@ -763,6 +763,10 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     spontaneous,
     returnAfterMs: initiativeSettings.return_after_minutes * 60_000,
     greetingAfterMs: initiativeSettings.greeting_after_minutes * 60_000,
+    opinionAfterMs: initiativeSettings.opinion_after_minutes * 60_000,
+    breakAfterMs: initiativeSettings.break_after_minutes * 60_000,
+    breakRestMs: initiativeSettings.break_rest_minutes * 60_000,
+    improveAfterFailures: initiativeSettings.improve_after_failures,
     logger,
   });
   transport.onConnection(() => {
