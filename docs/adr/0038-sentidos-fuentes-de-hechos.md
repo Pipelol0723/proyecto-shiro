@@ -4,7 +4,7 @@
 - **Fecha**: 2026-12-09
 - **Decidido por**: Pipelol0723
 
-> **Estado (2026-12-09):** el dueño aceptó la decisión el 2026-12-09, con las cinco propuestas que traía como preguntas tal como estaban: van en «Lo que decidió el dueño». **Sin implementar**: la cumplen los pasos SE-1 a SE-5 de la [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos) del plan de mejora, cuyo bloque 4, «sentidos externos y avisos», sigue por aprobar. La propuesta la escribió un agente ese mismo día a partir de lo que el dueño decidió el 2026-11-19 y de los ADR 0036 y 0037. La tabla «Qué viene del dueño y qué propone el agente» separa lo uno de lo otro; lo que propuso el agente quedó aceptado con el ADR.
+> **Estado (2026-12-09):** el dueño aceptó la decisión el 2026-12-09, con las cinco propuestas que traía como preguntas tal como estaban: van en «Lo que decidió el dueño». **Sin implementar**: la cumplen los pasos SE-1, SE-3, SE-4 y SE-5 de la [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos) del plan de mejora, cuyo bloque 4, «sentidos externos y avisos», sigue por aprobar. La propuesta la escribió un agente ese mismo día a partir de lo que el dueño decidió el 2026-11-19 y de los ADR 0036 y 0037. La tabla «Qué viene del dueño y qué propone el agente» separa lo uno de lo otro; lo que propuso el agente quedó aceptado con el ADR.
 
 ## Contexto
 
