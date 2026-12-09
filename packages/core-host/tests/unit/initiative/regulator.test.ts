@@ -6,8 +6,16 @@ describe('regulate', () => {
   it.each<[InitiativeLevel, SpontaneousKind[], number | undefined]>([
     ['off', [], undefined],
     ['low', ['greeting'], 3 * 60 * 60_000],
-    ['normal', ['greeting', 'return', 'silence', 'date', 'topic'], 60 * 60_000],
-    ['high', ['greeting', 'return', 'silence', 'date', 'topic'], 20 * 60_000],
+    [
+      'normal',
+      ['greeting', 'return', 'silence', 'date', 'topic', 'opinion', 'break', 'improve'],
+      60 * 60_000,
+    ],
+    [
+      'high',
+      ['greeting', 'return', 'silence', 'date', 'topic', 'opinion', 'break', 'improve'],
+      20 * 60_000,
+    ],
   ])('aplica los valores del nivel %s', (level, kinds, minIntervalMs) => {
     const result = regulate(level, { kinds: {} });
     expect(result.level).toBe(level);
@@ -34,7 +42,23 @@ describe('regulate', () => {
 
   it('deja de retomar temas si su interruptor lo apaga', () => {
     const result = regulate('normal', { kinds: { topic: false } });
-    expect(result.kinds).toEqual(new Set(['greeting', 'return', 'silence', 'date']));
+    expect(result.kinds).toEqual(
+      new Set(['greeting', 'return', 'silence', 'date', 'opinion', 'break', 'improve']),
+    );
+  });
+
+  it('con poca iniciativa no opina ni propone, salvo que un interruptor lo encienda (IN-9)', () => {
+    expect(regulate('low', { kinds: {} }).kinds).toEqual(new Set(['greeting']));
+    expect(regulate('low', { kinds: { break: true } }).kinds).toEqual(
+      new Set(['greeting', 'break']),
+    );
+  });
+
+  it('deja de opinar y de proponer una mejora si sus interruptores lo apagan', () => {
+    const result = regulate('high', { kinds: { opinion: false, improve: false } });
+    expect(result.kinds).toEqual(
+      new Set(['greeting', 'return', 'silence', 'date', 'topic', 'break']),
+    );
   });
 
   it('sustituye el intervalo del nivel por el ajuste fino', () => {

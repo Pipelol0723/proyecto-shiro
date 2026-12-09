@@ -30,6 +30,9 @@ const TRIGGER_TITLES: Record<TriggerKind, string> = {
   silence: 'Lo dijo por su cuenta, tras un rato de silencio.',
   date: 'Lo dijo por su cuenta, por una fecha que tenía apuntada.',
   topic: 'Lo dijo por su cuenta, para retomar algo que tenía apuntado.',
+  opinion: 'Lo dijo por su cuenta, para opinar sobre lo que hablabais.',
+  break: 'Lo dijo por su cuenta, para proponerte un descanso.',
+  improve: 'Lo dijo por su cuenta, para proponer una mejora de sí misma.',
   reminder: 'Un aviso que le pediste.',
 };
 

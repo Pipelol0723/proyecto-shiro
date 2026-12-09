@@ -20,8 +20,8 @@ export type TurnOrigin = 'user' | 'shiro' | 'system';
 export type TurnOutcome = 'replied' | 'silent' | 'failed' | 'cancelled';
 
 /**
- * Los disparos y el sentido del que sale cada uno (ADR 0036 §3 y ADR 0037 §5).
- * Listas cerradas: lo que no esté aquí no es un disparo.
+ * Los disparos y el sentido del que sale cada uno (ADR 0036 §3 y su nota de
+ * IN-9, y ADR 0037 §5). Listas cerradas: lo que no esté aquí no es un disparo.
  */
 export const TURN_TRIGGERS = {
   greeting: 'app',
@@ -30,6 +30,9 @@ export const TURN_TRIGGERS = {
   reminder: 'clock',
   date: 'memory',
   topic: 'memory',
+  opinion: 'clock',
+  break: 'app',
+  improve: 'app',
 } as const;
 export type TriggerKind = keyof typeof TURN_TRIGGERS;
 export type TriggerSense = (typeof TURN_TRIGGERS)[TriggerKind];
@@ -46,16 +49,33 @@ export const OCCASION_KINDS = [
 export type OccasionKind = (typeof OCCASION_KINDS)[number];
 
 /**
+ * Las propuestas (IN-9): opinar cuando la conversación se para (`opinion`),
+ * proponer un descanso (`break`) y proponer de palabra una mejora propia
+ * (`improve`). Tienen momento y motivo propios, como las ocasiones, pero en
+ * ellas no sale ningún apunte.
+ */
+export const PROPOSAL_KINDS = [
+  'opinion',
+  'break',
+  'improve',
+] as const satisfies readonly TriggerKind[];
+export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
+
+/** Lo que abre un turno espontáneo por sí mismo: una ocasión o una propuesta. */
+export type MomentKind = OccasionKind | ProposalKind;
+
+/**
  * Los disparos espontáneos: los empieza Shiro y los regulan el §6 y el §8. El
  * resto son encargos (`reminder`): los pidió el dueño y se dicen siempre.
  *
  * A las ocasiones se suman los apuntes (ADR 0037 §5), cuyo disparo se llama
  * como su tipo. No tienen momento propio: un apunte al que le toca sale en una
- * ocasión, en lugar de su motivo.
+ * ocasión, en lugar de su motivo. Y las propuestas, que sí lo tienen.
  */
 export const SPONTANEOUS_KINDS = [
   ...OCCASION_KINDS,
   ...NOTE_KINDS,
+  ...PROPOSAL_KINDS,
 ] as const satisfies readonly TriggerKind[];
 export type SpontaneousKind = (typeof SPONTANEOUS_KINDS)[number];
 

@@ -7,8 +7,9 @@
  * errata en un interruptor dejaría encendido lo que el dueño quiso apagar.
  *
  * Los interruptores de `kinds` salen de la lista cerrada de disparos
- * espontáneos, que incluye sacar un apunte (`date` y `topic`, ADR 0037 §5):
- * al añadir uno no hay que tocar este archivo. Un encargo no tiene
+ * espontáneos, que incluye sacar un apunte (`date` y `topic`, ADR 0037 §5)
+ * y opinar y proponer (`opinion`, `break` e `improve`, IN-9): al añadir
+ * uno no hay que tocar este archivo. Un encargo no tiene
  * interruptor: se dice en cualquier nivel.
  */
 
@@ -27,6 +28,14 @@ export const InitiativeSettingsSchema = z.strictObject({
   judge_timeout_seconds: z.number().positive().default(30),
   return_after_minutes: z.number().positive().default(30),
   greeting_after_minutes: z.number().positive().default(240),
+  /** Minutos de pausa tras una conversación para que Shiro pueda opinar. */
+  opinion_after_minutes: z.number().positive().default(10),
+  /** Minutos seguidos delante para que proponga un descanso. */
+  break_after_minutes: z.number().positive().default(120),
+  /** Minutos sin estar delante para que cuente como un descanso. */
+  break_rest_minutes: z.number().positive().default(5),
+  /** Respuestas fallidas en este arranque para que proponga mirarlo. */
+  improve_after_failures: z.number().int().positive().default(3),
   min_interval_minutes: z.number().positive().optional(),
   kinds: z.partialRecord(TriggerKindSchema, z.boolean()).default({}),
 });

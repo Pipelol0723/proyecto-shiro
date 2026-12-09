@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   OCCASION_KINDS,
+  PROPOSAL_KINDS,
   SPONTANEOUS_KINDS,
   isOwnTurnEntry,
   isReminderEntry,
@@ -16,6 +17,9 @@ const triggers: TurnTrigger[] = [
   { kind: 'reminder', sense: 'clock' },
   { kind: 'date', sense: 'memory' },
   { kind: 'topic', sense: 'memory' },
+  { kind: 'opinion', sense: 'clock' },
+  { kind: 'break', sense: 'app' },
+  { kind: 'improve', sense: 'app' },
 ];
 
 describe('turnTrigger', () => {
@@ -26,7 +30,24 @@ describe('turnTrigger', () => {
 
 describe('SPONTANEOUS_KINDS', () => {
   it('lleva los disparos que empieza Shiro, no los encargos', () => {
-    expect(SPONTANEOUS_KINDS).toEqual(['greeting', 'return', 'silence', 'topic', 'date']);
+    expect(SPONTANEOUS_KINDS).toEqual([
+      'greeting',
+      'return',
+      'silence',
+      'topic',
+      'date',
+      'opinion',
+      'break',
+      'improve',
+    ]);
+  });
+});
+
+describe('PROPOSAL_KINDS', () => {
+  it('lleva opinar y proponer, que tienen momento propio y no son ocasiones', () => {
+    expect(PROPOSAL_KINDS).toEqual(['opinion', 'break', 'improve']);
+    const occasions: readonly string[] = OCCASION_KINDS;
+    expect(PROPOSAL_KINDS.filter((kind) => occasions.includes(kind))).toEqual([]);
   });
 });
 
@@ -52,6 +73,8 @@ describe('isTurnTrigger', () => {
     { kind: 'toString', sense: 'app' },
     { kind: 'silence', sense: 'app' },
     { kind: 'date', sense: 'clock' },
+    { kind: 'opinion', sense: 'memory' },
+    { kind: 'break', sense: 'clock' },
   ])('rechaza %j', (value) => {
     expect(isTurnTrigger(value)).toBe(false);
   });
