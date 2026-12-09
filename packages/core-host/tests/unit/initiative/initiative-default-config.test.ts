@@ -22,6 +22,10 @@ describe('config/modules.config.yaml', () => {
       judge_timeout_seconds: 30,
       return_after_minutes: 30,
       greeting_after_minutes: 240,
+      opinion_after_minutes: 10,
+      break_after_minutes: 120,
+      break_rest_minutes: 5,
+      improve_after_failures: 3,
       kinds: {},
       monthly_cap_usd: 10,
     });

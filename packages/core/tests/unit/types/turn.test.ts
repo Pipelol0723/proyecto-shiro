@@ -46,7 +46,8 @@ describe('SPONTANEOUS_KINDS', () => {
 describe('PROPOSAL_KINDS', () => {
   it('lleva opinar y proponer, que tienen momento propio y no son ocasiones', () => {
     expect(PROPOSAL_KINDS).toEqual(['opinion', 'break', 'improve']);
-    expect(OCCASION_KINDS.filter((kind) => PROPOSAL_KINDS.some((own) => own === kind))).toEqual([]);
+    const occasions: readonly string[] = OCCASION_KINDS;
+    expect(PROPOSAL_KINDS.filter((kind) => occasions.includes(kind))).toEqual([]);
   });
 });
 
