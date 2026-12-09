@@ -503,3 +503,14 @@ Cómo se probó:
 - Tests en cada pieza, y de integración que arrancan el servidor entero con los dos almacenes.
 - De punta a punta en el navegador, con el servidor de verdad y modelos de mentira que dicen qué llevan en su contexto: en privado el turno ve lo dicho antes y el apunte; en directo no lleva nada privado, el chat se vacía, el vaciado se rechaza y al recargar solo llega el historial público; al quitar el modo vuelve la conversación privada, y el turno lleva lo público rotulado. De esa prueba salió un arreglo: la app no enseñaba el rechazo del recuento.
 - **Sin probar** con la app real del dueño, con Letta y sus dos agentes, con la voz, ni con una copia o una restauración de verdad.
+
+## Nota 2026-12-09 — quitar un modo público pide confirmación
+
+La nota de cierre de ME-4 dejó propuesto al dueño que quitar un modo público pidiera confirmación. El dueño la pidió ese mismo día y queda hecha.
+
+- Con un modo público puesto, elegir otro modo en Setup → Modo de actividad abre una confirmación antes de pedírselo al servidor. El foco va a «Cancelar» y Escape la cierra, como al vaciar la memoria.
+- **Es de la app, no del servidor.** El servidor sigue aceptando `presence:set` sin preguntar: la confirmación protege de un clic suelto, no de otro cliente.
+- **Pregunta al salir de cualquier modo público, también si el nuevo lo es.** La app solo sabe el ámbito del modo puesto, no qué modos son públicos; por eso el texto habla en condicional («si el modo que pones no es público…»).
+- La pregunta vale para el anuncio del servidor con el que se hizo: si llega otro, se retira y no vuelve sola.
+
+Probado con tests de la sección y en el navegador, con el servidor de verdad y modelos de mentira. **Sin probar con la app real del dueño.**
