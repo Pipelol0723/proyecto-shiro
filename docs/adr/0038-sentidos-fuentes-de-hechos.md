@@ -22,37 +22,36 @@ Además, el [ADR 0022](0022-shiro-agentic-tools-fs-shell.md) dejó fuera de su p
 
 ## Decisión
 
-**Un sentido de fuera de la app es un módulo del servidor que cuenta hechos de una lista cerrada que él mismo declara. El servidor guarda solo el último estado de cada sentido y lo usa para cuatro cosas: callar, saber si el dueño está, dar contexto a un turno y motivar un disparo, siempre con las reglas del ADR 0036. Todos vienen apagados, ninguno actúa sobre nada, y el texto que venga de fuera no llega al modelo hasta IN-7.**
+**Un sentido de fuera de la app es un módulo del servidor que cuenta hechos de una lista cerrada que él mismo declara. El servidor le pregunta cada cierto tiempo, guarda solo la última respuesta y la usa para cuatro cosas: callar, saber si el dueño está, dar contexto a un turno y motivar un disparo, siempre con las reglas del ADR 0036. Todos vienen apagados, ninguno actúa sobre nada, y ningún texto escrito por otros entra por un sentido hasta IN-7.**
 
 ### 1. Qué es y dónde corre
 
-- **Es un módulo del core**, con su interfaz `ISense` en `packages/core/src/interfaces/`, registrado en el arranque del servidor junto a los demás. No ocupa una ranura con un único activo, como la voz o el dictado: puede haber varios encendidos a la vez, uno por fuente (`device`, el equipo; `music`; `discord`; `mail`).
+- **Es un módulo del core**, con su interfaz `ISense` en `packages/core/src/interfaces/`, registrado en el arranque del servidor junto a los demás. No ocupa una ranura con un único activo, como la voz o el dictado: puede haber varios encendidos a la vez, uno por fuente (`computer`, el equipo; `music`; `discord`; `mail`).
 - **Corre en el core-host, nunca en un cliente.** Así sus hechos no pasan por la entrada del WebSocket y ningún cliente puede suplantarlos; funciona igual con el servidor de desarrollo que con el binario; y las credenciales ya viven ahí.
-- **No amplía los permisos de Tauri.** Lo que haga falta leer del equipo lo lee el core-host. Con esto SE-1 deja de depender de P-22.
+- **No amplía los permisos de Tauri.** Lo que haga falta leer del equipo lo lee el core-host. SE-1 esperaba a P-22 solo para ampliar esos permisos; como ya no los amplía, deja de esperarlo y trae sus propios tests de contrato (Notas de implementación).
 - **Los tres sentidos de dentro no cambian.** El reloj, la app y la memoria siguen en el módulo de iniciativa: no tienen ciclo de vida ni ajustes de fuente. El tipo `TriggerSense` gana un valor por cada sentido nuevo.
-- **No es un dispositivo.** `IDeviceModule` es para cosas a las que se les manda algo (una luz, un motor). Un sentido solo cuenta. La casa (SE-5) pide su propio ADR.
+- **No es un dispositivo.** `IDeviceModule` es el contrato de la casa (luces, sensores, motores) y sigue sin implementaciones. Cómo un dispositivo se vuelve fuente de hechos lo decide SE-5 en su propio ADR.
 
 ### 2. El contrato
 
 ```ts
 interface ISense {
-  readonly id: string; // 'device', 'music'…
+  readonly id: string; // 'computer', 'music'…
+  readonly source: 'local' | 'network'; // de dónde lee; fija sus límites (§7)
+  readonly scope: 'private' | 'public'; // §4
   readonly facts: SenseFactsSpec; // la lista cerrada de lo que puede contar
-  start(ctx: SenseContext): Promise<void>;
+  start(signal: AbortSignal): Promise<void>; // abre lo que necesite
+  read(signal: AbortSignal): Promise<SenseFacts>; // todo lo que sabe ahora
   stop(): Promise<void>;
-}
-
-interface SenseContext {
-  report(state: SenseState): void; // el estado completo, no un cambio suelto
-  signal: AbortSignal;
-  logger: Logger;
 }
 ```
 
-- **`facts` declara cada dato** que el sentido puede dar: su nombre, su tipo (`boolean`, `number`, `enum` con sus valores, o `text` con su longitud máxima) y su ámbito (§4).
-- **`report` entrega el estado entero** del sentido, no un cambio. El servidor lo valida contra la declaración, tira lo que no encaja y no hace nada si es igual al que ya tenía.
+- **`facts` declara cada dato**: su nombre y su tipo (`boolean`, `number` o `enum` con sus valores; `text` queda reservado, §3). `SenseFacts` es un objeto con un valor por cada dato declarado.
+- **El servidor pregunta; el sentido no avisa.** El servidor llama a `read` con la cadencia del §7, le pone un tiempo límite con la señal y compara la respuesta con la anterior. Así los límites los impone el servidor una sola vez y no dependen de que cada sentido los cumpla. Un sentido que recibe los cambios de un proceso auxiliar guarda el último y lo devuelve en `read`.
+- **Lo que no encaja se tira.** Una respuesta con un dato sin declarar, de otro tipo o con un valor fuera de su lista cuenta como una lectura fallida.
+- **Tres estados** por sentido: `ok` (la última lectura fue buena), `unknown` (todavía no hay ninguna) y `failing` (la última falló). Solo con `ok` hay datos.
 - **Un sentido no conoce** el bus, el modelo, la memoria ni a los demás sentidos. No abre turnos, no llama herramientas y no emite eventos.
-- **`stop` lo para todo**: temporizadores, procesos y conexiones. Después de `stop` no llega ningún `report`.
+- **`stop` lo para todo**: procesos y conexiones. Después de `stop` no queda nada vivo.
 
 Añadir un sentido es escribir un archivo que cumpla este contrato, registrarlo, darle su bloque de ajustes (§9) y, si motiva disparos, añadir sus filas a la tabla del ADR 0036 §3.
 
@@ -67,24 +66,24 @@ Añadir un sentido es escribir un archivo que cumpla este contrato, registrarlo,
 
 - **Sustituye a la regla provisional del ADR 0036 §3**, por la que un sentido sin `trust` contaba como `third-party`. Un sentido ya no puede equivocarse al etiquetarse: si el dato es texto, es de terceros.
 - **Ningún sentido de fuera da hechos `owner`.** Eso queda para lo que el dueño pide de forma expresa.
-- **El nombre de un programa lo pone el dueño, no el programa.** El sentido del equipo lee el ejecutable que está delante y lo busca en una tabla de la configuración, que le da el nombre que se dice («Visual Studio Code») y una clase de lista cerrada (trabajo, juego, llamada, vídeo, otro). El repositorio trae una tabla de partida y el dueño la amplía. Un programa que no está en la tabla es «otro programa», sin nombre. Para el contrato es un `enum` cuyos valores son los de esa tabla, no un `text`. El ejecutable en bruto y el título de la ventana no salen del sentido.
-- **El texto de terceros se queda en el servidor hasta IN-7.** No entra en el contexto de ningún modelo, no viaja por el bus, no se guarda en la memoria ni se escribe en el registro, y no motiva disparos. El sentido sí puede dar lo que no es texto: la música dice si suena, no qué suena. Cuando exista IN-7 (y con él P-33), valdrán sus reglas.
-- **Un hecho nunca da permisos.** Decide qué se dice o qué se calla, no lo que un turno puede hacer.
+- **Hasta IN-7 no hay datos `text`.** El servidor no arranca con un sentido que declare uno. Así ningún texto escrito por otros entra por esta vía en un modelo, en el bus, en la memoria ni en el registro, y no hay filtro que se pueda olvidar. La música dice si suena, no qué suena. Cuando exista IN-7 (y con él P-33), valdrán sus reglas.
+- **El nombre de un programa lo pone el dueño, no el programa.** El sentido del equipo lee el ejecutable que está delante y lo busca en una tabla de la configuración, que le da el nombre que se dice («Visual Studio Code») y una clase de lista cerrada (trabajo, juego, llamada, vídeo, otro). El repositorio trae una tabla de partida y el dueño la amplía. Un programa que no está en la tabla es «otro programa», sin nombre. Para el contrato es un `enum` cuyos valores son los de esa tabla. El ejecutable en bruto y el título de la ventana no salen del sentido.
+- **Un dato `internal` no puede llevar instrucciones, pero sí puede ser falso.** Un programa puede llamarse como otro, y un servicio de fuera puede dar un número que no es. Por eso **un hecho nunca da permisos**: decide qué se dice o qué se calla, no lo que un turno puede hacer.
 
 ### 4. Ámbito
 
-- Cada dato lleva `scope`: `private` (habla del equipo o de la vida del dueño) o `public` (nace en un sitio público).
+- **Cada sentido declara su ámbito** (`scope`): `private` (habla del equipo o de la vida del dueño) o `public` (nace en un sitio público).
 - **Todos los sentidos del bloque 4 son privados.** Los públicos por naturaleza (el chat de un directo, un canal de Discord) son de D-0; este ADR solo reserva el campo que el ADR 0037 §6 le pedía.
-- **Un dato privado nunca entra en un turno público.** Como en el ADR 0037, por construcción y no por filtro: quien monta el contexto de un turno público no recibe los sentidos.
+- **Lo de un sentido privado nunca entra en un turno público.** Como en el ADR 0037, por construcción y no por filtro: quien monta el contexto de un turno público no recibe los sentidos.
 
 ### 5. Para qué se usa un hecho
 
 El servidor tiene un objeto con el último estado de cada sentido, y quien lo necesita se lo pregunta directamente, igual que hoy pregunta a la presencia si hay alguien delante. **No se lee del bus**, por lo dicho en el contexto. Cuatro usos, de menos a más riesgo:
 
 1. **Callar.** Razones nuevas para no empezar algo espontáneo (ADR 0036 §6): que el dueño esté en una llamada, o que lleve un rato sin tocar el equipo.
-2. **Presencia.** El equipo dice si el dueño está activo, y eso completa el «delante» del módulo de presencia, que sigue siendo uno solo (ADR 0035 y ADR 0036 §4). Cómo se combinan es de SE-1.
-3. **Contexto.** Una línea al final del contexto del turno, junto a la fecha y la hora, con lo que los sentidos saben en ese momento. Solo datos `internal`, solo en turnos privados y solo de los sentidos que lo permiten (§9).
-4. **Disparos.** Un hecho puede ser el motivo de un disparo espontáneo. Cada tipo nuevo añade su fila a la tabla del ADR 0036 §3, tiene su interruptor en `initiative.kinds` y dice si pasa por el juicio barato.
+2. **Presencia.** El equipo dice si el dueño está activo, y eso completa el «delante» del módulo de presencia, que sigue siendo uno solo (ADR 0035 y ADR 0036 §4). La señal de la ventana (`presence:reported`) sigue llegando por el bus y un cliente la puede falsear (SEC-19); la del equipo, no. Cómo se combinan es de SE-1.
+3. **Contexto.** Una línea al final del contexto del turno, junto a la fecha y la hora, con lo que los sentidos saben en ese momento. Solo en turnos privados y solo de los sentidos que lo permiten (§9).
+4. **Disparos.** Un hecho puede ser el motivo de un disparo espontáneo. Cada tipo nuevo añade su fila a la tabla del ADR 0036 §3, tiene su interruptor en `initiative.kinds` y dice si pasa por el juicio barato. El motivo entra en el contexto del turno propio, así que solo motivan disparos los sentidos que lo permiten (§9).
 
 Reglas comunes:
 
@@ -95,15 +94,18 @@ Reglas comunes:
 
 ### 6. Estado, no historial
 
-- **Solo se guarda el último estado** de cada sentido, en memoria. No hay tabla ni historial, y se pierde al reiniciar. Los hechos no se escriben en el registro salvo en el nivel de depuración.
-- **El estado caduca.** Si un sentido no dice nada en el plazo que él mismo declara, su estado pasa a «no se sabe».
-- **«No se sabe» nunca calla a Shiro ni cuenta como ausencia.** Es la misma regla del ADR 0036 §4: una señal perdida no puede dejarla muda.
+- **Solo se guarda la última lectura** de cada sentido, en memoria. No hay tabla ni historial, y se pierde al reiniciar. Los datos no se escriben en el registro salvo en el nivel de depuración.
+- **Una lectura fallida borra la anterior.** El estado pasa a `failing` y sus datos dejan de valer: no se sigue usando un dato viejo.
+- **«No se sabe» nunca calla a Shiro ni cuenta como ausencia.** Sin datos (`unknown` o `failing`), todo sigue como si ese sentido no existiera. Es la regla del ADR 0036 §4: una señal perdida no puede dejarla muda.
+- **Lo que Shiro diga sí queda.** Si contesta «veo que sigues con el editor», esa frase se guarda en la memoria privada como cualquier otra respuesta suya, y el repaso de apuntes del ADR 0037 puede leerla.
 
 ### 7. Límites de frecuencia y de recursos
 
-- **Cambios, no flujos.** Un cambio cuenta cuando lleva 5 segundos estable (ajustable por sentido): saltar entre ventanas no genera hechos.
-- **Cada cuánto mira.** Como muy seguido, cada 5 segundos si lee del propio equipo y cada 60 si pregunta a un servicio de red.
-- **Fallos.** Cada consulta tiene un tiempo límite de 10 segundos. Si falla, el sentido espera el doble cada vez, hasta 15 minutos, y su estado pasa a «no se sabe». La app lo enseña. Un fallo de un sentido no para el servidor ni un turno.
+Los aplica el servidor, que es quien llama a `read`:
+
+- **Cada cuánto pregunta.** Como muy seguido, cada 5 segundos a un sentido `local` y cada 60 a uno `network`. Los ajustes de cada sentido pueden espaciarlo, no acortarlo.
+- **Cambios, no flujos.** Solo hay novedad cuando una lectura difiere de la anterior. En un sentido `local`, el cambio cuenta cuando la lectura siguiente lo confirma: saltar entre ventanas no genera hechos.
+- **Fallos.** Cada lectura tiene un tiempo límite de 10 segundos. Tras un fallo, el servidor espera el doble cada vez, hasta 15 minutos. La app lo enseña. Un fallo de un sentido no para el servidor ni un turno.
 - **Coste.** Un sentido no llama a ningún modelo ni usa la tarjeta gráfica. Arranca como mucho un proceso auxiliar, con argumentos fijos, y lo para al pararse. Cada sentido mide en su PR lo que cuesta con la app en reposo; por encima de 50 MB de memoria o del 1 % de un núcleo de media hace falta el sí del dueño.
 - **Dinero.** Ningún sentido usa un servicio de pago sin el sí del dueño.
 
@@ -119,35 +121,35 @@ Reglas comunes:
 Un sentido que sale a la red cumple cuatro reglas:
 
 - **Primero lo local.** Si el dato se puede leer en el propio equipo (si suena algo, por el control de medios del sistema), no se va a la red. Cada paso dice cuál de las dos vías usa y por qué.
-- **Solo hacia fuera.** Peticiones HTTPS a los servidores que el código del sentido lleva escritos. No abre ningún puerto ni recibe avisos de fuera: la regla de escuchar solo en el propio equipo (ADR 0027) no cambia.
+- **Solo hacia fuera.** Peticiones HTTPS a los servidores que el código del sentido lleva escritos. No abre ningún puerto para recibir avisos de fuera: la regla de escuchar solo en el propio equipo (ADR 0027) no cambia.
 - **Solo leer.** Pide al servicio el permiso más pequeño que sirva. Actuar sobre él (pausar la música, escribir en un canal) sería una herramienta: es de IN-8 y pide su propia decisión.
-- **Credenciales.** No viajan por el bus, no se escriben en el registro y no llegan al modelo. Dónde se guarda una credencial que caduca y se renueva lo decide el paso del primer sentido que la necesite: hoy `secrets.env` solo lleva tres claves fijas.
+- **Credenciales.** No viajan por el bus, no se escriben en el registro y no llegan al modelo. Cómo se da de alta una cuenta (algunos servicios piden recibir la respuesta en un puerto del propio equipo, abierto solo ese momento) y dónde se guarda una credencial que caduca y se renueva lo decide el paso del primer sentido que la necesite: hoy `secrets.env` solo lleva tres claves fijas.
 
 ### 9. Configuración
 
 ```yaml
 senses:
-  device:
+  computer:
     enabled: false # todos vienen apagados
-    in_context: true # false: solo para las reglas; no llega a ningún modelo
+    in_context: true # false: solo para callar y para la presencia
+    every_seconds: 5 # opcional; nunca por debajo del mínimo del §7
     # …y los ajustes propios del sentido
 ```
 
 - **Un bloque `senses:` en la raíz** de `config/modules.config.yaml`, validado entero al arrancar, como `initiative`: una clave que no existe o un sentido sin registrar detienen el servidor.
-- **Encender un sentido es aceptar lo que cuenta.** Con `in_context: true`, sus datos pueden entrar en el contexto de un turno y en la pregunta del juicio barato; si contesta el modelo de la nube, salen hacia su proveedor. Con `false` solo sirven para callar y para la presencia.
+- **Encender un sentido es aceptar lo que cuenta.** Con `in_context: true`, sus datos pueden entrar en el contexto de un turno, en la pregunta del juicio barato y en el motivo de un disparo; si contesta el modelo de la nube, salen hacia su proveedor. Con `false` no llegan a ningún modelo: solo sirven para callar y para la presencia, y ese sentido no motiva disparos.
 - **Se encienden solo en el archivo** mientras el bus no tenga token (P-40). Un evento para encenderlos dejaría que cualquier programa del equipo activara, por ejemplo, el del correo.
-- **La app enseña, sin poder cambiarlo,** qué sentidos están encendidos y qué dice cada uno en ese momento.
+- **La app enseña, sin poder cambiarlo,** qué sentidos están encendidos y cómo va cada uno (§10).
 
 ### 10. Eventos
 
-| Evento          | Sentido         | Contenido                                                                 | Cuándo                                    |
-| --------------- | --------------- | ------------------------------------------------------------------------- | ----------------------------------------- |
-| `sense:changed` | core → clientes | El sentido, su estado (`on`, `unknown`, `failing`) y sus datos `internal` | Al cambiar y cuando un cliente se conecta |
+| Evento          | Sentido         | Contenido                                                                      | Cuándo                                    |
+| --------------- | --------------- | ------------------------------------------------------------------------------ | ----------------------------------------- |
+| `sense:changed` | core → clientes | El sentido, su estado (`ok`, `unknown`, `failing`) y, si es `local`, sus datos | Al cambiar y cuando un cliente se conecta |
 
 - **Es solo para enseñarlo.** Nada del servidor lo escucha, así que uno falso solo cambia lo que pinta una pantalla. Queda anotado para la fila de la tabla SEC que estrene SE-1.
-- **Con un modo público puesto, sale sin datos:** solo el sentido y su estado. Es la regla del ADR 0037 §6 para lo que el servidor manda a la app: la ventana puede estar saliendo en un directo.
-- **El texto no viaja por el bus,** ni siquiera para mostrarlo, hasta que tenga token.
-- **Quien se conecte al bus puede leerlo.** Hasta P-40, cualquier programa del propio equipo. No aprende nada que no pueda mirar por su cuenta (qué ventana está delante, si suena algo), pero es una razón más para que el texto y lo que venga de una cuenta de fuera no viajen.
+- **Los datos de un sentido `network` no viajan** hasta que el bus tenga token (P-40): solo su estado. Hasta entonces cualquier programa del propio equipo puede conectarse y leer el bus. Lo de un sentido `local` (qué programa está delante, si suena algo) ya lo puede mirar por su cuenta; lo que viene de una cuenta de fuera, no.
+- **Con un modo público puesto, ninguno lleva datos.** Es la regla del ADR 0037 §6 para lo que el servidor manda a la app: la ventana puede estar saliendo en un directo.
 
 ### 11. Qué queda fuera
 
@@ -163,12 +165,12 @@ senses:
 
 Cada una viaja como nota fechada en el PR del paso que la cumple.
 
-| ADR                                                                                                 | Qué cambia                                                                                               | Paso                      |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------- |
-| [0036](0036-turnos-propios-e-iniciativa.md)                                                         | §3: la confianza sale del tipo del dato; §6: razones nuevas para callar; la tabla gana filas por sentido | SE-1                      |
-| [0036](0036-turnos-propios-e-iniciativa.md) y [0035](0035-avatar-eleccion-de-modelo-en-caliente.md) | La presencia gana «activo en el equipo»                                                                  | SE-1                      |
-| [0037](0037-memoria-con-tipos-y-ambitos.md)                                                         | §6: los sentidos del bloque 4 son privados; los públicos, de D-0                                         | SE-1                      |
-| [0022](0022-shiro-agentic-tools-fs-shell.md)                                                        | Un sentido puede leer de un servicio de red; el HTTP como herramienta sigue cerrado                      | El primer sentido con red |
+| ADR                                                                                                 | Qué cambia                                                                                                                                                                                                | Paso                      |
+| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| [0036](0036-turnos-propios-e-iniciativa.md)                                                         | §3: un sentido de fuera no «emite sus eventos tipados», sino que el servidor le pregunta (§2), y la confianza sale del tipo del dato; §6: razones nuevas para callar; la tabla de disparos gana sus filas | SE-1                      |
+| [0036](0036-turnos-propios-e-iniciativa.md) y [0035](0035-avatar-eleccion-de-modelo-en-caliente.md) | La presencia gana «activo en el equipo»                                                                                                                                                                   | SE-1                      |
+| [0037](0037-memoria-con-tipos-y-ambitos.md)                                                         | §6: los sentidos del bloque 4 son privados; los públicos, de D-0                                                                                                                                          | SE-1                      |
+| [0022](0022-shiro-agentic-tools-fs-shell.md)                                                        | Un sentido puede leer de un servicio de red; el HTTP como herramienta sigue cerrado                                                                                                                       | El primer sentido con red |
 
 Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 
@@ -178,27 +180,28 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 | ------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Fuentes de fuera          | Su ordenador, juegos, domótica, cámaras, correo, Spotify, Discord «y lo que use» | Un módulo por fuente con un contrato común                                                          |
 | Añadir una fuente         | Tiene que ser fácil                                                              | Un archivo, su registro, su bloque de ajustes y sus filas en la tabla                               |
-| Sin sobrecargar el equipo | Por fases                                                                        | Cambios y no flujos, cadencias mínimas, coste medido en cada PR y un tope (§7)                      |
-| Contenido de terceros     | Vuelve al modo limitado                                                          | El texto de fuera no llega al modelo hasta IN-7; la confianza sale del tipo del dato                |
+| Sin sobrecargar el equipo | Por fases                                                                        | El servidor pregunta con una cadencia mínima; coste medido en cada PR y un tope (§7)                |
+| Contenido de terceros     | Vuelve al modo limitado                                                          | Ningún texto de fuera hasta IN-7; la confianza sale del tipo del dato                               |
 | Orden de los sentidos     | Sin preferencia                                                                  | Equipo, avisos, música y Discord, correo y casa (ya en el plan)                                     |
 | Dónde corre               | —                                                                                | En el servidor, no en la ventana; sin ampliar los permisos de Tauri                                 |
 | Qué ve el modelo          | —                                                                                | Lo que el sentido encendido permita con `in_context`; el nombre de programa, de una tabla del dueño |
-| Qué se guarda             | —                                                                                | El último estado, en memoria; ningún historial                                                      |
+| Qué se guarda             | —                                                                                | La última lectura, en memoria; ningún historial propio                                              |
 | Red                       | —                                                                                | Solo leer, solo hacia fuera y primero lo local                                                      |
 | Quién los enciende        | —                                                                                | El dueño, en el archivo, hasta que el bus tenga token                                               |
 
 ### Preguntas para el dueño
 
-1. **Lo que cuenta un sentido encendido, ¿puede leerlo el modelo de la nube?** Se propone que sí, con `in_context: false` para dejar un sentido solo en las reglas.
+1. **Lo que cuenta un sentido encendido, ¿puede leerlo el modelo de la nube?** Se propone que sí, con `in_context: false` para dejar un sentido solo en las reglas. Lo que Shiro conteste citándolo queda en su memoria privada.
 2. **El nombre del programa.** Se propone decir solo los de una tabla del dueño y llamar «otro programa» al resto.
-3. **El texto de fuera** (qué canción suena). Se propone que espere a IN-7 y P-33; hasta entonces la música solo dice si suena.
+3. **El texto de fuera** (qué canción suena). Se propone que no exista hasta IN-7 y P-33; hasta entonces la música solo dice si suena.
 4. **Encender un sentido.** Se propone que solo se pueda en el archivo hasta que el bus tenga token.
 5. **Dónde corre el sentido del equipo.** Se propone el servidor, con lo que SE-1 deja de pedir P-22.
 
 ## Alternativas consideradas
 
 - **El sentido en la ventana (un plugin de Tauri en Rust).** Sus hechos llegarían por el bus, donde cualquier cliente puede suplantarlos; no funcionaría con el servidor de desarrollo y un navegador; y ampliaría los permisos de Tauri, que P-22 quiere recortar.
-- **Que cada sentido emita eventos y los módulos los escuchen**, como pide el ADR 0001 para todo lo demás. Es lo natural, pero hasta que haya una lista cerrada de lo que un cliente puede mandar (P-39) no se sabe quién emite. Se podrá revisar cuando exista; mientras, quien necesita un hecho lo pregunta, como ya se hace con la presencia.
+- **Que cada sentido emita eventos y los módulos los escuchen**, como pide el ADR 0001 para todo lo demás y como preveía el ADR 0036 §3. Es lo natural, pero hasta que haya una lista cerrada de lo que un cliente puede mandar (P-39) no se sabe quién emite. Se podrá revisar cuando exista; mientras, quien necesita un hecho lo pregunta, como ya se hace con la presencia.
+- **Que el sentido avise cuando quiera, en vez de que el servidor le pregunte.** Encaja mejor con una fuente que ya manda cambios, pero entonces la cadencia, el tiempo límite y la espera tras un fallo dependen de que cada sentido los cumpla. Preguntando, los pone el servidor una vez.
 - **Que cada sentido declare su `trust`.** Un descuido etiquetaría texto de fuera como interno. Sacarlo del tipo hace que ese error no se pueda escribir.
 - **Dejar entrar ya el texto de fuera como dato delimitado**, como el texto de un recordatorio. Aquel lo escribió el modelo a petición del dueño; el título de una canción lo escribió un desconocido, y sin P-33 el contexto no separa datos de instrucciones.
 - **Una herramienta de red para el modelo**, para que Shiro pregunte ella misma qué suena. Abre lo que el ADR 0022 dejó cerrado, cuesta una vuelta de herramienta por cada mirada y pone al modelo a elegir direcciones.
@@ -209,7 +212,7 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 
 ### Positivas
 
-- Shiro puede saber qué tiene delante el dueño y si está, sin que otro programa pueda hacérselo creer por el bus.
+- Lo que cuentan los sentidos no se puede falsear desde el bus.
 - Añadir una fuente es mecánico y no toca el módulo de iniciativa más que para sus disparos.
 - La frontera con el contenido de terceros queda en un solo sitio, el tipo del dato, y coincide con la del ADR 0036.
 - Un sentido roto o lento se queda en «no se sabe» y nada más.
@@ -218,10 +221,11 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 ### Negativas / Riesgos
 
 - **Lo más vistoso tarda.** Comentar la canción que suena, o el correo, espera a IN-7 y P-33. Hasta entonces la música solo sirve para callar o para saber que suena.
-- **Lo que un sentido cuenta sale del equipo** cuando contesta el modelo de la nube. Viene apagado y con un ajuste para dejarlo en local, pero el valor de partida propuesto lo deja salir.
+- **Lo que un sentido cuenta sale del equipo** cuando contesta el modelo de la nube. Viene apagado y con un ajuste para que no llegue a ningún modelo, pero el valor de partida propuesto lo deja salir.
+- **Queda rastro en la memoria.** No hay historial de hechos, pero lo que Shiro diga de ellos se guarda como cualquier respuesta suya, y el repaso de apuntes (SEC-20) puede mandarlo al proveedor.
 - **Se aparta del ADR 0001** en un punto: los hechos se preguntan a un objeto, no se escuchan en el bus. Es deuda hasta P-39.
 - **La tabla de programas hay que mantenerla.** Con una tabla corta, casi todo será «otro programa».
-- **Mirar el equipo cada pocos segundos cuesta algo** en un portátil que ya va justo. El tope del §7 es una cifra sin medir.
+- **Preguntar al equipo cada pocos segundos cuesta algo** en un portátil que ya va justo. El tope del §7 es una cifra sin medir.
 - **Encender un sentido obliga a editar un archivo y reiniciar** hasta que el bus tenga token.
 
 ### Neutrales
@@ -233,10 +237,10 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 ## Notas de implementación
 
 - **Contrato y tipos:** `packages/core/src/interfaces/ISense.ts` y `packages/core/src/types/senses.ts`; el esquema de ajustes, junto al de `initiative`.
-- **El objeto de estado:** en `packages/core-host/src/senses/`, cableado en `bootstrap.ts` como la presencia. Aplica la validación, la estabilidad, la caducidad y la espera tras un fallo, para que cada sentido no las repita.
+- **El objeto de estado:** en `packages/core-host/src/senses/`, cableado en `bootstrap.ts` como la presencia. Es quien llama a `read` y aplica la validación, la cadencia, el tiempo límite y la espera tras un fallo, una vez para todos.
 - **Los cuatro usos:** las razones para callar, en `spontaneous-rules.ts`; la presencia, en `presence-tracker.ts`; la línea de contexto, donde hoy se añaden la fecha y la hora; los disparos, en `turn.ts` y `triggers.ts`.
-- **Tests:** un sentido de mentira y una batería común que todo sentido tiene que pasar (no informa tras `stop`, respeta su declaración, un fallo no sale de él).
-- **SE-1** elige cómo leer el programa que está delante en Windows (un proceso auxiliar de larga vida o una biblioteca de llamadas nativas) midiendo las dos frente al tope del §7. Lee cuánto hace de la última pulsación o movimiento, nunca qué se pulsó.
+- **Tests:** un sentido de mentira y una batería común que todo sentido tiene que pasar (lo que devuelve respeta su declaración, `read` obedece la señal y nada queda vivo tras `stop`).
+- **SE-1** elige cómo leer el programa que está delante en Windows (un proceso auxiliar de larga vida o una biblioteca de llamadas nativas) midiendo las dos frente al tope del §7. Lee cuánto hace de la última pulsación o movimiento, nunca qué se pulsó. Trae sus tests de contrato: el proceso auxiliar se lanza con argumentos fijos, sin nada que venga de fuera, y ningún evento de un cliente cambia un hecho.
 
 ## Referencias
 
@@ -248,4 +252,4 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 - [ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md): presencia y modos de actividad.
 - [ADR 0036](0036-turnos-propios-e-iniciativa.md): sentidos, disparos y cuándo calla.
 - [ADR 0037](0037-memoria-con-tipos-y-ambitos.md): ámbitos privado y público.
-- [Revisión de seguridad](../security-review-2026-07.md): filas SEC-01, SEC-17 y SEC-19.
+- [Revisión de seguridad](../security-review-2026-07.md): filas SEC-01, SEC-17, SEC-19 y SEC-20.
