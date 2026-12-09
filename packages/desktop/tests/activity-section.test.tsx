@@ -18,8 +18,8 @@ function setup(activity: ActivitySectionProps['activity'], connected = true) {
   const view = render(<ActivitySection bus={bus} connected={connected} activity={activity} />);
   return {
     requests,
-    update(next: ActivitySectionProps['activity']) {
-      view.rerender(<ActivitySection bus={bus} connected={connected} activity={next} />);
+    update(next: ActivitySectionProps['activity'], nextConnected = connected) {
+      view.rerender(<ActivitySection bus={bus} connected={nextConnected} activity={next} />);
     },
   };
 }
@@ -69,4 +69,83 @@ it('de un modo que no conoce no marca ninguno, pero dice si es público', () => 
   setup({ mode: null, scope: 'public' });
   expect(screen.queryByRole('radio', { checked: true })).toBeNull();
   expect(screen.getByRole('status').textContent).toBe(PUBLIC_NOTICE);
+});
+
+it('con un modo público, cambiar de modo pide confirmación antes de pedirlo', () => {
+  const { requests } = setup({ mode: 'streaming', scope: 'public' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Nada especial' }));
+  expect(requests).toEqual([]);
+  expect(screen.getByRole('radio', { name: 'En directo', checked: true })).toBeDefined();
+  const dialog = within(screen.getByRole('alertdialog', { name: 'Vas a quitar «En directo».' }));
+  expect(dialog.getByText(/tu conversación privada vuelve a la pantalla/)).toBeDefined();
+  // El foco va a lo que no cambia nada.
+  expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Cancelar' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Cambiar a «Nada especial»' }));
+  expect(requests).toEqual([{ action: 'activity', activity: 'none', userId: 'me' }]);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it('cancelar la confirmación, o cerrarla con Escape, no pide nada', () => {
+  const { requests } = setup({ mode: 'streaming', scope: 'public' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Jugando' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Nada especial' }));
+  fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(requests).toEqual([]);
+  expect(screen.getByRole('radio', { name: 'En directo', checked: true })).toBeDefined();
+});
+
+it('la confirmación se retira si el servidor anuncia otra cosa, y no vuelve sola', () => {
+  const { requests, update } = setup({ mode: 'streaming', scope: 'public' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Nada especial' }));
+  expect(screen.getByRole('alertdialog')).toBeDefined();
+  update({ mode: 'none', scope: 'private' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  update({ mode: 'streaming', scope: 'public' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(requests).toEqual([]);
+});
+
+it('de un modo público que no conoce también pregunta antes de quitarlo', () => {
+  const { requests } = setup({ mode: null, scope: 'public' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Jugando' }));
+  expect(requests).toEqual([]);
+  const dialog = within(screen.getByRole('alertdialog', { name: 'Vas a quitar el modo público.' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Cambiar a «Jugando»' }));
+  expect(requests).toEqual([{ action: 'activity', activity: 'gaming', userId: 'me' }]);
+});
+
+it('con la confirmación abierta, elegir otra opción cambia el destino y devuelve el foco a «Cancelar»', () => {
+  const { requests } = setup({ mode: 'streaming', scope: 'public' });
+  fireEvent.click(screen.getByRole('radio', { name: 'Nada especial' }));
+  const gaming = screen.getByRole('radio', { name: 'Jugando' });
+  // Un clic de verdad deja el foco en la opción.
+  gaming.focus();
+  fireEvent.click(gaming);
+  const dialog = within(screen.getByRole('alertdialog'));
+  expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Cancelar' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Cambiar a «Jugando»' }));
+  expect(requests).toEqual([{ action: 'activity', activity: 'gaming', userId: 'me' }]);
+});
+
+it('al cerrar la confirmación, el foco vuelve a la opción que la abrió', () => {
+  setup({ mode: 'streaming', scope: 'public' });
+  const none = screen.getByRole('radio', { name: 'Nada especial' });
+  fireEvent.click(none);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+  expect(document.activeElement).toBe(none);
+});
+
+it('la confirmación se olvida si se cae la conexión, y no reaparece al volver', () => {
+  const activity: ActivitySectionProps['activity'] = { mode: 'streaming', scope: 'public' };
+  const { requests, update } = setup(activity);
+  fireEvent.click(screen.getByRole('radio', { name: 'Nada especial' }));
+  update(activity, false);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  // El mismo anuncio: el servidor no dijo nada nuevo al reconectar.
+  update(activity, true);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(requests).toEqual([]);
 });

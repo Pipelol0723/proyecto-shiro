@@ -9,9 +9,13 @@
  *
  * Qué modos son públicos lo decide la configuración del servidor: la app solo
  * sabe el ámbito del modo puesto, y es lo que explica.
+ *
+ * Con un modo público puesto, elegir otro pide antes una confirmación: salir
+ * de lo público vuelve a enseñar la conversación privada, y eso no se hace
+ * con un clic suelto. El foco va a «Cancelar», como al vaciar la memoria.
  */
 
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   ACTIVITY_MODES,
   type ActivityMode,
@@ -41,9 +45,41 @@ export interface ActivitySectionProps {
   activity: CompanionState['activity'];
 }
 
+/** El modo que espera un sí, y el anuncio del servidor con el que se preguntó. */
+interface PendingLeave {
+  mode: ActivityMode;
+  asked: NonNullable<CompanionState['activity']>;
+}
+
 export function ActivitySection({ bus, connected, activity }: ActivitySectionProps): JSX.Element {
   const groupId = useId();
   const disabled = !connected || activity === null;
+  const [pending, setPending] = useState<PendingLeave | null>(null);
+  // La pregunta vale solo para el anuncio con el que se hizo y mientras hay
+  // conexión: si el servidor anuncia otra cosa (otro cliente cambió el modo) o
+  // la conexión se cae, se olvida y no vuelve sola.
+  const asking = pending !== null && !disabled && pending.asked === activity ? pending : null;
+  if (pending !== null && asking === null) setPending(null);
+  const cancel = useRef<HTMLButtonElement | null>(null);
+  // La opción que abrió la confirmación: al cerrarse, el foco vuelve a ella en
+  // vez de perderse.
+  const opener = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (asking !== null) {
+      // El foco va a lo que no cambia nada, también al elegir otra opción con
+      // la confirmación ya abierta.
+      cancel.current?.focus();
+      return;
+    }
+    const active = document.activeElement;
+    if (active === null || active === document.body) opener.current?.focus();
+  }, [asking]);
+
+  const request = (mode: ActivityMode): void => {
+    void bus.emit('presence:set', { action: 'activity', activity: mode, userId: LOCAL_USER_ID });
+  };
+  const titleId = `${groupId}-leave-title`;
+  const bodyId = `${groupId}-leave-body`;
 
   return (
     <div className={styles.section}>
@@ -68,13 +104,14 @@ export function ActivitySection({ bus, connected, activity }: ActivitySectionPro
                 checked={activity?.mode === mode}
                 aria-labelledby={labelId}
                 aria-describedby={descriptionId}
-                onChange={() => {
+                onChange={(event) => {
                   if (disabled) return;
-                  void bus.emit('presence:set', {
-                    action: 'activity',
-                    activity: mode,
-                    userId: LOCAL_USER_ID,
-                  });
+                  if (activity.scope === 'public') {
+                    opener.current = event.currentTarget;
+                    setPending({ mode, asked: activity });
+                    return;
+                  }
+                  request(mode);
                 }}
               />
               <span>
@@ -87,6 +124,51 @@ export function ActivitySection({ bus, connected, activity }: ActivitySectionPro
           );
         })}
       </fieldset>
+
+      {asking !== null && (
+        <div
+          className={styles.memoryConfirm}
+          role="alertdialog"
+          aria-labelledby={titleId}
+          aria-describedby={bodyId}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            // Que no llegue al atajo global de Escape.
+            event.stopPropagation();
+            setPending(null);
+          }}
+        >
+          <p id={titleId} className={styles.memoryConfirmTitle}>
+            {asking.asked.mode
+              ? `Vas a quitar «${MODE_COPY[asking.asked.mode].label}».`
+              : 'Vas a quitar el modo público.'}
+          </p>
+          <p id={bodyId} className={styles.degraded}>
+            Si el modo que pones no es público, tu conversación privada vuelve a la pantalla: quien
+            te esté viendo la verá.
+          </p>
+          <div className={styles.memoryActions}>
+            <button
+              ref={cancel}
+              type="button"
+              className={styles.memoryButton}
+              onClick={() => setPending(null)}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className={styles.memoryDanger}
+              onClick={() => {
+                setPending(null);
+                request(asking.mode);
+              }}
+            >
+              Cambiar a «{MODE_COPY[asking.mode].label}»
+            </button>
+          </div>
+        </div>
+      )}
 
       {connected && activity === null && (
         <p className={styles.degraded} role="status">

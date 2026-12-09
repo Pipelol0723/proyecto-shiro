@@ -842,8 +842,9 @@ etiqueta de la cabecera
 - Al ponerlo, el servidor corta primero lo privado que esté en marcha, y la
   app vacía el chat, deja de enseñar los apuntes y calla la voz. Al
   quitarlo vuelve tu conversación privada, con lo público dentro: en
-  privado Shiro sí recuerda lo que se dijo en público. **Quitarlo no pide
-  confirmación:** si retransmites la pantalla, no lo quites en directo.
+  privado Shiro sí recuerda lo que se dijo en público. **Quitarlo pide
+  confirmación**, porque vuelve a enseñar tu conversación privada: si
+  retransmites la pantalla, no lo quites en directo.
 - El modo se guarda: si cierras Shiro en directo, arranca en directo.
 - Qué modos son públicos se elige en `modules.memory.config.public.modes`
   (de partida, solo `streaming`).
