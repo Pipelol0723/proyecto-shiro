@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { MemoryEntry, Note, OccasionKind } from '@proyecto-shiro/core';
+import type {
+  MemoryEntry,
+  MomentKind,
+  Note,
+  OccasionKind,
+  ProposalKind,
+} from '@proyecto-shiro/core';
 import {
   formatOwnTurn,
   lastOwnComments,
@@ -57,7 +63,9 @@ describe('motivo con apunte', () => {
     ['return', 'return', 'return'],
     [{ occasion: 'greeting', note }, 'topic', 'greeting'],
     [{ occasion: 'silence', note: { ...note, kind: 'date' } }, 'date', 'silence'],
-  ] satisfies [Motive, string, OccasionKind][])(
+    ['opinion', 'opinion', 'opinion'],
+    ['improve', 'improve', 'improve'],
+  ] satisfies [Motive, string, MomentKind][])(
     'distingue el disparo %j de su ocasión',
     (motive, kind, occasion) => {
       expect(motiveKind(motive)).toBe(kind);
@@ -110,6 +118,53 @@ describe('motivo con apunte', () => {
         '- Si hablas, sé breve, saca solo ese apunte con tus palabras y no repitas lo que ya dijiste por tu cuenta.',
       ].join('\n'),
     );
+  });
+});
+
+describe('propuestas (IN-9)', () => {
+  const brief = '- Si hablas, sé breve y no repitas lo que ya dijiste por tu cuenta.';
+
+  it.each<[ProposalKind, string, string[]]>([
+    [
+      'opinion',
+      'la conversación se ha parado hace unos minutos',
+      [
+        '- Si sobre lo último que se habló tienes algo tuyo que decir (una opinión, algo en lo que no estás de acuerdo o una propuesta), dilo.',
+        '- Si no tienes nada tuyo que añadir, calla: responde con "silent" en true y deja "text" vacío.',
+        '- Si hablas, sé breve, no resumas lo ya dicho y no repitas lo que ya dijiste por tu cuenta.',
+      ],
+    ],
+    [
+      'break',
+      'el usuario lleva mucho rato seguido con la app a la vista, sin un descanso',
+      [
+        '- Proponle un descanso, a tu manera y sin sermonear.',
+        '- Si no viene a cuento, o ya se lo propusiste hace poco, calla: responde con "silent" en true y deja "text" vacío.',
+        brief,
+      ],
+    ],
+    [
+      'improve',
+      'varias de tus respuestas al usuario han fallado últimamente',
+      [
+        '- Dilo y propón, solo de palabra, mirar qué está fallando. Tú no puedes arreglarlo ni empezar nada: mejorarte lo decide y lo arranca el usuario.',
+        '- Si ya se habló de esos fallos, calla: responde con "silent" en true y deja "text" vacío.',
+        brief,
+      ],
+    ],
+  ])('dice qué se le pide en %s', (kind, reason, guide) => {
+    expect(formatOwnTurn({ motive: kind, ownComments: ['Buenos días'], today })).toBe(
+      [
+        heading,
+        `- Motivo: ${reason}.`,
+        '- Lo último que dijiste por tu cuenta: «Buenos días».',
+        ...guide,
+      ].join('\n'),
+    );
+  });
+
+  it('no añade la línea de comentarios si no hay ninguno', () => {
+    expect(formatOwnTurn({ motive: 'break', ownComments: [], today }).split('\n')).toHaveLength(5);
   });
 });
 

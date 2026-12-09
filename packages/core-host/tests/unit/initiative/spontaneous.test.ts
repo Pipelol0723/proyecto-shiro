@@ -432,6 +432,66 @@ describe('intento por un apunte', () => {
   );
 });
 
+describe('propuestas (IN-9)', () => {
+  it.each([true, false])(
+    'consulta el juicio antes de opinar y actúa si el veredicto es %s',
+    async (yes) => {
+      const { start, ownTurn, judge, notes, store } = setup();
+      judge.ask.mockResolvedValue(yes);
+      const spontaneous = start(true, true);
+      await expect(spontaneous.attempt('opinion')).resolves.toEqual(
+        yes ? replied : { opened: false, reason: 'judge' },
+      );
+      expect(judge.ask.mock.calls).toEqual([['opinion']]);
+      expect(judge.verdict).not.toHaveBeenCalled();
+      expect(notes.pick).not.toHaveBeenCalled();
+      expect(ownTurn.mock.calls).toEqual(yes ? [['opinion']] : []);
+      expect(store.recordAttemptEnd.mock.calls).toEqual([[startTime]]);
+    },
+  );
+
+  it('descarta la opinión si el dueño dice algo mientras se espera el juicio', async () => {
+    const { start, accept, ownTurn, judge } = setup();
+    judge.ask.mockImplementationOnce(async () => {
+      await accept('user');
+      return true;
+    });
+    await expect(start().attempt('opinion')).resolves.toEqual({ opened: false, reason: 'stale' });
+    expect(ownTurn).not.toHaveBeenCalled();
+  });
+
+  it.each(['break', 'improve'] as const)(
+    'propone %s sin juicio y sin sacar ningún apunte',
+    async (kind) => {
+      const { start, ownTurn, judge, notes, store } = setup();
+      const spontaneous = start(true, true);
+      await expect(spontaneous.attempt(kind)).resolves.toEqual(replied);
+      expect(judge.ask).not.toHaveBeenCalled();
+      expect(judge.verdict).not.toHaveBeenCalled();
+      expect(notes.pick).not.toHaveBeenCalled();
+      expect(ownTurn.mock.calls).toEqual([[kind]]);
+      expect(store.setUnanswered).toHaveBeenCalledWith(1);
+      expect(spontaneous.check(kind)).toBe('interval');
+    },
+  );
+
+  it.each(['opinion', 'break', 'improve'] as const)(
+    'no intenta %s si su interruptor está apagado',
+    async (kind) => {
+      const { start, regulation, ownTurn, judge } = setup();
+      regulation.mockReturnValue(regulate('normal', { kinds: { [kind]: false } }));
+      const spontaneous = start();
+      expect(spontaneous.check(kind)).toBe('regulator');
+      await expect(spontaneous.attempt(kind)).resolves.toEqual({
+        opened: false,
+        reason: 'regulator',
+      });
+      expect(judge.ask).not.toHaveBeenCalled();
+      expect(ownTurn).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('pacing', () => {
   it('solo pone la cuenta a cero con un turno del dueño y si hace falta', async () => {
     const { start, accept, store } = setup();

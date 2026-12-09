@@ -257,6 +257,36 @@ describe('turno por un apunte', () => {
   );
 });
 
+describe('turno por una propuesta (IN-9)', () => {
+  it.each([
+    ['opinion', 'clock', 'tienes algo tuyo que decir'],
+    ['break', 'app', 'Proponle un descanso'],
+    ['improve', 'app', 'solo de palabra'],
+  ] as const)(
+    'abre un turno de %s con su disparo y con lo que se le pide',
+    async (kind, sense, asked) => {
+      const ctx = setup({ regulation: () => ({ level: 'normal', kinds: new Set([kind]) }) });
+      const trigger = { kind, sense };
+
+      await expect(ctx.attempt(kind)).resolves.toMatchObject({ opened: true, outcome: 'replied' });
+
+      expect(ctx.responded.mock.calls[0]?.[0].trigger).toEqual(trigger);
+      expect(ctx.save.mock.calls[0]?.[0].metadata?.trigger).toEqual(trigger);
+      const context = ctx.llmCloud.requests[0]?.context;
+      expect(context).toContain(asked);
+      expect(context).not.toContain('undefined');
+      expect(context).not.toContain('- Tu apunte:');
+    },
+  );
+
+  it('no abre una propuesta que el regulador no admite', async () => {
+    const ctx = setup();
+
+    await expect(ctx.attempt('break')).resolves.toEqual({ opened: false, reason: 'regulator' });
+    expect(ctx.accepted).not.toHaveBeenCalled();
+  });
+});
+
 describe('entrada del turno propio', () => {
   it.each([
     { reason: 'regulator', enabled: false, cap: 'reached', clients: 0 },

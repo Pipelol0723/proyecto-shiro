@@ -7,6 +7,8 @@ import {
   isYes,
   JUDGE_NOTE_PROMPT,
   JUDGE_NOTE_SYSTEM_PROMPT,
+  JUDGE_OPINION_PROMPT,
+  JUDGE_OPINION_SYSTEM_PROMPT,
   JUDGE_PROMPT,
   JUDGE_SYSTEM_PROMPT,
   type JudgeOptions,
@@ -117,6 +119,21 @@ describe('veredicto', () => {
     await expect(aborted).resolves.toBe('unavailable');
     await expect(ctx.judge.verdict('silence')).resolves.toBe('unavailable');
     second.resolve({ text: 'sí' });
+  });
+
+  it('para opinar pregunta si tiene algo propio que decir, y para el silencio, lo de siempre', async () => {
+    const ctx = setup();
+    await expect(ctx.judge.verdict('opinion')).resolves.toBe('yes');
+    await expect(ctx.judge.verdict('silence')).resolves.toBe('yes');
+    expect(ctx.llmLocal.requests).toMatchObject([
+      { text: JUDGE_OPINION_PROMPT, systemPrompt: JUDGE_OPINION_SYSTEM_PROMPT },
+      { text: JUDGE_PROMPT, systemPrompt: JUDGE_SYSTEM_PROMPT },
+    ]);
+    expect(JUDGE_OPINION_PROMPT).not.toBe(JUDGE_PROMPT);
+    expect(ctx.llmLocal.requests[0]?.context).toContain(
+      '- Motivo: la conversación se ha parado hace unos minutos.',
+    );
+    expect(ctx.debug).toHaveBeenCalledWith(expect.any(String), { kind: 'opinion', yes: true });
   });
 
   it('pregunta por el apunte y no deja su texto en el log', async () => {
