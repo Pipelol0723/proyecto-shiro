@@ -340,6 +340,7 @@ describe('opinar', () => {
 
   it.each([
     [14, [['opinion']]],
+    [20, []],
     [21, []],
   ])('evalúa la pausa al volver a los %i minutos', async (minutes, calls) => {
     const { attempt, bus, setVisible, tickAfter } = setupInFront();
@@ -404,6 +405,15 @@ describe('descanso', () => {
     expect(attempt.mock.calls).toEqual(calls);
   });
 
+  it('reinicia la cuenta si el reloj retrocede', () => {
+    const { attempt, tickAfter, tickUpTo116 } = setupBreak();
+    tickUpTo116();
+    tickAfter(-1);
+    tickAfter(4);
+    tickAfter(4);
+    expect(attempt).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['mantiene pendiente el descanso mientras una regla lo impide', true, [['break']]],
     ['omite el descanso si el regulador lo desactiva', false, []],
@@ -427,15 +437,23 @@ describe('mejora propia', () => {
     await fail(bus, 'c');
     tickAfter(1);
     expect(attempt.mock.calls).toEqual([['improve']]);
+    // El mismo turno falla después en local: no vuelve a contar.
+    for (const id of ['c', 'd', 'e']) await fail(bus, id);
     tickAfter(1);
     expect(attempt).toHaveBeenCalledTimes(1);
+    await fail(bus, 'f');
+    tickAfter(1);
+    expect(attempt).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['duplicado', 'sin forma'])('ignora un fallo %s', async (scenario) => {
+  it.each([
+    ['duplicado', { turnId: 'a' }],
+    ['sin forma', undefined],
+    ['con un turnId que no es texto', { turnId: 5 }],
+  ])('ignora un fallo %s', async (_name, payload) => {
     const { attempt, bus, busError, tickAfter } = setupInFront();
     await fail(bus, 'a');
-    if (scenario === 'duplicado') await fail(bus, 'a');
-    else await bus.emit('llm:failed', undefined as unknown as EventMap['llm:failed']);
+    await bus.emit('llm:failed', payload as unknown as EventMap['llm:failed']);
     await fail(bus, 'b');
     tickAfter(1);
     expect(busError).not.toHaveBeenCalled();
@@ -461,12 +479,15 @@ describe('mejora propia', () => {
     expect(attempt.mock.calls).toEqual([['improve']]);
   });
 
-  it('da prioridad a la mejora cuando también toca opinar', async () => {
+  it('si coinciden, sale primero la mejora, después el descanso y después opinar', async () => {
     const { attempt, bus, tickAfter } = setupInFront();
+    for (let elapsed = 4; elapsed <= 108; elapsed += 4) tickAfter(4);
     await reply(bus);
+    for (const minutes of [4, 4]) tickAfter(minutes);
     for (const id of ['a', 'b', 'c']) await fail(bus, id);
-    tickAfter(10);
-    expect(attempt.mock.calls).toEqual([['improve']]);
+    // A los 120 minutos tocan los tres a la vez: sale uno por vuelta.
+    for (const minutes of [4, 1, 1]) tickAfter(minutes);
+    expect(attempt.mock.calls).toEqual([['improve'], ['break'], ['opinion']]);
   });
 });
 

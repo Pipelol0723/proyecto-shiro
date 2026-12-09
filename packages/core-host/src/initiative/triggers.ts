@@ -12,7 +12,7 @@
  *   pierde si el dueño tarda el doble en estar delante.
  * - `break` sale cuando el dueño lleva mucho rato seguido delante (120
  *   minutos). Una ausencia de 5 minutos o más reinicia la cuenta, y
- *   proponerlo, también.
+ *   proponerlo, también. La cuenta corre aunque la iniciativa esté apagada.
  * - `improve` sale cuando en la última hora han fallado varios turnos (3).
  *   Un turno que falla en la nube y después en local cuenta una vez.
  *
