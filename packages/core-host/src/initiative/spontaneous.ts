@@ -12,15 +12,21 @@
  *
  * Solo hay un intento a la vez. Un apunte que no pudo decirse sigue abierto
  * y se vuelve a mirar en la siguiente ocasión.
+ *
+ * Una propuesta (opinar, proponer un descanso o una mejora propia, IN-9) pasa
+ * por las mismas reglas, pero en ella no sale ningún apunte: los apuntes solo
+ * salen en una ocasión. Opinar pasa además por el juicio, como el silencio.
  */
 
-import type {
-  ActivityMode,
-  EventMap,
-  IEventBus,
-  Logger,
-  OccasionKind,
-  TurnOutcome,
+import {
+  OCCASION_KINDS,
+  type ActivityMode,
+  type EventMap,
+  type IEventBus,
+  type Logger,
+  type MomentKind,
+  type OccasionKind,
+  type TurnOutcome,
 } from '@proyecto-shiro/core';
 import type { InitiativePacing, InitiativeStore } from '@proyecto-shiro/core/node';
 import type { NoteRaiser } from '../notes/note-raiser.js';
@@ -32,7 +38,11 @@ import type { Motive } from './own-turn-context.js';
 import type { Regulation } from './regulator.js';
 import { spontaneousBlock, type SpontaneousBlock } from './spontaneous-rules.js';
 
-const JUDGED_KINDS: ReadonlySet<OccasionKind> = new Set(['silence']);
+const JUDGED_KINDS: ReadonlySet<MomentKind> = new Set(['silence', 'opinion']);
+
+function isOccasion(moment: MomentKind): moment is OccasionKind {
+  return OCCASION_KINDS.some((kind) => kind === moment);
+}
 
 /**
  * Por qué un disparo espontáneo no llegó a abrir turno. A los motivos del
@@ -75,9 +85,9 @@ export interface Spontaneous {
    * Lo que impide ahora mismo un intento de ese tipo, sin efectos ni log:
    * regulador, tope, cola y reglas 4 a 8. `undefined` si nada lo impide.
    */
-  check(kind: OccasionKind): SpontaneousSkip | undefined;
+  check(kind: MomentKind): SpontaneousSkip | undefined;
   /** Intenta decir algo por un disparo. Resuelve cuando acaba; no rechaza. */
-  attempt(kind: OccasionKind): Promise<SpontaneousResult>;
+  attempt(kind: MomentKind): Promise<SpontaneousResult>;
   /** Las cuentas de las reglas 7 y 8 (una copia). */
   pacing(): InitiativePacing;
   dispose(): void;
@@ -134,7 +144,7 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     if (pacing.unanswered !== 0) setUnanswered(0);
   });
 
-  function checkRules(kind: OccasionKind): SpontaneousSkip | undefined {
+  function checkRules(kind: MomentKind): SpontaneousSkip | undefined {
     const { kinds, minIntervalMs = 0 } = regulation();
     if (!kinds.has(kind)) return 'regulator';
     const cap = capStatus();
@@ -151,21 +161,23 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     });
   }
 
-  function check(kind: OccasionKind): SpontaneousSkip | undefined {
+  function check(kind: MomentKind): SpontaneousSkip | undefined {
     return running ? 'running' : checkRules(kind);
   }
 
-  function skip(kind: OccasionKind, reason: SpontaneousSkip): SpontaneousResult {
+  function skip(kind: MomentKind, reason: SpontaneousSkip): SpontaneousResult {
     logger.debug('el disparo espontáneo no abre turno', { kind, reason });
     return { opened: false, reason };
   }
 
-  async function openTurn(occasion: OccasionKind): Promise<SpontaneousResult> {
+  async function openTurn(moment: MomentKind): Promise<SpontaneousResult> {
     let counted = false;
-    let motive: Motive = occasion;
+    let motive: Motive = moment;
     try {
-      const note = notes?.pick(regulation().kinds);
-      if (notes !== undefined && note !== undefined) {
+      // Un apunte solo sale en una ocasión: en una propuesta ni se busca.
+      const occasion = isOccasion(moment) ? moment : undefined;
+      const note = occasion === undefined ? undefined : notes?.pick(regulation().kinds);
+      if (notes !== undefined && occasion !== undefined && note !== undefined) {
         counted = true;
         const verdict = await judge.verdict({ occasion, note });
         if (verdict === 'no') {
@@ -183,12 +195,12 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
         } else if (JUDGED_KINDS.has(occasion)) {
           return { opened: false, reason: 'judge' };
         }
-      } else if (JUDGED_KINDS.has(occasion)) {
+      } else if (JUDGED_KINDS.has(moment)) {
         counted = true;
-        if (!(await judge.ask(occasion))) return { opened: false, reason: 'judge' };
+        if (!(await judge.ask(moment))) return { opened: false, reason: 'judge' };
         // Durante el juicio el dueño pudo hablar, ponerse a escribir o irse.
         if (ownerSpoke) return { opened: false, reason: 'stale' };
-        const reason = checkRules(occasion);
+        const reason = checkRules(moment);
         if (reason !== undefined) return { opened: false, reason };
       }
 
@@ -203,7 +215,7 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     }
   }
 
-  async function attempt(kind: OccasionKind): Promise<SpontaneousResult> {
+  async function attempt(kind: MomentKind): Promise<SpontaneousResult> {
     try {
       const reason = check(kind);
       if (reason !== undefined) return skip(kind, reason);

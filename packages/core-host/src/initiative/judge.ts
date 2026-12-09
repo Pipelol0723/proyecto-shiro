@@ -9,7 +9,8 @@
  * - No lleva el prompt del personaje ni la opción de callar: solo sí o no.
  * - Su gasto se anota a nombre de Shiro, también si la respuesta llega tarde.
  *
- * Quien llama decide qué motivos lo necesitan (el silencio y los apuntes).
+ * Quien llama decide qué motivos lo necesitan (el silencio, los apuntes y
+ * opinar, que lleva su propia pregunta).
  * Con `local`, el modelo local debe estar en marcha: si no contesta, Shiro no
  * comenta el silencio y queda un aviso en el log.
  */
@@ -41,6 +42,26 @@ export const JUDGE_NOTE_SYSTEM_PROMPT =
   'Contesta en "text" solo «sí» o «no». Ante la duda, «no».';
 export const JUDGE_NOTE_PROMPT =
   '¿Sigue viniendo a cuento que Shiro saque ahora ese apunte por su cuenta?';
+
+export const JUDGE_OPINION_SYSTEM_PROMPT =
+  'Decides si Shiro, una compañera de IA con voz, da ahora por su cuenta su opinión sobre lo último que habló con el usuario: nadie le ha escrito y la conversación se paró hace unos minutos. ' +
+  'Mira el contexto: de qué se hablaba, cómo quedó y lo último que dijo por su cuenta. ' +
+  'Di que sí solo si queda algo que Shiro pueda opinar, discutir o proponer y que todavía no se dijo. ' +
+  'Di que no si la conversación quedó cerrada, si fue un trámite o si Shiro ya dio su opinión. ' +
+  'Contesta en "text" solo «sí» o «no». Ante la duda, «no».';
+export const JUDGE_OPINION_PROMPT =
+  '¿Tiene Shiro algo propio que opinar o proponer sobre lo último que se habló?';
+
+/** La pregunta de cada motivo: la del apunte, la de opinar o la de siempre. */
+function judgePrompts(motive: Motive): { text: string; systemPrompt: string } {
+  if (typeof motive !== 'string') {
+    return { text: JUDGE_NOTE_PROMPT, systemPrompt: JUDGE_NOTE_SYSTEM_PROMPT };
+  }
+  if (motive === 'opinion') {
+    return { text: JUDGE_OPINION_PROMPT, systemPrompt: JUDGE_OPINION_SYSTEM_PROMPT };
+  }
+  return { text: JUDGE_PROMPT, systemPrompt: JUDGE_SYSTEM_PROMPT };
+}
 
 /** `unavailable`: no se pudo preguntar o no llegó respuesta. */
 export type JudgeVerdict = 'yes' | 'no' | 'unavailable';
@@ -151,8 +172,7 @@ export function createJudge(options: JudgeOptions): Judge {
         timer.unref();
 
         const response = await llm.generate({
-          text: note === undefined ? JUDGE_PROMPT : JUDGE_NOTE_PROMPT,
-          systemPrompt: note === undefined ? JUDGE_SYSTEM_PROMPT : JUDGE_NOTE_SYSTEM_PROMPT,
+          ...judgePrompts(motive),
           context,
           userId,
           signal,
