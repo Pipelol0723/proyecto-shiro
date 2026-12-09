@@ -9,6 +9,9 @@ it.each([
   ['silence', 'por su cuenta', 'Lo dijo por su cuenta, tras un rato de silencio.'],
   ['date', 'por su cuenta', 'Lo dijo por su cuenta, por una fecha que tenía apuntada.'],
   ['topic', 'por su cuenta', 'Lo dijo por su cuenta, para retomar algo que tenía apuntado.'],
+  ['opinion', 'por su cuenta', 'Lo dijo por su cuenta, para opinar sobre lo que hablabais.'],
+  ['break', 'por su cuenta', 'Lo dijo por su cuenta, para proponerte un descanso.'],
+  ['improve', 'por su cuenta', 'Lo dijo por su cuenta, para proponer una mejora de sí misma.'],
   [undefined, 'por su cuenta', 'Lo dijo por su cuenta, sin que le escribieras.'],
   // Un aviso que pidió el dueño no es algo que Shiro dijo por su cuenta (ADR 0036 §7).
   ['reminder', 'recordatorio', 'Un aviso que le pediste.'],
