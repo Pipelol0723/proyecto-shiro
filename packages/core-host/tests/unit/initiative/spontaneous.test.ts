@@ -450,6 +450,20 @@ describe('propuestas (IN-9)', () => {
     },
   );
 
+  it('vuelve a mirar las reglas cuando el juicio da paso a opinar', async () => {
+    const { start, ownTurn, judge, presence, store } = setup();
+    judge.ask.mockImplementationOnce(() => {
+      presence.mockReturnValue({ ...present, composing: true });
+      return Promise.resolve(true);
+    });
+    await expect(start().attempt('opinion')).resolves.toEqual({
+      opened: false,
+      reason: 'composing',
+    });
+    expect(ownTurn).not.toHaveBeenCalled();
+    expect(store.recordAttemptEnd.mock.calls).toEqual([[startTime]]);
+  });
+
   it('descarta la opinión si el dueño dice algo mientras se espera el juicio', async () => {
     const { start, accept, ownTurn, judge } = setup();
     judge.ask.mockImplementationOnce(async () => {

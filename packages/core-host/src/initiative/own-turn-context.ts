@@ -83,7 +83,7 @@ const PROPOSAL_GUIDES: Record<ProposalKind, readonly string[]> = {
     BRIEF,
   ],
   improve: [
-    '- Dilo y propón, solo de palabra, mirar qué está fallando. Tú no puedes arreglarlo ni empezar nada: mejorarte lo decide y lo arranca el usuario.',
+    '- Cuéntale esos fallos y propón, solo de palabra, mirar qué pasa. Tú no puedes arreglarlo ni empezar nada: mejorarte lo decide y lo arranca el usuario.',
     `- Si ya se habló de esos fallos, ${SILENT}`,
     BRIEF,
   ],
