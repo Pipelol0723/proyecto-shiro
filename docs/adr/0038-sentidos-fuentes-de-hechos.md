@@ -1,10 +1,10 @@
 # ADR 0038: Sentidos — fuentes de hechos de fuera de la app
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Fecha**: 2026-12-09
-- **Decidido por**: Pipelol0723 (pendiente de aceptar)
+- **Decidido por**: Pipelol0723
 
-> **Estado (2026-12-09):** propuesta escrita por un agente, **sin aceptar y sin implementar**. Es el paso SE-0 de la [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos) del plan de mejora y abre su bloque 4, «sentidos externos y avisos», que también está por aprobar. Parte de lo que el dueño decidió el 2026-11-19 y de los ADR 0036 y 0037. La tabla «Qué viene del dueño y qué propone el agente» separa lo uno de lo otro, y «Preguntas para el dueño» recoge lo que tiene que contestar antes de aceptarlo.
+> **Estado (2026-12-09):** el dueño aceptó la decisión el 2026-12-09, con las cinco propuestas que traía como preguntas tal como estaban: van en «Lo que decidió el dueño». **Sin implementar**: la cumplen los pasos SE-1 a SE-5 de la [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos) del plan de mejora, cuyo bloque 4, «sentidos externos y avisos», sigue por aprobar. La propuesta la escribió un agente ese mismo día a partir de lo que el dueño decidió el 2026-11-19 y de los ADR 0036 y 0037. La tabla «Qué viene del dueño y qué propone el agente» separa lo uno de lo otro; lo que propuso el agente quedó aceptado con el ADR.
 
 ## Contexto
 
@@ -172,7 +172,7 @@ Cada una viaja como nota fechada en el PR del paso que la cumple.
 | [0037](0037-memoria-con-tipos-y-ambitos.md)                                                         | §6: los sentidos del bloque 4 son privados; los públicos, de D-0                                                                                                                                          | SE-1                      |
 | [0022](0022-shiro-agentic-tools-fs-shell.md)                                                        | Un sentido puede leer de un servicio de red; el HTTP como herramienta sigue cerrado                                                                                                                       | El primer sentido con red |
 
-Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
+Con el ADR aceptado, el plan de mejora quita a SE-1 su dependencia de P-22.
 
 ### Qué viene del dueño y qué propone el agente
 
@@ -189,13 +189,15 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 | Red                       | —                                                                                | Solo leer, solo hacia fuera y primero lo local                                                      |
 | Quién los enciende        | —                                                                                | El dueño, en el archivo, hasta que el bus tenga token                                               |
 
-### Preguntas para el dueño
+### Lo que decidió el dueño (2026-12-09)
 
-1. **Lo que cuenta un sentido encendido, ¿puede leerlo el modelo de la nube?** Se propone que sí, con `in_context: false` para dejar un sentido solo en las reglas. Lo que Shiro conteste citándolo queda en su memoria privada.
-2. **El nombre del programa.** Se propone decir solo los de una tabla del dueño y llamar «otro programa» al resto.
-3. **El texto de fuera** (qué canción suena). Se propone que no exista hasta IN-7 y P-33; hasta entonces la música solo dice si suena.
-4. **Encender un sentido.** Se propone que solo se pueda en el archivo hasta que el bus tenga token.
-5. **Dónde corre el sentido del equipo.** Se propone el servidor, con lo que SE-1 deja de pedir P-22.
+La propuesta traía cinco preguntas, cada una con una respuesta propuesta. Al aceptar el ADR las dejó como estaban («Sí, acéptalo»):
+
+1. **Lo que cuenta un sentido encendido puede leerlo el modelo de la nube.** `in_context: false` deja un sentido solo en las reglas. Lo que Shiro conteste citándolo queda en su memoria privada.
+2. **El nombre del programa:** Shiro dice solo los de una tabla del dueño; el resto es «otro programa».
+3. **El texto de fuera** (qué canción suena) no existe hasta IN-7 y P-33; hasta entonces la música solo dice si suena.
+4. **Encender un sentido:** solo en el archivo, hasta que el bus tenga token.
+5. **El sentido del equipo corre en el servidor**, con lo que SE-1 deja de pedir P-22.
 
 ## Alternativas consideradas
 
@@ -221,7 +223,7 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 ### Negativas / Riesgos
 
 - **Lo más vistoso tarda.** Comentar la canción que suena, o el correo, espera a IN-7 y P-33. Hasta entonces la música solo sirve para callar o para saber que suena.
-- **Lo que un sentido cuenta sale del equipo** cuando contesta el modelo de la nube. Viene apagado y con un ajuste para que no llegue a ningún modelo, pero el valor de partida propuesto lo deja salir.
+- **Lo que un sentido cuenta sale del equipo** cuando contesta el modelo de la nube. Viene apagado y con un ajuste para que no llegue a ningún modelo, pero el valor de partida lo deja salir; así lo decidió el dueño.
 - **Queda rastro en la memoria.** No hay historial de hechos, pero lo que Shiro diga de ellos se guarda como cualquier respuesta suya, y el repaso de apuntes (SEC-20) puede mandarlo al proveedor.
 - **Se aparta del ADR 0001** en un punto: los hechos se preguntan a un objeto, no se escuchan en el bus. Es deuda hasta P-39.
 - **La tabla de programas hay que mantenerla.** Con una tabla corta, casi todo será «otro programa».
