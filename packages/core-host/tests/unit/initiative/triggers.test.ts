@@ -7,6 +7,9 @@ const minute = 60_000;
 
 function setup() {
   const logger = new Logger('error');
+  const busLogger = logger.child({ module: 'EventBus' });
+  const busError = vi.spyOn(busLogger, 'error');
+  vi.spyOn(logger, 'child').mockReturnValueOnce(busLogger);
   const bus = new EventBus<EventMap>({ logger });
   let time = 0;
   let clients = 0;
@@ -33,12 +36,17 @@ function setup() {
     spontaneous,
     returnAfterMs: 30 * minute,
     greetingAfterMs: 240 * minute,
+    opinionAfterMs: 10 * minute,
+    breakAfterMs: 120 * minute,
+    breakRestMs: 5 * minute,
+    improveAfterFailures: 3,
     logger,
     now,
   });
 
   return {
     bus,
+    busError,
     triggers,
     now,
     ...spontaneous,
@@ -61,6 +69,27 @@ function setup() {
       triggers.tick();
     },
   };
+}
+
+function setupInFront(kinds: Parameters<typeof regulate>[1]['kinds'] = {}) {
+  const fixture = setup();
+  fixture.setRegulation(regulate('normal', { kinds: { silence: false, ...kinds } }));
+  fixture.connect();
+  fixture.setVisible(true);
+  fixture.tickAfter(0);
+  fixture.attempt.mockClear();
+  return fixture;
+}
+
+const ownerTurn = { turnId: 'turno', origin: 'user', userId: 'dueño' } as const;
+
+async function reply(bus: ReturnType<typeof setup>['bus']) {
+  await bus.emit('turn:accepted', ownerTurn);
+  await bus.emit('turn:ended', { ...ownerTurn, outcome: 'replied' });
+}
+
+function fail(bus: ReturnType<typeof setup>['bus'], turnId: string) {
+  return bus.emit('llm:failed', { reason: 'unknown', tier: 'local', userId: 'dueño', turnId });
 }
 
 describe('saludo', () => {
@@ -266,6 +295,181 @@ describe('silencio', () => {
   });
 });
 
+describe('opinar', () => {
+  it.each([
+    ['opina una vez cuando se alcanza el umbral', undefined, [['opinion']]],
+    ['descarta la pausa si una regla la bloquea', 'busy', []],
+  ] as const)('%s', async (_name, reason, calls) => {
+    const { attempt, bus, check, tickAfter } = setupInFront();
+    await reply(bus);
+    check.mockReturnValueOnce(reason);
+    tickAfter(9);
+    expect(attempt).not.toHaveBeenCalled();
+    tickAfter(1);
+    expect(attempt.mock.calls).toEqual(calls);
+    tickAfter(1);
+    expect(check.mock.calls).toEqual([['opinion']]);
+    expect(attempt.mock.calls).toEqual(calls);
+  });
+  it.each([
+    ['user', 'failed'],
+    ['user', 'cancelled'],
+    ['shiro', 'replied'],
+    ['system', 'replied'],
+  ] as const)('no arma la pausa con un turno %s que acaba en %s', async (origin, outcome) => {
+    const { attempt, bus, tickAfter } = setupInFront();
+    await bus.emit('turn:ended', { ...ownerTurn, origin, outcome });
+    tickAfter(10);
+    expect(attempt).not.toHaveBeenCalled();
+  });
+
+  it('desarma la pausa al aceptar otro turno y cuenta desde su respuesta', async () => {
+    const { attempt, bus, tickAfter } = setupInFront();
+    await reply(bus);
+    tickAfter(9);
+    const turn = { ...ownerTurn, turnId: 'otro' };
+    await bus.emit('turn:accepted', turn);
+    tickAfter(1);
+    expect(attempt).not.toHaveBeenCalled();
+    await bus.emit('turn:ended', { ...turn, outcome: 'replied' });
+    tickAfter(9);
+    expect(attempt).not.toHaveBeenCalled();
+    tickAfter(1);
+    expect(attempt.mock.calls).toEqual([['opinion']]);
+  });
+
+  it.each([
+    [14, [['opinion']]],
+    [21, []],
+  ])('evalúa la pausa al volver a los %i minutos', async (minutes, calls) => {
+    const { attempt, bus, setVisible, tickAfter } = setupInFront();
+    await reply(bus);
+    setVisible(false);
+    tickAfter(10);
+    expect(attempt).not.toHaveBeenCalled();
+    setVisible(true);
+    tickAfter(minutes - 10);
+    expect(attempt.mock.calls).toEqual(calls);
+  });
+
+  it('omite la consulta y el intento si el regulador desactiva opinar', async () => {
+    const { attempt, bus, check, tickAfter } = setupInFront({ opinion: false });
+    await reply(bus);
+    tickAfter(10);
+    expect(check).not.toHaveBeenCalled();
+    expect(attempt).not.toHaveBeenCalled();
+  });
+
+  it('ignora un fin de turno sin forma', async () => {
+    const { attempt, bus, busError, tickAfter } = setupInFront();
+    await bus.emit('turn:ended', undefined as unknown as EventMap['turn:ended']);
+    tickAfter(10);
+    expect(busError).not.toHaveBeenCalled();
+    expect(attempt).not.toHaveBeenCalled();
+  });
+});
+
+describe('descanso', () => {
+  function setupBreak(enabled = true) {
+    const fixture = setupInFront({ opinion: false, break: enabled });
+    return {
+      ...fixture,
+      tickUpTo116() {
+        for (let elapsed = 4; elapsed <= 116; elapsed += 4) fixture.tickAfter(4);
+      },
+    };
+  }
+
+  it('propone un descanso cada 120 minutos seguidos', () => {
+    const { attempt, tickAfter, tickUpTo116 } = setupBreak();
+    for (let count = 0; count < 2; count++) {
+      tickUpTo116();
+      expect(attempt).toHaveBeenCalledTimes(count);
+      tickAfter(4);
+      expect(attempt).toHaveBeenCalledTimes(count + 1);
+      expect(attempt).toHaveBeenLastCalledWith('break');
+    }
+  });
+
+  it.each([
+    [4, [['break']]],
+    [5, []],
+  ])('vuelve a mirar la cuenta tras una ausencia de %i minutos', (minutes, calls) => {
+    const { attempt, setVisible, tickAfter, tickUpTo116 } = setupBreak();
+    tickUpTo116();
+    setVisible(false);
+    tickAfter(minutes);
+    setVisible(true);
+    tickAfter(0);
+    expect(attempt.mock.calls).toEqual(calls);
+  });
+
+  it.each([
+    ['mantiene pendiente el descanso mientras una regla lo impide', true, [['break']]],
+    ['omite el descanso si el regulador lo desactiva', false, []],
+  ])('%s', (_name, enabled, calls) => {
+    const { attempt, check, tickAfter, tickUpTo116 } = setupBreak(enabled);
+    tickUpTo116();
+    check.mockReturnValueOnce('busy');
+    tickAfter(4);
+    expect(attempt).not.toHaveBeenCalled();
+    tickAfter(1);
+    expect(attempt.mock.calls).toEqual(calls);
+  });
+});
+
+describe('mejora propia', () => {
+  it('propone una mejora una sola vez al tercer turno fallido', async () => {
+    const { attempt, bus, tickAfter } = setupInFront();
+    for (const id of ['a', 'b']) await fail(bus, id);
+    tickAfter(1);
+    expect(attempt).not.toHaveBeenCalled();
+    await fail(bus, 'c');
+    tickAfter(1);
+    expect(attempt.mock.calls).toEqual([['improve']]);
+    tickAfter(1);
+    expect(attempt).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['duplicado', 'sin forma'])('ignora un fallo %s', async (scenario) => {
+    const { attempt, bus, busError, tickAfter } = setupInFront();
+    await fail(bus, 'a');
+    if (scenario === 'duplicado') await fail(bus, 'a');
+    else await bus.emit('llm:failed', undefined as unknown as EventMap['llm:failed']);
+    await fail(bus, 'b');
+    tickAfter(1);
+    expect(busError).not.toHaveBeenCalled();
+    expect(attempt).not.toHaveBeenCalled();
+  });
+
+  it('descarta los fallos de hace más de una hora', async () => {
+    const { attempt, bus, tickAfter } = setupInFront();
+    for (const id of ['a', 'b']) await fail(bus, id);
+    tickAfter(61);
+    await fail(bus, 'c');
+    tickAfter(0);
+    expect(attempt).not.toHaveBeenCalledWith('improve');
+  });
+
+  it('mantiene pendiente la mejora mientras una regla la impide', async () => {
+    const { attempt, bus, check, tickAfter } = setupInFront();
+    for (const id of ['a', 'b', 'c']) await fail(bus, id);
+    check.mockReturnValueOnce('busy');
+    tickAfter(1);
+    expect(attempt).not.toHaveBeenCalled();
+    tickAfter(1);
+    expect(attempt.mock.calls).toEqual([['improve']]);
+  });
+
+  it('da prioridad a la mejora cuando también toca opinar', async () => {
+    const { attempt, bus, tickAfter } = setupInFront();
+    await reply(bus);
+    for (const id of ['a', 'b', 'c']) await fail(bus, id);
+    tickAfter(10);
+    expect(attempt.mock.calls).toEqual([['improve']]);
+  });
+});
+
 it('mantiene las marcas al descartar disparos con la iniciativa apagada', () => {
   const { attempt, connect, setRegulation, setVisible, tickAfter } = setup();
   setRegulation(regulate('off', { kinds: {} }));
@@ -308,6 +512,7 @@ it('deja de consultar el reloj y escuchar turnos al cerrar', async () => {
   } satisfies EventMap['turn:accepted'];
   await bus.emit('turn:accepted', turn);
   await bus.emit('turn:ended', { ...turn, outcome: 'replied' });
+  await fail(bus, 'fallido');
 
   expect(now).not.toHaveBeenCalled();
   expect(attempt).not.toHaveBeenCalled();
