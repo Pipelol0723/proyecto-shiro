@@ -30,7 +30,7 @@ const LEVEL_COPY: Record<InitiativeLevel, { label: string; description: string }
   normal: {
     label: 'Normal',
     description:
-      'Saluda, nota cuando vuelves, rompe algún silencio largo y retoma lo que tiene apuntado. Como mucho, una vez por hora.',
+      'Saluda, nota cuando vuelves, rompe algún silencio largo, retoma lo que tiene apuntado y opina o propone algo por su cuenta. Como mucho, una vez por hora.',
   },
   high: { label: 'Mucha', description: 'Lo mismo, hasta una vez cada veinte minutos.' },
 };

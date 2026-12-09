@@ -315,16 +315,18 @@ usage:
 initiative:
   # Cuánto empieza Shiro por su cuenta (ADR 0036 §8 y 0037 §5): off (nada),
   # low (saluda al abrir la app), normal (además saluda al volver, comenta
-  # tras un silencio largo y saca las fechas y los temas que tiene apuntados)
+  # tras un silencio largo, saca las fechas y los temas que tiene apuntados,
+  # opina sobre lo que se habló y propone un descanso o mirar qué le falla)
   # o high (lo mismo, más a menudo). Es el valor inicial: lo que se elija en
   # la app se guarda y manda sobre este.
   level: off
   # Qué modelo escribe lo que Shiro dice por su cuenta: cloud o local.
   voice: cloud
-  # Quién juzga si comentar un silencio o sacar un apunte: local, cloud o none
-  # (se salta el juicio). Con local hace falta Ollama en marcha. Si no contesta,
-  # Shiro no comenta los silencios ni saca el apunte, que mira otra vez en la
-  # ocasión siguiente; el saludo y la vuelta salen como siempre.
+  # Quién juzga si comentar un silencio, opinar o sacar un apunte: local, cloud
+  # o none (se salta el juicio). Con local hace falta Ollama en marcha. Si no
+  # contesta, Shiro no comenta los silencios, no opina y no saca el apunte, que
+  # mira otra vez en la ocasión siguiente; el saludo y la vuelta salen como
+  # siempre.
   judge: local
   # Segundos de espera para el juicio. Si se agotan, Shiro no comenta el silencio.
   # judge_timeout_seconds: 30
@@ -332,9 +334,19 @@ initiative:
   # return_after_minutes: 30
   # Minutos sin clientes para que la siguiente conexión cuente como abrir la app.
   # greeting_after_minutes: 240
+  # Minutos de pausa, desde que Shiro te contestó, para que opine por su
+  # cuenta sobre lo que hablabais.
+  # opinion_after_minutes: 10
+  # Minutos seguidos con la app a la vista para que proponga un descanso, y
+  # minutos sin verla que cuentan como haber descansado.
+  # break_after_minutes: 120
+  # break_rest_minutes: 5
+  # Turnos tuyos fallidos en la última hora para que proponga mirar qué pasa.
+  # improve_after_failures: 3
   # Ajuste fino, opcional. Manda sobre lo que fija el nivel, salvo con off.
   # min_interval_minutes: 60
-  # kinds: { greeting: true, return: true, silence: false, date: true, topic: false }
+  # kinds: { greeting: true, return: true, silence: false, date: true, topic: false,
+  #          opinion: true, break: false, improve: true }
   # Tope mensual en dólares de lo que Shiro gasta por iniciativa propia.
   # Los turnos del dueño no se bloquean nunca.
   monthly_cap_usd: 10

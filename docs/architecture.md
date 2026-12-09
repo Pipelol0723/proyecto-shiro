@@ -373,7 +373,12 @@ Al turno propio lo llaman los **disparos** (`triggers.ts`, en la misma
 carpeta), que el arranque mira cada cinco segundos: el saludo (una vez por
 arranque del servidor, o tras un rato largo sin ningún cliente), la vuelta (la
 ventana vuelve a verse tras un rato sin verse o sin conexión) y el silencio
-(pasa el intervalo del regulador sin ningún turno, de quien sea). Cada disparo pasa
+(pasa el intervalo del regulador sin ningún turno, de quien sea). Desde IN-9
+mira también tres propuestas: opinar (la conversación lleva diez minutos
+parada desde que Shiro contestó al dueño), el descanso (el dueño lleva dos
+horas seguidas delante) y la mejora propia (en la última hora han fallado
+tres turnos del dueño, que cuenta por `llm:failed`). Si coinciden varios,
+sale uno por vuelta. Cada disparo pasa
 por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
 §5 del ADR:
 
@@ -385,8 +390,8 @@ por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
    con cada uno sin respuesta). Si suena una voz lo sabe
    `packages/core-host/src/presence/voice-activity.ts`, por los eventos de
    voz del bus.
-2. **El juicio barato**, para el silencio y para cualquier ocasión en la que
-   se vaya a sacar un apunte (`judge.ts`): una pregunta de sí o no al modelo
+2. **El juicio barato**, para el silencio, para opinar y para cualquier
+   ocasión en la que se vaya a sacar un apunte (`judge.ts`): una pregunta de sí o no al modelo
    que diga `initiative.judge`, con un tiempo límite. Ante la duda, no. Su
    gasto se anota a nombre de Shiro.
 3. **El turno propio**, que todavía puede callar.
@@ -394,7 +399,8 @@ por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
 Las cuentas del intervalo y de los comentarios sin respuesta se guardan en la
 tabla `initiative_pacing` del mismo SQLite. Lo que no puede decirse en el
 momento se descarta: lo espontáneo no deja pendientes, salvo un apunte, que
-sigue abierto en su tabla.
+sigue abierto en su tabla. El descanso y la mejora propia tampoco se guardan:
+se vuelven a mirar en cada vuelta mientras su motivo siga en pie.
 
 Los **disparos de la memoria** (`date` y `topic`, ADR 0037 §5) no tienen
 reloj propio. En cada ocasión, el intento pregunta antes a
