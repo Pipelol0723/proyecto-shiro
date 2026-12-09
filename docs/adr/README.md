@@ -92,6 +92,7 @@ estructura de un test). Sí hace falta para cambios estructurales.
 | [0035](0035-avatar-eleccion-de-modelo-en-caliente.md)                    | Avatar — elección del modelo en caliente; Shiro decide         | Accepted (sin implementar)                       |
 | [0036](0036-turnos-propios-e-iniciativa.md)                              | Turnos propios e iniciativa — cola, `turnId` y hablar primero  | Accepted (implementado: IN-1 a IN-6)             |
 | [0037](0037-memoria-con-tipos-y-ambitos.md)                              | Memoria con tipos y ámbitos — apuntes y memoria pública        | Accepted (implementado: ME-1 a ME-4)             |
+| [0038](0038-sentidos-fuentes-de-hechos.md)                               | Sentidos — fuentes de hechos de fuera de la app                | Proposed                                         |
 
 «Sin implementar» = decisión vigente sin código todavía. El estado de los
 hitos vive en la tabla [Roadmap del README](../../README.md#roadmap).
