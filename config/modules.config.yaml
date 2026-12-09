@@ -328,7 +328,8 @@ initiative:
   # mira otra vez en la ocasión siguiente; el saludo y la vuelta salen como
   # siempre.
   judge: local
-  # Segundos de espera para el juicio. Si se agotan, Shiro no comenta el silencio.
+  # Segundos de espera para el juicio. Si se agotan, Shiro no comenta el silencio
+  # ni opina.
   # judge_timeout_seconds: 30
   # Minutos sin ver la ventana o sin conexión para que cuente como una vuelta.
   # return_after_minutes: 30
@@ -344,6 +345,7 @@ initiative:
   # Turnos tuyos fallidos en la última hora para que proponga mirar qué pasa.
   # improve_after_failures: 3
   # Ajuste fino, opcional. Manda sobre lo que fija el nivel, salvo con off.
+  # Los dos valores de abajo son un ejemplo, no los de partida.
   # min_interval_minutes: 60
   # kinds: { greeting: true, return: true, silence: false, date: true, topic: false,
   #          opinion: true, break: false, improve: true }

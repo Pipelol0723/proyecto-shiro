@@ -748,8 +748,8 @@ Con un nivel distinto de `off`, Shiro habla primero (§3, §5 y §6):
   contestó. Antes hace al mismo modelo otra pregunta: si tiene algo propio
   que decir. Hay una oportunidad por pausa.
 - **Te propone un descanso**, en `normal` y `high`: cuando llevas
-  `break_after_minutes` seguidos con la app a la vista (120). Si te vas
-  `break_rest_minutes` (5), la cuenta empieza de nuevo.
+  `break_after_minutes` seguidos con la app a la vista (120). Si dejas de
+  verla 5 minutos o más (`break_rest_minutes`), la cuenta empieza de nuevo.
 - **Propone mirar qué le falla**, en `normal` y `high`: cuando en la última
   hora han fallado `improve_after_failures` turnos tuyos (3), también si
   acabaron saliendo por el modelo local. Solo lo dice: no puede arreglarlo

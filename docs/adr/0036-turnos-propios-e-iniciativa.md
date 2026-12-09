@@ -707,7 +707,7 @@ Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12 y q
 
 ## Nota 2026-12-09 — opinar y proponer (IN-9)
 
-Lo que el §8 dejó anunciado («los bloques siguientes añaden tipos») y la fila de IN-9 del §12. No cambia ninguna decisión: añade tres disparos espontáneos a la tabla del §3, las propuestas, y dice en qué nivel entran.
+Lo que el §8 dejó anunciado («los bloques siguientes añaden tipos») y la fila de IN-9 del §12. No cambia ninguna decisión: añade a la tabla del §3 tres disparos espontáneos, que aquí se llaman propuestas, y dice en qué nivel entran.
 
 | Sentido         | Hecho                                                                  | Cómo llega                     | Disparo (`kind`) | `trust`    |
 | --------------- | ---------------------------------------------------------------------- | ------------------------------ | ---------------- | ---------- |

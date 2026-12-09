@@ -377,7 +377,7 @@ ventana vuelve a verse tras un rato sin verse o sin conexión) y el silencio
 mira también tres propuestas: opinar (la conversación lleva diez minutos
 parada desde que Shiro contestó al dueño), el descanso (el dueño lleva dos
 horas seguidas delante) y la mejora propia (en la última hora han fallado
-tres turnos del dueño, que cuenta por `llm:failed`). Si coinciden varios,
+tres turnos del dueño; se cuentan por el evento `llm:failed`). Si coinciden varios,
 sale uno por vuelta. Cada disparo pasa
 por el **intento espontáneo** (`spontaneous.ts`), que sigue los tres pasos del
 §5 del ADR:
