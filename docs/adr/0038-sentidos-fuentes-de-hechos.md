@@ -96,16 +96,16 @@ Reglas comunes:
 
 - **Solo se guarda la última lectura** de cada sentido, en memoria. No hay tabla ni historial, y se pierde al reiniciar. Los datos no se escriben en el registro salvo en el nivel de depuración.
 - **Una lectura fallida borra la anterior.** El estado pasa a `failing` y sus datos dejan de valer: no se sigue usando un dato viejo.
-- **«No se sabe» nunca calla a Shiro ni cuenta como ausencia.** Sin datos (`unknown` o `failing`), todo sigue como si ese sentido no existiera. Es la regla del ADR 0036 §4: una señal perdida no puede dejarla muda.
+- **Sin datos, Shiro no calla ni da al dueño por ausente.** Con un sentido en `unknown` o `failing`, todo sigue como si ese sentido no existiera. Es la regla del ADR 0036 §4: una señal perdida no puede dejarla muda.
 - **Lo que Shiro diga sí queda.** Si contesta «veo que sigues con el editor», esa frase se guarda en la memoria privada como cualquier otra respuesta suya, y el repaso de apuntes del ADR 0037 puede leerla.
 
 ### 7. Límites de frecuencia y de recursos
 
 Los aplica el servidor, que es quien llama a `read`:
 
-- **Cada cuánto pregunta.** Como muy seguido, cada 5 segundos a un sentido `local` y cada 60 a uno `network`. Los ajustes de cada sentido pueden espaciarlo, no acortarlo.
-- **Cambios, no flujos.** Solo hay novedad cuando una lectura difiere de la anterior. En un sentido `local`, el cambio cuenta cuando la lectura siguiente lo confirma: saltar entre ventanas no genera hechos.
-- **Fallos.** Cada lectura tiene un tiempo límite de 10 segundos. Tras un fallo, el servidor espera el doble cada vez, hasta 15 minutos. La app lo enseña. Un fallo de un sentido no para el servidor ni un turno.
+- **Cada cuánto pregunta.** Como muy seguido, cada 5 segundos a un sentido `local` y cada 60 a uno `network`. Los ajustes de cada sentido pueden espaciarlo, no acortarlo. Nunca hay dos lecturas del mismo sentido a la vez.
+- **Cambios, no flujos.** Solo hay novedad cuando una lectura difiere de la anterior: como mucho, una por lectura. Un disparo que nazca de un cambio pide además que el cambio dure, y cuánto lo dice su fila en la tabla de disparos: saltar entre ventanas no hace hablar a Shiro.
+- **Fallos.** Cada lectura tiene un tiempo límite de 10 segundos. Tras un fallo, el servidor espera el doble cada vez, partiendo de la cadencia del sentido y hasta 15 minutos; la primera lectura buena lo devuelve a `ok` y a su cadencia. La app lo enseña. Un fallo de un sentido no para el servidor ni un turno.
 - **Coste.** Un sentido no llama a ningún modelo ni usa la tarjeta gráfica. Arranca como mucho un proceso auxiliar, con argumentos fijos, y lo para al pararse. Cada sentido mide en su PR lo que cuesta con la app en reposo; por encima de 50 MB de memoria o del 1 % de un núcleo de media hace falta el sí del dueño.
 - **Dinero.** Ningún sentido usa un servicio de pago sin el sí del dueño.
 
@@ -123,7 +123,7 @@ Un sentido que sale a la red cumple cuatro reglas:
 - **Primero lo local.** Si el dato se puede leer en el propio equipo (si suena algo, por el control de medios del sistema), no se va a la red. Cada paso dice cuál de las dos vías usa y por qué.
 - **Solo hacia fuera.** Peticiones HTTPS a los servidores que el código del sentido lleva escritos. No abre ningún puerto para recibir avisos de fuera: la regla de escuchar solo en el propio equipo (ADR 0027) no cambia.
 - **Solo leer.** Pide al servicio el permiso más pequeño que sirva. Actuar sobre él (pausar la música, escribir en un canal) sería una herramienta: es de IN-8 y pide su propia decisión.
-- **Credenciales.** No viajan por el bus, no se escriben en el registro y no llegan al modelo. Cómo se da de alta una cuenta (algunos servicios piden recibir la respuesta en un puerto del propio equipo, abierto solo ese momento) y dónde se guarda una credencial que caduca y se renueva lo decide el paso del primer sentido que la necesite: hoy `secrets.env` solo lleva tres claves fijas.
+- **Credenciales.** No viajan por el bus, no se escriben en el registro y no llegan al modelo. Cómo se da de alta una cuenta (algunos servicios piden recibir la respuesta en un puerto del propio equipo, abierto solo ese momento y solo en `127.0.0.1`) y dónde se guarda una credencial que caduca y se renueva lo decide el paso del primer sentido que la necesite: hoy `secrets.env` solo lleva tres claves fijas.
 
 ### 9. Configuración
 
@@ -212,10 +212,10 @@ Si se acepta, el plan de mejora quita a SE-1 su dependencia de P-22.
 
 ### Positivas
 
-- Lo que cuentan los sentidos no se puede falsear desde el bus.
+- Lo que cuentan los sentidos no se puede falsear a través del bus.
 - Añadir una fuente es mecánico y no toca el módulo de iniciativa más que para sus disparos.
 - La frontera con el contenido de terceros queda en un solo sitio, el tipo del dato, y coincide con la del ADR 0036.
-- Un sentido roto o lento se queda en «no se sabe» y nada más.
+- Un sentido roto o lento se queda sin datos (`failing`) y nada más.
 - SE-1 ya no espera a P-22.
 
 ### Negativas / Riesgos
