@@ -250,3 +250,12 @@ Nota, sin cambio en este ADR. La anuncia el [ADR 0036](0036-turnos-propios-e-ini
 - **Este ADR dice que Shiro no opera en un bucle de fondo.** Desde IN-4 existe en el servidor la pieza que abre turnos sin que el dueño escriba: la iniciativa. No es el bucle que este ADR aplaza: no mira el repositorio, los logs ni el estado buscando qué arreglar.
 - **Un turno propio no puede arrancar self-dev.** No lleva herramientas (nota de esta fecha en el [ADR 0022](0022-shiro-agentic-tools-fs-shell.md)), así que no tiene `selfdev:propose`. Arrancar una sesión sigue siendo cosa del dueño, en un turno suyo.
 - **Proponer de palabra una mejora de sí misma**, por su cuenta, es del paso IN-9 y tendrá su propia nota.
+
+## Nota 2026-12-09 — proponer una mejora de palabra (IN-9)
+
+Nota, sin cambio en este ADR. La anuncia el [ADR 0036](0036-turnos-propios-e-iniciativa.md) en su §12; es parte del paso IN-9 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **Shiro puede decir por su cuenta que algo suyo falla.** Con la iniciativa en `normal` o `high`, si en la última hora han fallado tres turnos del dueño (el modelo no contestó, o falló el de la nube y contestó el local), abre un turno propio y propone mirar qué pasa. Es el disparo `improve` de la nota de esta fecha del ADR 0036.
+- **Es solo de palabra.** Ese turno no lleva herramientas: no tiene `selfdev:propose` y no lee el repositorio ni los logs. Su encargo le dice que no puede arreglarlo ni empezar nada.
+- **Arrancar self-dev sigue siendo del dueño**, en un turno suyo y con las dos aprobaciones de este ADR. Si contesta «vale, míralo», ese turno ya es del dueño y sigue el camino de siempre.
+- **No es el bucle de fondo que este ADR aplaza.** Lo único que se mira es una cuenta de turnos fallidos: nada busca por su cuenta qué arreglar.
