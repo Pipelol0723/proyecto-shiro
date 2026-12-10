@@ -467,7 +467,8 @@ nota, SE-2; IN-5, IN-6 y SE-2 sin probar con la app real). El detalle está en e
 Un **sentido** es una fuente de fuera de la app de la que el servidor lee
 hechos ([ADR 0038](adr/0038-sentidos-fuentes-de-hechos.md)). Vienen apagados
 y se encienden en el bloque `senses:` de la configuración, que se valida
-entero al arrancar. El primero es el del equipo (paso SE-1).
+entero al arrancar. El primero es el del equipo (paso SE-1); los de la
+música y de Discord llegan con SE-3.
 
 - **El contrato** es `ISense` (`packages/core/src/interfaces/ISense.ts`): un
   nombre, de dónde lee (`local` o `network`), su ámbito, qué hechos da y cómo
@@ -487,15 +488,27 @@ entero al arrancar. El primero es el del equipo (paso SE-1).
   (`windows-computer-reader.ts`, con `koffi`, una dependencia opcional que se
   carga al arrancar el sentido). `sense-registry.ts` crea los sentidos
   encendidos a partir de la configuración.
+- **Los sentidos de la música y de Discord** (`music-sense.ts` y
+  `discord-sense.ts`, en la misma carpeta) leen del audio de Windows qué
+  programas suenan y cuáles tienen un micrófono abierto
+  (`windows-audio-reader.ts`, llamadas de COM con `koffi`). El primero dice
+  si suena música y en qué reproductor de la tabla `players` del dueño; el
+  segundo, si el dueño está en una llamada. De la salida miran solo el
+  nivel de cada programa, y de la entrada, solo quién la tiene abierta. No
+  salen a la red y, de partida, preguntan cada diez segundos.
 - **Lo que hace el servidor con ello** (`bootstrap.ts`):
   - la presencia lo lee (`computer-signals.ts`): un rato sin tocar el equipo
     quita el «delante», salvo con un mensaje reciente del dueño o con un
     programa de llamada, vídeo o juego delante;
   - con una llamada delante, lo espontáneo calla (razón `call`); los
     recordatorios se dicen igual;
+  - una llamada de Discord cuenta igual, esté Discord delante o no
+    (`discord-signals.ts`): lo espontáneo calla y no tocar el equipo no
+    quita el «delante»;
   - los turnos privados del dueño, los que empieza Shiro (también el de
     recordatorios) y el juicio barato llevan una línea con lo que hay delante
-    (`sense-context.ts`), salvo con `in_context: false`;
+    (`sense-context.ts`), y otra si suena música o hay una llamada de
+    Discord, salvo con `in_context: false`;
   - y `wire-senses.ts` cuenta el estado a los clientes con `sense:changed`:
     al cambiar, al conectarse uno y al poner o quitar un modo público.
 - **Nunca en público.** Con un modo público puesto, ningún turno lleva esa
@@ -508,8 +521,8 @@ entero al arrancar. El primero es el del equipo (paso SE-1).
   modelo; la tabla de disparos no gana filas.
 
 Fuera de Windows, o con el binario instalado, que todavía no lleva la
-librería nativa, el sentido queda en `failing` y todo sigue como sin él. SE-1
-está sin probar con la app real.
+librería nativa, un sentido queda en `failing` y todo sigue como sin él. SE-1
+y SE-3 están sin probar con la app real.
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero
 
