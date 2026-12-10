@@ -78,6 +78,9 @@ export const ModulesConfigSchema = z.object({
   initiative: InitiativeConfigSchema.prefault({}),
   // El bloque entero se valida con `parseNotesConfig` en la parte de Node.
   notes: z.record(z.string(), z.unknown()).optional(),
+  // Igual: lo valida `parseSensesConfig`, que conoce los sentidos registrados.
+  // Con todo comentado el bloque llega como `null`.
+  senses: z.record(z.string(), z.unknown()).nullish(),
 });
 
 export type ModuleSlot = z.infer<typeof ModuleSlotSchema>;
