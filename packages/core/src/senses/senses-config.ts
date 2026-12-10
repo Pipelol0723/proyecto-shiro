@@ -22,6 +22,11 @@ export interface SenseSettingsSpec<Own = unknown> {
   /** Fija cada cuánto se le puede preguntar, como muy seguido. */
   source: SenseSource;
   /**
+   * Cada cuántos segundos se le pregunta si el dueño no dice otra cosa.
+   * Sin él, el mínimo de su `source`.
+   */
+  everySeconds?: number;
+  /**
    * Sus ajustes propios, sin los comunes. Estricto y con valor de partida en
    * todo: un bloque que solo diga `enabled: true` tiene que valer.
    */
@@ -51,13 +56,16 @@ export class SensesConfigError extends Error {
 
 const COMMON_KEYS: ReadonlySet<string> = new Set(['enabled', 'in_context', 'every_seconds']);
 
-function commonSchema(source: SenseSource) {
+function commonSchema({ source, everySeconds }: SenseSettingsSpec) {
   const min = SENSE_MIN_INTERVAL_SECONDS[source];
   return z.strictObject({
     enabled: z.boolean().default(false),
     in_context: z.boolean().default(true),
-    // Los ajustes pueden espaciar las lecturas, no acercarlas (§7).
-    every_seconds: z.number().min(min).default(min),
+    // El mínimo de la fuente pone el límite (§7).
+    every_seconds: z
+      .number()
+      .min(min)
+      .default(everySeconds ?? min),
   });
 }
 
@@ -77,6 +85,13 @@ function problemsOf(id: string, error: z.ZodError): string[] {
 
 /** Un fallo de quien escribe el sentido, no del dueño: se ve al arrancar. */
 function assertUsable(spec: SenseSettingsSpec): void {
+  const { everySeconds } = spec;
+  if (
+    everySeconds !== undefined &&
+    (!Number.isFinite(everySeconds) || everySeconds < SENSE_MIN_INTERVAL_SECONDS[spec.source])
+  ) {
+    throw new Error(`el sentido ${spec.id} tiene una cadencia de partida por debajo del mínimo`);
+  }
   if (!spec.own.safeParse({}).success) {
     throw new Error(`el sentido ${spec.id} tiene ajustes propios sin valor de partida`);
   }
@@ -123,7 +138,7 @@ export function parseSensesConfig(
     const entries = Object.entries(senseBlock);
     const common = Object.fromEntries(entries.filter(([key]) => COMMON_KEYS.has(key)));
     const own = Object.fromEntries(entries.filter(([key]) => !COMMON_KEYS.has(key)));
-    const commonResult = commonSchema(spec.source).safeParse(common);
+    const commonResult = commonSchema(spec).safeParse(common);
     const ownResult = spec.own.safeParse(own);
     if (!commonResult.success) problems.push(...problemsOf(spec.id, commonResult.error));
     if (!ownResult.success) problems.push(...problemsOf(spec.id, ownResult.error));
