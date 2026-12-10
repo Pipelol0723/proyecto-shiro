@@ -255,3 +255,22 @@ La propuesta traía cinco preguntas, cada una con una respuesta propuesta. Al ac
 - [ADR 0036](0036-turnos-propios-e-iniciativa.md): sentidos, disparos y cuándo calla.
 - [ADR 0037](0037-memoria-con-tipos-y-ambitos.md): ámbitos privado y público.
 - [Revisión de seguridad](../security-review-2026-07.md): filas SEC-01, SEC-17, SEC-19 y SEC-20.
+
+## Nota 2026-12-10 — cómo lee el equipo en Windows (SE-1)
+
+Las notas de implementación dejaron a SE-1 elegir entre un proceso auxiliar de larga vida y una biblioteca de llamadas nativas, midiendo las dos frente al tope del §7. **Se eligen las llamadas nativas, dentro del propio servidor, con [koffi](https://koffi.dev) (licencia MIT).** Es una decisión del agente, a revisar por el dueño.
+
+| Opción                         | Memoria                          | Procesador por lectura | Procesos |
+| ------------------------------ | -------------------------------- | ---------------------- | -------- |
+| Proceso auxiliar de PowerShell | Unos 80 MB en un proceso aparte  | Sin medir              | Uno más  |
+| Llamadas nativas con koffi     | Menos de 4 MB más en el servidor | Unos 0,06 ms           | Ninguno  |
+
+- **El proceso auxiliar no cabe.** PowerShell abierto, sin hacer nada, ya pasa del tope de 50 MB del §7: haría falta el sí del dueño para algo que la otra opción da casi gratis.
+- **Lo que cuesta la elegida.** Medido en el portátil de desarrollo, con dos mil lecturas seguidas y tres pasadas. Enlazar las llamadas tarda unos 25 ms, una sola vez. Cada lectura gasta unos 0,06 ms de procesador: a una cada cinco segundos, del orden del 0,001 % de un núcleo. La memoria del proceso no cambia de forma que se pueda medir (entre 2 MB menos y 4 MB más, según la pasada).
+- **Qué le pregunta al sistema.** Cuál es la ventana de delante, de qué proceso es, la ruta de su ejecutable y cuándo fue la última pulsación o movimiento. Abre el proceso con el permiso mínimo, que no deja leer su memoria. No lee el título de la ventana ni lo que hay en ella, no sabe qué se pulsó y no instala ningún gancho de teclado. De la ruta, el sentido se queda con el nombre del ejecutable para buscarlo en la tabla del dueño (§3), y no sale de ahí.
+- **Un programa con más permisos que el servidor no se deja preguntar.** Entonces el sentido dice que hay «otro programa» delante, sin nombre.
+- **Es una dependencia opcional y se carga tarde.** Va en `optionalDependencies` del servidor y se carga al arrancar el sentido, no al arrancar el servidor: con el sentido apagado, o fuera de Windows, no se toca. Si no está instalada, el sentido queda en `failing` y lo demás sigue.
+- **Trae un binario por plataforma y un script de instalación**, que coloca el binario ya compilado. Es el mismo caso que `better-sqlite3`.
+- **Sin proceso auxiliar, la regla de los «argumentos fijos» del §7 no tiene a qué aplicarse.** En su lugar: el lector no recibe nada de fuera (ni argumentos ni eventos) y lo que llama son constantes del código. Hay un test que lo fija.
+- **En el binario empaquetado, el sentido del equipo no arranca.** El empaquetado no mete la librería dentro, así que ahí queda en `failing` y lo demás sigue. Comprobado con el primer paso del empaquetado, en una carpeta aparte; no con el binario entero. Que funcione también ahí queda pendiente.
+- **Solo Windows.** En otro sistema el sentido no arranca.
