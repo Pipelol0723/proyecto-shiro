@@ -22,6 +22,13 @@ vi.mock('../src/state/use-companion', () => ({
       activity: { mode: 'gaming', scope: 'private' },
       initiative: { level: 'normal', capReached: false },
       notes: [],
+      senses: [
+        {
+          id: 'computer',
+          status: 'ok',
+          facts: { active: true, idle_minutes: 0, program: 'Visual Studio Code', kind: 'work' },
+        },
+      ],
     },
   ],
 }));
@@ -70,7 +77,7 @@ function cardOf(name: string): HTMLElement {
 }
 
 describe('SetupScreen', () => {
-  it('muestra el modo, la iniciativa confirmada y los apuntes antes de Memoria', () => {
+  it('muestra el modo, la iniciativa confirmada, los apuntes y los sentidos antes de Memoria', () => {
     render(<SetupScreen />);
     const activity = screen.getByRole('heading', { name: 'Modo de actividad' });
     const initiative = screen.getByRole('heading', { name: 'Iniciativa' });
@@ -83,7 +90,12 @@ describe('SetupScreen', () => {
     expect(
       initiative.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(notes.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const senses = screen.getByRole('heading', { name: 'Sentidos' });
+    expect(notes.compareDocumentPosition(senses) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(senses.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByText('Tienes delante Visual Studio Code (trabajo)', { exact: false }),
+    ).toBeDefined();
     expect(screen.getByRole('radio', { name: 'Normal', checked: true })).toBeDefined();
   });
 
