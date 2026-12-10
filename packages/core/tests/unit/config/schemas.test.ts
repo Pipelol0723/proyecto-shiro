@@ -83,3 +83,16 @@ describe('ModulesConfigSchema · sentidos', () => {
     expect(ModulesConfigSchema.safeParse({ ...base, senses }).success).toBe(true);
   });
 });
+
+describe('ModulesConfigSchema · avisos', () => {
+  const base = baseConfig({ active: 'SystemTTS' });
+
+  it('deja pasar el bloque notices tal cual: lo valida parseNoticesConfig', () => {
+    const notices = { desktop: { min_importance: 'high' } };
+    expect(ModulesConfigSchema.parse({ ...base, notices }).notices).toEqual(notices);
+  });
+
+  it.each([undefined, null])('acepta el bloque notices en %j', (notices) => {
+    expect(ModulesConfigSchema.safeParse({ ...base, notices }).success).toBe(true);
+  });
+});
