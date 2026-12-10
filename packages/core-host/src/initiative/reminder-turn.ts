@@ -92,7 +92,15 @@ export interface ReminderTurnRequest {
    * Se llama en cuanto el texto sale, antes de la voz: quien abre el turno
    * mira ahí si había alguien delante (§6).
    */
-  onDelivered?: () => void;
+  onDelivered?: (delivery: ReminderDelivery) => void;
+}
+
+/** Lo que salió en el chat. */
+export interface ReminderDelivery {
+  turnId: string;
+  text: string;
+  /** Los avisos que lleva ese texto. */
+  said: readonly Reminder[];
 }
 
 export interface ReminderTurnResult {
@@ -241,7 +249,7 @@ export function createReminderTurn(options: ReminderTurnOptions): ReminderTurn {
             const metadata = { ...tags, latencyMs, origin, trigger };
             await bus.emit('llm:responded', { text, userId, turnId, ...metadata });
             said = wanted;
-            onDelivered?.();
+            onDelivered?.({ turnId, text, said });
             try {
               await memory.save({
                 id: randomUUID(),

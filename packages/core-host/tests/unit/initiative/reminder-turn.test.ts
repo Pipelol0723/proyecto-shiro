@@ -244,6 +244,23 @@ describe('turno de recordatorios', () => {
     expect(ctx.voiced).toHaveBeenCalledTimes(1);
   });
 
+  it('con la entrega cuenta qué texto salió y de qué avisos', async () => {
+    const ctx = setup();
+    const onDelivered = vi.fn<NonNullable<ReminderTurnRequest['onDelivered']>>();
+    // El dueño canceló el de la pizza: el texto solo lleva el de las plantas.
+    const result = await ctx.open({
+      reminders: [pizza, plants],
+      stillWanted: (id) => id !== pizza.id,
+      onDelivered,
+    });
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+    expect(onDelivered).toHaveBeenCalledWith({
+      turnId: result.turnId,
+      text: ctx.responded.mock.calls[0]?.[0].text,
+      said: [plants],
+    });
+  });
+
   it('no avisa de la entrega si el turno se para antes del texto', async () => {
     const ctx = setup();
     const { thinking, answer } = holdModel(ctx);

@@ -34,7 +34,12 @@ import {
 } from '@proyecto-shiro/core';
 import { WebSocket } from 'ws';
 import { parse as parseYaml } from 'yaml';
-import { MemoryManager, NotesConfigError, SystemTTS } from '@proyecto-shiro/core/node';
+import {
+  MemoryManager,
+  NotesConfigError,
+  NoticesConfigError,
+  SystemTTS,
+} from '@proyecto-shiro/core/node';
 import { bootstrap, type BootstrapResult } from '../../src/bootstrap.js';
 import { WebSocketServerTransport } from '../../src/transports/websocket-server-transport.js';
 import { REVIEW_SYSTEM_PROMPT } from '../../src/notes/review-prompt.js';
@@ -575,6 +580,105 @@ describe('core-host bootstrap end-to-end', () => {
     // Espera un segundo de reloj a que venza el temporizador: margen de sobra
     // para una máquina lenta.
   }, 15_000);
+
+  it.each([
+    { name: 'con la ventana a la vista, un recordatorio no pide la notificación', visible: true },
+    { name: 'sin la ventana a la vista, la pide con lo que dijo en el chat', visible: false },
+  ])(
+    '$name',
+    async ({ visible }) => {
+      const reply: LLMResponse = { text: 'Acuérdate de sacar la pizza.', emotion: 'neutral' };
+      const cloud = makeFakeLLM('llm:cloud-fake', {
+        response: reply,
+        toolScript: [{ name: 'reminders_create', args: { text: 'sacar la pizza', in_seconds: 1 } }],
+      });
+      result = await bootstrap({
+        port: 0,
+        config: loadFixtureConfig(),
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes({ cloud, tier: 'cloud' }),
+      });
+      const { presence, reminders, transport } = result;
+      const client = new WebSocketTransport({
+        url: `ws://127.0.0.1:${transport.port}/bus`,
+        logger: makeLogger(),
+        webSocketCtor: WebSocket as unknown as WebSocketCtor,
+      });
+      const clientBus = new EventBus<EventMap>({ logger: makeLogger(), transports: [client] });
+      const responded: EventMap['llm:responded'][] = [];
+      const ended: EventMap['turn:ended'][] = [];
+      const notices: EventMap['notice:raised'][] = [];
+      clientBus.on('llm:responded', (p) => {
+        responded.push(p);
+      });
+      clientBus.on('turn:ended', (p) => {
+        ended.push(p);
+      });
+      clientBus.on('notice:raised', (p) => {
+        notices.push(p);
+      });
+      const report = (shown: boolean) =>
+        clientBus.emit('presence:reported', {
+          visible: shown,
+          muted: false,
+          composing: false,
+          userId: 'me',
+        });
+
+      try {
+        await waitFor(() => client.getState() === 'open');
+        await report(true);
+        await waitFor(() => presence.get().inFront);
+        // El primer tic da por vencido con la app cerrada lo que ya tocaba y
+        // lo deja para la llegada: se gasta antes de crear el recordatorio.
+        reminders?.tick();
+        await clientBus.emit('user:message', { text: 'Recuérdame sacar la pizza', userId: 'me' });
+        await waitFor(() => ended.length === 1);
+        await report(visible);
+        await waitFor(() => presence.get().inFront === visible);
+
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        reminders?.tick();
+        await waitFor(() => ended.length === 2);
+        expect(responded[1]).toMatchObject({ trigger: { kind: 'reminder' }, text: reply.text });
+        if (visible) {
+          // No debe llegar ninguno: se le da un momento por si llegara.
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          expect(notices).toEqual([]);
+        } else {
+          await waitFor(() => notices.length === 1);
+          expect(notices[0]).toMatchObject({
+            importance: 'normal',
+            channel: 'desktop',
+            text: reply.text,
+            turnId: responded[1]?.turnId,
+          });
+        }
+      } finally {
+        await client.close();
+      }
+    },
+    15_000,
+  );
+
+  it('con el bloque notices mal escrito no arranca', async () => {
+    const config = ModulesConfigSchema.parse({
+      ...loadFixtureConfig(),
+      notices: { desktop: { enable: false } },
+    });
+    await expect(
+      bootstrap({
+        port: 0,
+        config,
+        character: FIXTURE_CHARACTER,
+        logger: makeLogger(),
+        simulationSpeed: 0,
+        registerModules: withFakes({}),
+      }),
+    ).rejects.toThrow(NoticesConfigError);
+  });
 
   it.each([
     { name: 'con iniciativa normal, Shiro saluda al abrir la app', enabled: true },
