@@ -23,6 +23,26 @@ export { ACTIVITY_MODES, isActivityMode } from './activity.js';
 export type { MemoryScope } from './memory-scope.js';
 export { MEMORY_SCOPES, isMemoryScope } from './memory-scope.js';
 
+export type {
+  SenseFactSpec,
+  SenseFactValue,
+  SenseFacts,
+  SenseFactsSpec,
+  SenseScope,
+  SenseSource,
+  SenseStatus,
+  SenseTrust,
+} from './senses.js';
+export {
+  SENSE_MIN_INTERVAL_SECONDS,
+  SENSE_SOURCES,
+  SENSE_STATUSES,
+  checkSenseFacts,
+  sameSenseFacts,
+  senseFactTrust,
+  senseSpecProblems,
+} from './senses.js';
+
 export type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
 export { MEMORY_CLEAR_SCOPES, isMemoryClearScope } from './memory-clear.js';
 
