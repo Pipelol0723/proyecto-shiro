@@ -67,6 +67,8 @@ export interface SpontaneousOptions {
   queueIdle: () => boolean;
   presence: () => PresenceState;
   voicePlaying: () => boolean;
+  /** El sentido del equipo dice que el dueño está en una llamada (ADR 0038 §5). Sin ella, nunca. */
+  inCall?: () => boolean;
   /** El modo de actividad del dueño: con uno puesto, nada espontáneo (regla 6). Sin ella, ninguno. */
   activity?: () => ActivityMode;
   judge: Judge;
@@ -154,6 +156,7 @@ export function createSpontaneous(options: SpontaneousOptions): Spontaneous {
     return spontaneousBlock({
       presence: presence(),
       voicePlaying: voicePlaying(),
+      inCall: options.inCall?.() ?? false,
       activity: options.activity?.() ?? 'none',
       pacing,
       minIntervalMs,

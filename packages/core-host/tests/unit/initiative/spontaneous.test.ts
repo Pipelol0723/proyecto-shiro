@@ -48,6 +48,7 @@ function setup() {
   const queueIdle = vi.fn(() => true);
   const presence = vi.fn(() => present);
   const voicePlaying = vi.fn(() => false);
+  const inCall = vi.fn(() => false);
   const activity = vi.fn<() => ActivityMode>(() => 'none');
   const judge = {
     ask: vi.fn<Judge['ask']>().mockResolvedValue(true),
@@ -77,6 +78,7 @@ function setup() {
       queueIdle,
       presence,
       voicePlaying,
+      inCall,
       activity,
       judge,
       ownTurn,
@@ -98,6 +100,7 @@ function setup() {
     notes,
     presence,
     voicePlaying,
+    inCall,
     activity,
     queueIdle,
     capStatus,
@@ -114,6 +117,7 @@ describe('check', () => {
     ['cap-unknown', ({ capStatus }) => capStatus.mockReturnValue('unknown')],
     ['busy', ({ queueIdle }) => queueIdle.mockReturnValue(false)],
     ['composing', ({ presence }) => presence.mockReturnValue({ ...present, composing: true })],
+    ['call', ({ inCall }) => inCall.mockReturnValue(true)],
     ['activity', ({ activity }) => activity.mockReturnValue('gaming')],
     [undefined, () => undefined],
   ] satisfies [SpontaneousSkip | undefined, (deps: ReturnType<typeof setup>) => void][])(
