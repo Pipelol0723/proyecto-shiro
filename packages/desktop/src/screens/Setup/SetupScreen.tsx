@@ -25,6 +25,7 @@ import { ActivitySection } from './ActivitySection';
 import { InitiativeSection } from './InitiativeSection';
 import { MemorySection } from './MemorySection';
 import { NotesSection } from './NotesSection';
+import { NoticesSection } from './NoticesSection';
 import { SensesSection } from './SensesSection';
 import styles from './SetupScreen.module.css';
 
@@ -375,6 +376,7 @@ export function SetupScreen(): JSX.Element {
 
       <ActivitySection bus={bus} connected={connected} activity={activity} />
       <InitiativeSection bus={bus} connected={connected} initiative={initiative} />
+      <NoticesSection hidden={activity?.scope === 'public'} />
       <NotesSection
         bus={bus}
         connected={connected}
