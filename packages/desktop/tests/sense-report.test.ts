@@ -33,11 +33,24 @@ describe('readSenseReport', () => {
     ['un dato que no es un número de verdad', { ...facts, idle_minutes: Number.NaN }],
     ['un texto demasiado largo', { ...facts, program: 'x'.repeat(81) }],
     ['demasiados datos', Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`f${i}`, i]))],
+    ['un número fuera de la cuenta', { ...facts, idle_minutes: 1e300 }],
+    ['un dato con un nombre demasiado largo', { ...facts, ['x'.repeat(41)]: true }],
   ])('con unos datos que son %s se queda con el estado', (_what, bad) => {
     expect(readSenseReport({ id: 'computer', status: 'ok', facts: bad })).toEqual({
       id: 'computer',
       status: 'ok',
     });
+  });
+
+  it('un dato llamado __proto__ es un dato más y no toca el prototipo', () => {
+    // Así llega de un JSON: como propiedad propia, no como prototipo.
+    const bad: unknown = JSON.parse('{"__proto__": "x", "program": "Zoom"}');
+    const report = readSenseReport({ id: 'computer', status: 'ok', facts: bad });
+    expect(Object.getPrototypeOf(report?.facts)).toBe(Object.prototype);
+    expect(Object.entries(report?.facts ?? {})).toEqual([
+      ['__proto__', 'x'],
+      ['program', 'Zoom'],
+    ]);
   });
 
   it.each([

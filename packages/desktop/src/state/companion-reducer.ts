@@ -441,6 +441,9 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     case 'SENSE_CHANGED': {
       // Cada anuncio sustituye al anterior del mismo sentido: uno sin datos
       // borra los que hubiera (con un modo público puesto no viajan).
+      // Un sentido sigue en la lista hasta que se cae la conexión: se apagan
+      // en el archivo, y eso pide reiniciar el servidor. Pasado el tope, los
+      // nuevos se ignoran: el evento llega de un bus sin token.
       const { report } = action;
       if (state.senses.some(({ id }) => id === report.id)) {
         return {

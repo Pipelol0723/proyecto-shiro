@@ -33,9 +33,9 @@ function readFacts(value: unknown): SenseFacts | undefined {
   for (const [name, fact] of entries) {
     const fits =
       typeof fact === 'boolean' ||
-      (typeof fact === 'number' && Number.isFinite(fact)) ||
+      (typeof fact === 'number' && Math.abs(fact) <= Number.MAX_SAFE_INTEGER) ||
       (typeof fact === 'string' && fact.length <= MAX_TEXT_LENGTH);
-    if (!fits) return undefined;
+    if (!fits || name.length > MAX_ID_LENGTH) return undefined;
     facts.set(name, fact);
   }
   return Object.fromEntries(facts);

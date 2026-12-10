@@ -45,8 +45,7 @@ export function SensesSection({
       )}
       {connected && hidden && senses.length > 0 && (
         <p className={styles.notice}>
-          Con un modo público puesto no se enseña lo que saben. Siguen en marcha y vuelve al
-          quitarlo.
+          Con un modo público puesto no se enseña lo que saben. Volverás a verlo al quitarlo.
         </p>
       )}
       {connected && senses.length > 0 && (

@@ -98,11 +98,24 @@ describe('describeComputer', () => {
     expect(describeComputer(value)).toBe(`${front} Estás tocando el teclado o el ratón.`);
   });
 
+  // Lo mismo que el servidor le cuenta al modelo: con estas clases delante,
+  // un rato sin tocar el equipo no quiere decir que te hayas ido.
+  it.each([
+    [{ ...facts, program: 'Zoom', kind: 'call', idle_minutes: 40 }, 'Zoom (una llamada)'],
+    [{ ...facts, program: 'VLC', kind: 'video', idle_minutes: 90 }, 'VLC (vídeo)'],
+    [{ ...facts, program: 'Celeste', kind: 'game', idle_minutes: 5 }, 'Celeste (un juego)'],
+  ])('con una llamada, un vídeo o un juego no cuenta el rato: %j', (value, front) => {
+    expect(describeComputer(value)).toBe(`Tienes delante ${front}.`);
+  });
+
   it.each([
     { ...facts, program: '' },
     { ...facts, program: 7 },
     { ...facts, idle_minutes: -1 },
     { ...facts, idle_minutes: 'mucho' },
+    { ...facts, idle_minutes: Number.NaN },
+    { ...facts, idle_minutes: Number.POSITIVE_INFINITY },
+    { ...facts, idle_minutes: 1e12 },
     {},
   ])('con unos datos que no valen no dice nada: %j', (value) => {
     expect(describeComputer(value)).toBeUndefined();

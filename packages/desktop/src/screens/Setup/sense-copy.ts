@@ -22,6 +22,11 @@ const KIND_LABELS: ReadonlyMap<unknown, string> = new Map([
   ['call', 'una llamada'],
   ['video', 'vídeo'],
 ]);
+// Con estas clases delante, un rato sin tocar el equipo no dice nada: el
+// servidor tampoco se lo cuenta al modelo (`sense-context.ts`).
+const HANDS_OFF_KINDS: ReadonlySet<unknown> = new Set(['game', 'call', 'video']);
+/** Un año. Más que eso no es una lectura: el contador de Windows da la vuelta a los 49 días. */
+const MAX_IDLE_MINUTES = 366 * 24 * 60;
 
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? `1 ${one}` : `${String(count)} ${many}`;
@@ -39,7 +44,7 @@ function formatIdle(minutes: number): string {
 export function describeComputer(facts: SenseFacts): string | undefined {
   const { program, kind, idle_minutes: idle } = facts;
   if (typeof program !== 'string' || program === '') return undefined;
-  if (typeof idle !== 'number' || idle < 0) return undefined;
+  if (typeof idle !== 'number' || !(idle >= 0 && idle <= MAX_IDLE_MINUTES)) return undefined;
 
   let front = 'No tienes ninguna ventana delante';
   if (program !== NO_PROGRAM) {
@@ -51,6 +56,7 @@ export function describeComputer(facts: SenseFacts): string | undefined {
     if (label !== undefined) front += ` (${label})`;
   }
   if (idle < 1) return `${front}. Estás tocando el teclado o el ratón.`;
+  if (HANDS_OFF_KINDS.has(kind)) return `${front}.`;
   return `${front}. Llevas ${formatIdle(idle)} sin tocar el teclado ni el ratón.`;
 }
 
