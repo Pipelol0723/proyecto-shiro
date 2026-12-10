@@ -11,7 +11,9 @@
  * - En un turno van primero los que vencen, por su hora (§1), y después los
  *   pendientes, lo más importante primero (§6).
  * - Si el texto salió sin nadie delante, queda pendiente con la hora en que
- *   se dijo y se repite a la llegada.
+ *   se dijo y se repite a la llegada. Además se pide que salga por las vías
+ *   de fuera del chat que su importancia alcance (nota de SE-2): manda el
+ *   aviso más importante de los que lleva el turno.
  * - Si el dueño cancela el turno antes del texto, vuelve a pendientes hasta la
  *   próxima llegada. Si lo que llega es otro mensaje suyo, se reintenta en
  *   cuanto la cola se vacía.
@@ -28,10 +30,12 @@
  * vuelve a decirse hasta que la anotación entra.
  */
 
-import type { Logger } from '@proyecto-shiro/core';
+import { noticeImportanceReaches, type Logger, type NoticeImportance } from '@proyecto-shiro/core';
 import type { Reminder, ReminderStore } from '@proyecto-shiro/core/node';
+import type { NoticeRouter } from '../notices/notice-router.js';
 import type { PresenceState } from '../presence/presence-tracker.js';
-import type { ReminderTurn, ReminderTurnResult } from './reminder-turn.js';
+import type { ReminderDelivery, ReminderTurn, ReminderTurnResult } from './reminder-turn.js';
+import { discreetReminderText } from './reminder-turn-context.js';
 
 /** Cuántos avisos caben en un turno. */
 export const REMINDER_BATCH_MAX = 10;
@@ -45,6 +49,8 @@ export interface ReminderRunnerOptions {
   /** ¿Hay un modo público puesto? Sin ella, nunca. */
   publicMode?: () => boolean;
   turn: ReminderTurn;
+  /** Saca por otra vía un aviso que se dijo sin nadie delante. Sin ella, nada. */
+  notify?: NoticeRouter['raise'];
   logger: Logger;
   now?: () => number;
 }
@@ -81,6 +87,22 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
     }
   }
 
+  function notifyAway({ turnId, text, said }: ReminderDelivery): void {
+    if (options.notify === undefined || said.length === 0) return;
+    try {
+      // Un recordatorio y un aviso tienen los mismos niveles: si un día
+      // dejan de tenerlos, esto deja de compilar.
+      const importance = said.reduce<NoticeImportance>(
+        (top, reminder) =>
+          noticeImportanceReaches(top, reminder.importance) ? top : reminder.importance,
+        'low',
+      );
+      options.notify({ importance, text, discreet: discreetReminderText(said.length), turnId });
+    } catch (err) {
+      logger.warn('no se pudo sacar el aviso por otra vía', { turnId, err });
+    }
+  }
+
   async function deliver(
     reminders: readonly Reminder[],
     muted: boolean,
@@ -97,8 +119,9 @@ export function createReminderRunner(options: ReminderRunnerOptions): ReminderRu
           reminders,
           muted,
           stillWanted: (id) => store.get(id) !== undefined,
-          onDelivered: () => {
+          onDelivered: (delivery) => {
             witnessed = presence().inFront;
+            if (!witnessed) notifyAway(delivery);
           },
         });
       } catch (err) {

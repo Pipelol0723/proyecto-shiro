@@ -76,6 +76,11 @@ export function fixedReminderText(reminders: readonly Reminder[]): string {
   return `${label}: ${text}${/[.!?…]$/u.test(text) ? '' : '.'}`;
 }
 
+/** Lo que dice un aviso por una vía donde el dueño no quiere su texto (nota de SE-2). */
+export function discreetReminderText(count: number): string {
+  return count === 1 ? 'Tienes un recordatorio.' : `Tienes ${String(count)} recordatorios.`;
+}
+
 /** Palabras que no dicen de qué va un aviso. Sin tildes: se comparan ya normalizadas. */
 const EMPTY_WORDS = new Set(
   'del las los una unos unas con sin por para que mis tus sus les nos son hay mas muy como este esta esto ese esa eso hoy sobre entre hasta desde antes despues cuando'.split(

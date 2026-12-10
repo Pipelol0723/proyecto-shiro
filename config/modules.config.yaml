@@ -422,3 +422,21 @@ senses:
       vlc: { name: 'VLC', kind: video }
       # Un juego, por su ejecutable:
       # 'League of Legends': { name: 'League of Legends', kind: game }
+
+notices:
+  # Avisos (ADR 0036, nota de SE-2): por qué vías de fuera del chat sale un
+  # recordatorio cuando Shiro lo dice sin que estés delante. Con un modo
+  # público puesto no sale ninguno.
+  desktop:
+    # La notificación del sistema (en Windows, la del centro de
+    # notificaciones). El servidor la pide y la enseña cada copia de la app
+    # que la tenga activada: vienen sin activar.
+    # false: el servidor no se la pide a ninguna copia.
+    enabled: true
+    # Desde qué importancia sale: low, normal o high. Un recordatorio es
+    # normal si no pides otra cosa.
+    min_importance: normal
+    # false: la notificación no lleva lo que pediste recordar, solo dice que
+    # hay un recordatorio. Sirve si tu pantalla puede salir en un directo sin
+    # el modo público puesto.
+    show_text: true

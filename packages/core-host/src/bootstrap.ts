@@ -53,6 +53,7 @@ import {
   MemoryManager,
   parseInitiativeConfig,
   parseNotesConfig,
+  parseNoticesConfig,
   parsePublicMemoryConfig,
   PresenceStore,
   publicMemoryManagerConfig,
@@ -89,6 +90,7 @@ import {
 import { wireNotes } from './notes/wire-notes.js';
 import { createReviewRunner, type ReviewRunner } from './notes/review-runner.js';
 import { createNoteRaiser } from './notes/note-raiser.js';
+import { createNoticeRouter } from './notices/notice-router.js';
 import { createActivityMode } from './presence/activity-mode.js';
 import { createPresenceTracker, type PresenceTracker } from './presence/presence-tracker.js';
 import { createVoiceActivity } from './presence/voice-activity.js';
@@ -207,6 +209,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // Y con el bloque `senses:`: una errata dejaría encendido un sentido que el
   // dueño quiso apagar (ADR 0038 §9). Crearlos no carga ni lee nada todavía.
   const senseEntries = buildSenses(options.config.senses, options.senses);
+  // Y con el bloque `notices:`: una errata dejaría saliendo en una
+  // notificación lo que el dueño quiso callar (ADR 0036, nota de SE-2).
+  const noticesSettings = parseNoticesConfig(options.config.notices);
   const logger = options.logger ?? new Logger();
   const child = logger.child({ module: 'bootstrap' });
   // Quien guarda lo último que dijo cada sentido. No pregunta hasta el final
@@ -864,6 +869,13 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       logger,
       ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
     });
+    const notices = createNoticeRouter({
+      bus,
+      settings: noticesSettings,
+      hidden: publicMode,
+      userId: snapshotUserId,
+      logger,
+    });
     reminders = createReminderRunner({
       store: reminderStore,
       presence: () => presence.get(),
@@ -873,6 +885,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       // Con un modo público puesto, los avisos esperan a que el dueño lo quite (§6).
       publicMode,
       turn,
+      // Lo que se dice sin nadie delante sale además por las vías que su
+      // importancia alcance (nota de SE-2).
+      notify: notices.raise,
       logger,
     });
   }

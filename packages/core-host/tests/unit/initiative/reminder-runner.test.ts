@@ -9,16 +9,19 @@ import type {
   ReminderTurnRequest,
   ReminderTurnResult,
 } from '../../../src/initiative/reminder-turn.js';
+import type { NoticeRouter } from '../../../src/notices/notice-router.js';
 import { deferred, makeLogger, type Deferred } from '../../helpers/pipeline-fakes.js';
 
 const start = Date.UTC(2026, 11, 7, 17);
+/** Lo que el turno dice en el chat. */
+const SPOKEN = 'Oye, toca sacar la pizza.';
 const stores: ReminderStore[] = [];
 
 afterEach(() => {
   for (const store of stores.splice(0)) store.close();
 });
 
-function setup() {
+function setup({ wired = true }: { wired?: boolean } = {}) {
   const logger = makeLogger();
   const child = makeLogger();
   const warn = vi.spyOn(child, 'warn');
@@ -43,6 +46,7 @@ function setup() {
     textOut = false;
     return current.promise;
   });
+  const notify = vi.fn<NoticeRouter['raise']>();
   const runner = createReminderRunner({
     store,
     presence: () => ({
@@ -57,6 +61,7 @@ function setup() {
     publicMode: () => state.public,
     now: () => clock,
     turn,
+    ...(wired ? { notify } : {}),
     logger,
   });
   function request(): ReminderTurnRequest {
@@ -64,10 +69,16 @@ function setup() {
     if (last === undefined) throw new Error('no se abrió ningún turno');
     return last;
   }
+  /** El texto sale en el chat con los avisos que se le pasen. */
+  function textOutWith(said: readonly Reminder[]): void {
+    textOut = true;
+    request().onDelivered?.({ turnId: 'aviso', text: SPOKEN, said });
+  }
   return {
     state,
     store,
     turn,
+    notify,
     runner,
     warn,
     info,
@@ -81,8 +92,7 @@ function setup() {
     },
     /** El texto del turno sale ahora: el ejecutor mira si hay alguien delante. */
     deliver() {
-      textOut = true;
-      request().onDelivered?.();
+      textOutWith(request().reminders);
     },
     /** Acaba el turno. Si dijo algo y el texto no había salido antes, sale ahora. */
     async finish(result: Partial<Omit<ReminderTurnResult, 'turnId'>> = {}) {
@@ -90,7 +100,7 @@ function setup() {
       const gate = current;
       current = undefined;
       const said = result.said ?? request().reminders;
-      if (said.length > 0 && !textOut) request().onDelivered?.();
+      if (said.length > 0 && !textOut) textOutWith(said);
       gate.resolve({ turnId: 'aviso', outcome: 'replied', ...result, said });
       await gate.promise;
     },
@@ -558,5 +568,120 @@ describe('con un modo público puesto (ADR 0036 §6)', () => {
     await t.finish({ outcome: 'cancelled', stoppedBy: 'cancel', said: [said] });
 
     expect(t.store.get(said.id)).toBeUndefined();
+  });
+});
+
+describe('ejecutor de recordatorios · avisar por otra vía (SE-2)', () => {
+  it('lo pide cuando el texto sale sin nadie delante', async () => {
+    const t = setup();
+    t.state.inFront = false;
+    t.add();
+    t.tick();
+    t.tick(5_000);
+    t.deliver();
+    expect(t.notify).toHaveBeenCalledTimes(1);
+    expect(t.notify).toHaveBeenCalledWith({
+      importance: 'normal',
+      text: SPOKEN,
+      discreet: 'Tienes un recordatorio.',
+      turnId: 'aviso',
+    });
+    await t.finish();
+  });
+
+  it('no lo pide si había alguien delante cuando salió el texto', async () => {
+    const t = setup();
+    t.add();
+    t.tick();
+    t.tick(5_000);
+    t.deliver();
+    // Irse después, con la voz todavía sonando, ya no cuenta.
+    t.state.inFront = false;
+    await t.finish();
+    expect(t.notify).not.toHaveBeenCalled();
+  });
+
+  it('la repetición a la llegada no lo pide otra vez', async () => {
+    const t = setup();
+    t.state.inFront = false;
+    t.add();
+    t.tick();
+    t.tick(5_000);
+    await t.finish();
+    expect(t.notify).toHaveBeenCalledTimes(1);
+    t.state.inFront = true;
+    t.tick();
+    expect(t.turn).toHaveBeenCalledTimes(2);
+    await t.finish();
+    expect(t.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('manda la importancia más alta de los avisos que lleva el turno', async () => {
+    const t = setup();
+    t.state.inFront = false;
+    t.add('sacar la pizza', 5_000, 'low');
+    t.add('llamar al médico', 5_000, 'high');
+    t.add('regar las plantas', 5_000, 'normal');
+    t.tick();
+    t.tick(5_000);
+    t.deliver();
+    expect(t.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ importance: 'high', discreet: 'Tienes 3 recordatorios.' }),
+    );
+    await t.finish();
+  });
+
+  it('cuenta solo los avisos que el texto llevó', async () => {
+    const t = setup();
+    t.state.inFront = false;
+    const low = t.add('sacar la pizza', 5_000, 'low');
+    t.add('llamar al médico', 5_000, 'high');
+    t.tick();
+    t.tick(5_000);
+    // El dueño canceló el importante mientras el modelo redactaba.
+    await t.finish({ said: [low] });
+    expect(t.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ importance: 'low', discreet: 'Tienes un recordatorio.' }),
+    );
+  });
+
+  it('no lo pide si el turno acaba sin entregar el texto', async () => {
+    const t = setup();
+    t.state.inFront = false;
+    const reminder = t.add();
+    t.tick();
+    t.tick(5_000);
+    await t.finish({ outcome: 'failed', said: [] });
+    expect(t.notify).not.toHaveBeenCalled();
+    expect(t.store.get(reminder.id)?.state).toBe('pending');
+  });
+
+  it('un fallo al pedirlo no cambia lo que se anota', async () => {
+    const t = setup();
+    t.notify.mockImplementation(() => {
+      throw new Error('sin vías');
+    });
+    t.state.inFront = false;
+    const reminder = t.add();
+    t.tick();
+    t.tick(5_000);
+    await t.finish();
+    expect(t.warn).toHaveBeenCalledWith(
+      'no se pudo sacar el aviso por otra vía',
+      expect.objectContaining({ turnId: 'aviso' }),
+    );
+    expect(t.store.get(reminder.id)).toMatchObject({ state: 'pending', saidAt: start + 5_000 });
+  });
+
+  it('sin nadie a quien pedírselo, lo dice igual y no se queja', async () => {
+    const t = setup({ wired: false });
+    t.state.inFront = false;
+    const reminder = t.add();
+    t.tick();
+    t.tick(5_000);
+    await t.finish();
+    expect(t.notify).not.toHaveBeenCalled();
+    expect(t.warn).not.toHaveBeenCalled();
+    expect(t.store.get(reminder.id)).toMatchObject({ state: 'pending', saidAt: start + 5_000 });
   });
 });

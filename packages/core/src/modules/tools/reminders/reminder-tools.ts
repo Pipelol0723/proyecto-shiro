@@ -94,7 +94,7 @@ export class RemindersCreateTool implements IToolModule {
     'Úsala solo cuando el usuario lo pida. Indica la fecha y hora local en at o la duración en in_seconds ' +
     'para «dentro de diez minutos» o un temporizador, nunca las dos. En text pon lo que hay que recordar, en breve. ' +
     'Si no pudo decirse, importance indica cuándo caduca: low solo sirve en el momento y caduca en un día, ' +
-    'normal (por defecto) en siete días y high en treinta.';
+    'normal (por defecto) en siete días y high en treinta. Si no está delante cuando se dice, puede salir además como notificación del sistema: de partida, los normal y high.';
   readonly schema = CreateArgs;
   readonly permissionTier = 'auto' as const;
   private readonly now: () => number;
