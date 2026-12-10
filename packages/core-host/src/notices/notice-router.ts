@@ -89,12 +89,12 @@ export function createNoticeRouter(options: NoticeRouterOptions): NoticeRouter {
           ...(turnId !== undefined ? { turnId } : {}),
           userId,
         };
+        // El texto no va al registro: es lo que el dueño quiso que se le recordara.
+        logger.info('aviso por la notificación del sistema', { id: notice.id, importance, turnId });
       } catch (err) {
         logger.warn('no se pudo decidir por qué vías sale un aviso', { err });
         return;
       }
-      // El texto no va al registro: es lo que el dueño quiso que se le recordara.
-      logger.info('aviso por la notificación del sistema', { id: notice.id, importance, turnId });
       ask(notice);
     },
   };

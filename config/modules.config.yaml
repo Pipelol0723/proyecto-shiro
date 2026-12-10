@@ -430,7 +430,7 @@ notices:
   desktop:
     # La notificación del sistema (en Windows, la del centro de
     # notificaciones). El servidor la pide y la enseña cada copia de la app
-    # que la tenga activada: vienen sin activar.
+    # que la tenga activada, en Setup → Avisos: vienen sin activar.
     # false: el servidor no se la pide a ninguna copia.
     enabled: true
     # Desde qué importancia sale: low, normal o high. Un recordatorio es
