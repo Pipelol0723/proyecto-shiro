@@ -22,6 +22,9 @@ export interface WindowsAudioApi {
    * Los programas con un flujo en marcha en esa dirección. Lanza si el
    * sistema no deja mirar; un dispositivo o un flujo que desaparece mientras
    * se mira, se salta.
+   *
+   * Es una llamada que no se puede cortar: si el servicio de audio de
+   * Windows se cuelga, el servidor espera con ella.
    */
   activeSessions(flow: AudioFlow): AudioSession[];
 }
@@ -191,6 +194,9 @@ async function bind(): Promise<WindowsAudioApi> {
       const deviceCount = ask(devices, LIST_COUNT, protos.count);
       const sessions: AudioSession[] = [];
       let failed = 0;
+      // Los flujos que no estaban parados, y cuántos de ellos no se dejaron mirar.
+      let tried = 0;
+      let lost = 0;
       for (let d = 0; d < deviceCount; d += 1) {
         try {
           const device = hold(take((box) => call(devices, LIST_ITEM, protos.item, d, box)));
@@ -210,9 +216,13 @@ async function bind(): Promise<WindowsAudioApi> {
           const list = hold(take((box) => call(manager, SESSION_LIST, protos.object, box)));
           const sessionCount = ask(list, LIST_COUNT, protos.count);
           for (let s = 0; s < sessionCount; s += 1) {
+            tried += 1;
             try {
               const control = hold(take((box) => call(list, LIST_ITEM, protos.item, s, box)));
-              if (ask(control, SESSION_STATE, protos.count) !== SESSION_ACTIVE) continue;
+              if (ask(control, SESSION_STATE, protos.count) !== SESSION_ACTIVE) {
+                tried -= 1;
+                continue;
+              }
               const identity = hold(
                 take((box) =>
                   call(control, QUERY_INTERFACE, protos.queryInterface, IID_SESSION_CONTROL, box),
@@ -234,6 +244,7 @@ async function bind(): Promise<WindowsAudioApi> {
               sessions.push({ executable, level: ask(meter, METER_PEAK, protos.level) });
             } catch {
               // Una sesión que se cierra mientras se mira: como si no estuviera.
+              lost += 1;
             }
           }
         } catch {
@@ -244,6 +255,11 @@ async function bind(): Promise<WindowsAudioApi> {
       // Si no se pudo mirar ninguno, no es que no suene nada: es que no se sabe.
       if (deviceCount > 0 && failed === deviceCount) {
         throw new Error('ningún dispositivo de audio se dejó mirar');
+      }
+      // Lo mismo con los flujos: si había alguno en marcha y fallaron todos, una
+      // lista vacía diría «no suena nada» cuando lo cierto es que no se sabe.
+      if (tried > 0 && lost === tried) {
+        throw new Error('ningún flujo de audio en marcha se dejó mirar');
       }
       return sessions;
     } finally {

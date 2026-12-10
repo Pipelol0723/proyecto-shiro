@@ -185,6 +185,9 @@ function sessionProblems(flow: AudioFlow, sessions: readonly AudioSession[]): st
 
 // Si aquí la librería no carga, estos tests fallan a propósito: Windows es el
 // único sitio donde se comprueba que las llamadas de verdad enlazan.
+// GitHub Actions pone CI=true; ahí el equipo no tiene con qué sonar.
+const IN_CI = process.env.CI !== undefined && process.env.CI !== '';
+
 describe.runIf(process.platform === 'win32')('las llamadas de audio de verdad, en Windows', () => {
   it('enlaza una sola vez', async () => {
     const api = await loadWindowsAudioApi();
@@ -193,13 +196,15 @@ describe.runIf(process.platform === 'win32')('las llamadas de audio de verdad, e
 
   it.each(['output', 'input'] as const)('mira %s sin romper el proceso', async (flow) => {
     const api = await loadWindowsAudioApi();
-    // Un equipo sin servicio de audio (el del CI) puede negarse: eso es un
-    // error normal. Lo que no puede pasar es que la lista venga mal formada.
+    // El equipo del CI no tiene servicio de audio y puede negarse: ahí vale un
+    // error limpio. En un equipo de desarrollo el audio de Windows tiene que
+    // contestar: si lanza, es que una de las llamadas está mal puesta.
     let problems: string[];
     try {
       problems = sessionProblems(flow, api.activeSessions(flow));
     } catch (err) {
-      problems = err instanceof Error ? [] : ['lanzó algo que no es un error'];
+      const tolerated = IN_CI && err instanceof Error;
+      problems = tolerated ? [] : [`el audio de Windows no contestó: ${String(err)}`];
     }
     expect(problems).toStrictEqual([]);
   });
@@ -216,6 +221,8 @@ describe.runIf(process.platform === 'win32')('las llamadas de audio de verdad, e
     const first = read() >= 0;
     for (let i = 0; i < 50; i += 1) read();
     expect(read() >= 0).toBe(first);
+    // Fuera del CI, además, tiene que haber contestado.
+    if (!IN_CI) expect(first).toBe(true);
   });
 
   it('el lector de verdad arranca, lee y para', async () => {
