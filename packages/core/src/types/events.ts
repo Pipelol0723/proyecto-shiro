@@ -24,6 +24,7 @@ import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
 import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
 import type { MemoryScope } from './memory-scope.js';
 import type { Note } from './notes.js';
+import type { NoticeChannel, NoticeImportance } from './notices.js';
 import type { SenseFacts, SenseStatus } from './senses.js';
 import type { TurnOrigin, TurnOutcome, TurnTrigger } from './turn.js';
 import type { TurnFailureReason } from './turn-failure.js';
@@ -356,6 +357,28 @@ export interface EventMap {
    * lo pinta borra los que tuviera.
    */
   'sense:changed': { id: string; status: SenseStatus; facts?: SenseFacts; userId: string };
+
+  // ─── Avisos (ADR 0036, nota de SE-2) ────────────────────────────────
+  /**
+   * El servidor pide a los clientes que saquen un aviso por una vía de fuera
+   * del chat: un evento por vía. Cada cliente lo enseña si sabe usar esa vía
+   * y el dueño la activó en él: con `desktop`, la notificación del sistema.
+   * Hoy sale cuando un recordatorio se dice sin nadie delante y su
+   * importancia llega al mínimo de la vía. `text` va en una línea y ya
+   * recortado; si el dueño no quiere el texto en esa vía, dice solo que hay
+   * un aviso. Con un modo público puesto no sale ninguno. El servidor no lo
+   * escucha, y el que le llegue de un cliente no lo reenvía a los demás.
+   */
+  'notice:raised': {
+    /** El mismo en todas las vías por las que sale un aviso. */
+    id: string;
+    importance: NoticeImportance;
+    channel: NoticeChannel;
+    text: string;
+    /** El turno que dijo el aviso en el chat, si lo hay. */
+    turnId?: string;
+    userId: string;
+  };
 
   // ─── Tiempos del turno ──────────────────────────────────────────────
   /**

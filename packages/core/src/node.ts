@@ -34,6 +34,12 @@ export {
   parseInitiativeConfig,
 } from './initiative/initiative-config.js';
 export type { InitiativeSettings } from './initiative/initiative-config.js';
+export {
+  NoticesConfigError,
+  NoticesSettingsSchema,
+  parseNoticesConfig,
+} from './notices/notices-config.js';
+export type { NoticesSettings } from './notices/notices-config.js';
 export { SensesConfigError, parseSensesConfig } from './senses/senses-config.js';
 export type { SenseSettings, SenseSettingsSpec, SensesSettings } from './senses/senses-config.js';
 export {

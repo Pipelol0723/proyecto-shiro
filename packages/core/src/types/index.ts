@@ -57,6 +57,17 @@ export {
   noteDay,
 } from './notes.js';
 
+export type { NoticeChannel, NoticeImportance } from './notices.js';
+export {
+  NOTICE_CHANNELS,
+  NOTICE_IMPORTANCES,
+  NOTICE_TEXT_MAX,
+  clipNoticeText,
+  isNoticeChannel,
+  isNoticeImportance,
+  noticeImportanceReaches,
+} from './notices.js';
+
 export type { InitiativeLevel } from './initiative.js';
 export { INITIATIVE_LEVELS, isInitiativeLevel } from './initiative.js';
 
