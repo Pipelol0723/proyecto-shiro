@@ -228,6 +228,7 @@ acciones cuando el usuario actúa:
 | `MEMORY_CLEAR_REJECTED` | `bus.on('memory:clear-rejected')` — el servidor lo rechazó sin borrar (salvo `failed`)                                                    | `memory:clear-rejected` |
 | `NOTES_REPORTED`        | `bus.on('notes:reported')` — los apuntes abiertos, al conectar y cuando cambian                                                           | `notes:reported`        |
 | (cliente origina)       | `bus.emit('notes:delete')` al borrar un apunte en Setup → Apuntes                                                                         | `notes:delete`          |
+| `SENSE_CHANGED`         | `bus.on('sense:changed')` — el estado de un sentido encendido y lo que sabe, al conectar y cuando cambia                                  | `sense:changed`         |
 
 > **Wiring voz → texto unificado**: `useCompanionState` re-emite
 > `user:message` al recibir `stt:transcribed` con texto no vacío. Así
@@ -450,6 +451,55 @@ Con esto están hechos los pasos que cumplen el
 [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md) (IN-1 a IN-6; IN-5 e IN-6
 sin probar con la app real). El detalle está en el
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+
+### Sentidos: hechos de fuera de la app
+
+Un **sentido** es una fuente de fuera de la app de la que el servidor lee
+hechos ([ADR 0038](adr/0038-sentidos-fuentes-de-hechos.md)). Vienen apagados
+y se encienden en el bloque `senses:` de la configuración, que se valida
+entero al arrancar. El primero es el del equipo (paso SE-1).
+
+- **El contrato** es `ISense` (`packages/core/src/interfaces/ISense.ts`): un
+  nombre, de dónde lee (`local` o `network`), su ámbito, qué hechos da y cómo
+  se le pregunta. Un hecho es un valor sencillo con nombre (`SenseFacts`).
+- **El servidor pregunta; el sentido no emite.** `sense-hub.ts`
+  (`packages/core-host/src/senses/`) pregunta a cada sentido con su cadencia
+  (cinco segundos como muy seguido para uno local), guarda solo la última
+  lectura y lleva su estado: `unknown` hasta la primera respuesta, `ok`, o
+  `failing` si no arranca o deja de contestar. Quien necesita un hecho se lo
+  pregunta a ese objeto. No viaja por el bus, así que un cliente no puede
+  falsearlo.
+- **El sentido del equipo**
+  (`packages/core/src/modules/senses/computer-sense.ts`, en la entrada de
+  Node) da el programa que hay delante, su clase y los minutos sin tocar el
+  teclado ni el ratón. El ejecutable lo cambia por el nombre de la tabla
+  `programs` del dueño, y no sale de ahí. Lee Windows con llamadas nativas
+  (`windows-computer-reader.ts`, con `koffi`, una dependencia opcional que se
+  carga al arrancar el sentido). `sense-registry.ts` crea los sentidos
+  encendidos a partir de la configuración.
+- **Lo que hace el servidor con ello** (`bootstrap.ts`):
+  - la presencia lo lee (`computer-signals.ts`): un rato sin tocar el equipo
+    quita el «delante», salvo con un mensaje reciente del dueño o con un
+    programa de llamada, vídeo o juego delante;
+  - con una llamada delante, lo espontáneo calla (razón `call`); los
+    recordatorios se dicen igual;
+  - los turnos privados del dueño, los que empieza Shiro (también el de
+    recordatorios) y el juicio barato llevan una línea con lo que hay delante
+    (`sense-context.ts`), salvo con `in_context: false`;
+  - y `wire-senses.ts` cuenta el estado a los clientes con `sense:changed`:
+    al cambiar, al conectarse uno y al poner o quitar un modo público.
+- **Nunca en público.** Con un modo público puesto, ningún turno lleva esa
+  línea y `sense:changed` viaja sin datos. Al ponerlo se anuncia lo primero,
+  antes de cortar los turnos privados.
+- **La app solo enseña** (Setup → Sentidos): no enciende ni apaga nada
+  mientras el bus no tenga token.
+- **No añade disparos.** Cambia cuándo calla Shiro, cuándo da al dueño por
+  ausente (y con ello el saludo de vuelta y el descanso) y qué sabe el
+  modelo; la tabla de disparos no gana filas.
+
+Fuera de Windows, o con el binario instalado, que todavía no lleva la
+librería nativa, el sentido queda en `failing` y todo sigue como sin él. SE-1
+está sin probar con la app real.
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero
 
