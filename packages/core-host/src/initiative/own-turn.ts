@@ -91,6 +91,11 @@ export interface OwnTurnOptions {
   usage?: UsageMeter;
   /** Un turno acaba de entregar su texto sobre ese apunte (ADR 0037 §5). */
   onNoteRaised?: (note: Note) => void;
+  /**
+   * Lo que los sentidos saben ahora, para los datos del momento (ADR 0038
+   * §5). Sin ella, nada. No lanza: de los fallos se ocupa quien la crea.
+   */
+  senseLines?: () => readonly string[];
   /** Para los tests. Sin ella, `() => new Date()`. */
   now?: () => Date;
 }
@@ -170,6 +175,7 @@ export function createOwnTurn(options: OwnTurnOptions): OwnTurn {
         const moment = formatMoment({
           now: currentTime,
           ...(lastOwnerMessageAt !== undefined ? { lastOwnerMessageAt } : {}),
+          senses: options.senseLines?.() ?? [],
         });
         const ownTurn = formatOwnTurn({
           motive,

@@ -87,6 +87,11 @@ export interface JudgeOptions {
   timeoutMs: number;
   logger: Logger;
   usage?: UsageMeter;
+  /**
+   * Lo que los sentidos saben ahora, para los datos del momento (ADR 0038
+   * §5). Sin ella, nada. No lanza: de los fallos se ocupa quien la crea.
+   */
+  senseLines?: () => readonly string[];
   /** Para los tests. Sin ella, `() => new Date()`. */
   now?: () => Date;
 }
@@ -144,6 +149,7 @@ export function createJudge(options: JudgeOptions): Judge {
         const moment = formatMoment({
           now: currentTime,
           ...(lastOwnerMessageAt !== undefined ? { lastOwnerMessageAt } : {}),
+          senses: options.senseLines?.() ?? [],
         });
         const lines = [
           'Juicio previo a un turno propio:',

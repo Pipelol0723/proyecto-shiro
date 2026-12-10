@@ -30,7 +30,7 @@ const note: Note = {
 };
 const timeoutMs = 100;
 
-function setup(options: Partial<Pick<JudgeOptions, 'mode' | 'usage'>> = {}) {
+function setup(options: Partial<Pick<JudgeOptions, 'mode' | 'usage' | 'senseLines'>> = {}) {
   const logger = makeLogger();
   const child = makeLogger();
   const warn = vi.spyOn(child, 'warn');
@@ -195,6 +195,20 @@ describe('juicio previo', () => {
       expect(ctx.debug).toHaveBeenCalledWith(expect.any(String), { kind: 'silence', yes });
     },
   );
+
+  it('la pregunta lleva lo que saben los sentidos, con los datos del momento (ADR 0038 §9)', async () => {
+    const senseLines = vi.fn(() => ['En el equipo del usuario: tiene delante Zoom (una llamada).']);
+    const ctx = setup({ senseLines });
+
+    await ctx.judge.ask('silence');
+
+    const blocks = ctx.llmLocal.requests[0]?.context?.split('\n\n') ?? [];
+    const moment = blocks.find((block) => block.startsWith('Datos del momento'));
+    expect(
+      moment?.endsWith('\n- En el equipo del usuario: tiene delante Zoom (una llamada).'),
+    ).toBe(true);
+    expect(senseLines).toHaveBeenCalledOnce();
+  });
 
   it('reúne la memoria reciente, el momento y los últimos comentarios propios', async () => {
     const ctx = setup();

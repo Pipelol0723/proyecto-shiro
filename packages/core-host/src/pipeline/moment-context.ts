@@ -5,12 +5,17 @@
  *
  * Van con el contexto del turno, no en el prompt del personaje: cambian en
  * cada turno y los monta el servidor.
+ *
+ * Desde SE-1 llevan también lo que los sentidos saben en ese momento (ADR
+ * 0038 §5): una línea por sentido, que llega ya escrita.
  */
 
 interface MomentOptions {
   now: Date;
   /** El mensaje anterior del dueño, no el que se está contestando. */
   lastOwnerMessageAt?: Date;
+  /** Lo que cuentan los sentidos, una línea cada uno. Solo en turnos privados. */
+  senses?: readonly string[];
   /** Para los tests. Sin ella, la zona horaria del servidor. */
   timeZone?: string;
 }
@@ -19,16 +24,28 @@ interface MomentOptions {
  * El bloque de texto con los datos del momento. La línea del último mensaje
  * solo sale si esa fecha existe, se puede leer y no es posterior a `now`.
  */
-export function formatMoment({ now, lastOwnerMessageAt, timeZone }: MomentOptions): string {
+export function formatMoment({
+  now,
+  lastOwnerMessageAt,
+  senses = [],
+  timeZone,
+}: MomentOptions): string {
   const { date, time } = formatMomentDateTime(now, timeZone);
-  const moment =
-    'Datos del momento (tenlos en cuenta; no los menciones si no vienen a cuento):\n' +
-    `- Ahora: ${date}, ${time}.`;
+  const lines = [
+    'Datos del momento (tenlos en cuenta; no los menciones si no vienen a cuento):',
+    `- Ahora: ${date}, ${time}.`,
+  ];
 
   const elapsedMs = now.getTime() - (lastOwnerMessageAt?.getTime() ?? NaN);
-  if (Number.isNaN(elapsedMs) || elapsedMs < 0) return moment;
-
-  return `${moment}\n- Último mensaje del usuario: hace ${formatElapsed(elapsedMs)}.`;
+  if (!Number.isNaN(elapsedMs) && elapsedMs >= 0) {
+    lines.push(`- Último mensaje del usuario: hace ${formatElapsed(elapsedMs)}.`);
+  }
+  // Cada sentido en su renglón, aunque su texto trajera un salto.
+  for (const sense of senses) {
+    const line = sense.replace(/\s+/g, ' ').trim();
+    if (line !== '') lines.push(`- ${line}`);
+  }
+  return lines.join('\n');
 }
 
 export function formatMomentDateTime(now: Date, timeZone?: string): { date: string; time: string } {
@@ -51,7 +68,7 @@ export function formatMomentDateTime(now: Date, timeZone?: string): { date: stri
 }
 
 /** El tiempo transcurrido en la unidad más grande que cabe, hacia abajo. */
-function formatElapsed(elapsedMs: number): string {
+export function formatElapsed(elapsedMs: number): string {
   const minutes = Math.floor(elapsedMs / 60_000);
   if (minutes === 0) return 'menos de un minuto';
   if (minutes < 60) return minutes === 1 ? '1 minuto' : `${String(minutes)} minutos`;
