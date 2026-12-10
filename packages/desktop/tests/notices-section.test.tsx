@@ -40,6 +40,7 @@ afterEach(() => {
 
 const STORAGE_KEY = 'shiro:notices:desktop';
 const checkboxName = 'Avisarme con una notificación del sistema';
+const missingMessage = 'Falta el permiso de notificaciones: pulsa «Probar» para darlo.';
 const blockedMessage =
   'Las notificaciones de esta app están bloqueadas en el sistema o en el navegador. Permítelas en sus ajustes y vuelve a activarlo.';
 
@@ -101,6 +102,52 @@ describe('NoticesSection', () => {
     expect(checkbox().matches(':checked')).toBe(true);
     expect(testButton().matches(':disabled')).toBe(true);
     expect(screen.getByRole('status').textContent).toBe(blockedMessage);
+  });
+
+  it('una petición de permiso que no contesta no bloquea la casilla', () => {
+    FakeNotification.permission = 'default';
+    FakeNotification.requestPermission.mockImplementation(() => new Promise(() => undefined));
+    render(<NoticesSection />);
+    fireEvent.click(checkbox());
+
+    expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
+    expect(checkbox().matches(':disabled')).toBe(false);
+    expect(checkbox().matches(':checked')).toBe(false);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it('con la marca guardada y el permiso sin dar, lo dice y «Probar» lo pide', async () => {
+    requestWith('granted');
+    localStorage.setItem(STORAGE_KEY, 'true');
+    render(<NoticesSection />);
+
+    expect(checkbox().matches(':checked')).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(missingMessage);
+    expect(testButton().matches(':disabled')).toBe(false);
+
+    fireEvent.click(testButton());
+    await waitFor(() => {
+      expect(FakeNotification.instances).toHaveLength(1);
+    });
+    expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+  });
+
+  it('si al probar no se da el permiso, no lo cuenta como un fallo', async () => {
+    requestWith('default');
+    localStorage.setItem(STORAGE_KEY, 'true');
+    render(<NoticesSection />);
+    fireEvent.click(testButton());
+
+    await waitFor(() => {
+      expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
+    });
+    expect(FakeNotification.instances).toHaveLength(0);
+    expect(screen.getAllByRole('status').map((status) => status.textContent)).toEqual([
+      missingMessage,
+    ]);
   });
 
   it('guarda false al desmarcar', () => {

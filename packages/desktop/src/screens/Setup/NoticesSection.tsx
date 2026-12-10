@@ -22,16 +22,15 @@ export function NoticesSection({ hidden = false }: { hidden?: boolean }): JSX.El
   const id = useId();
   const [enabled, setEnabled] = useState(readNoticesEnabled);
   const [access, setAccess] = useState(notificationAccess);
-  const [requesting, setRequesting] = useState(false);
   const [testFailed, setTestFailed] = useState(false);
 
+  // La casilla no se bloquea mientras se pide el permiso: donde esa petición
+  // no contesta nunca, se quedaría bloqueada hasta salir de la pantalla.
   async function changeEnabled(checked: boolean): Promise<void> {
     setTestFailed(false);
     let currentAccess = notificationAccess();
     if (checked && currentAccess === 'default') {
-      setRequesting(true);
       currentAccess = await requestNotificationAccess();
-      setRequesting(false);
     }
 
     if (!checked || currentAccess === 'granted') writeNoticesEnabled(checked);
@@ -39,14 +38,19 @@ export function NoticesSection({ hidden = false }: { hidden?: boolean }): JSX.El
     setAccess(notificationAccess());
   }
 
-  function testNotification(): void {
+  // Con la marca guardada y el permiso sin dar (el navegador lo olvidó), lo
+  // pide «Probar»: el clic es el gesto que hace falta para pedirlo.
+  async function testNotification(): Promise<void> {
+    setTestFailed(false);
+    if (notificationAccess() === 'default') await requestNotificationAccess();
     const shown = showSystemNotification({
       id: 'shiro-notice-test',
       title: 'Shiro',
       body: 'Así te avisaré de un recordatorio.',
       sticky: false,
     });
-    setTestFailed(!shown);
+    // Sin permiso no hay fallo que contar: ya lo dice su propio mensaje.
+    setTestFailed(!shown && notificationAccess() === 'granted');
     setAccess(notificationAccess());
   }
 
@@ -63,7 +67,7 @@ export function NoticesSection({ hidden = false }: { hidden?: boolean }): JSX.El
         <input
           type="checkbox"
           checked={enabled}
-          disabled={access === 'unsupported' || requesting}
+          disabled={access === 'unsupported'}
           aria-labelledby={`${id}-label`}
           aria-describedby={`${id}-description`}
           onChange={(event) => {
@@ -89,6 +93,11 @@ export function NoticesSection({ hidden = false }: { hidden?: boolean }): JSX.El
           Permítelas en sus ajustes y vuelve a activarlo.
         </p>
       )}
+      {enabled && access === 'default' && (
+        <p className={styles.degraded} role="status">
+          Falta el permiso de notificaciones: pulsa «Probar» para darlo.
+        </p>
+      )}
       {hidden && (
         <p className={styles.degraded} role="status">
           Hay un modo público puesto: ahora no sale ninguna.
@@ -99,8 +108,10 @@ export function NoticesSection({ hidden = false }: { hidden?: boolean }): JSX.El
         <button
           type="button"
           className={styles.memoryButton}
-          disabled={!enabled || access !== 'granted'}
-          onClick={testNotification}
+          disabled={!enabled || access === 'denied' || access === 'unsupported'}
+          onClick={() => {
+            void testNotification();
+          }}
         >
           Probar
         </button>

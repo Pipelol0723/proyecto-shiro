@@ -39,12 +39,14 @@ describe('readNotice', () => {
     ['una lista', [notice]],
     ['un aviso sin id', { importance: 'normal', channel: 'desktop', text: notice.text }],
     ['un id vacío', { ...notice, id: '' }],
+    ['un id en blanco', { ...notice, id: '   ' }],
     ['un id demasiado largo', { ...notice, id: 'x'.repeat(81) }],
     ['un id numérico', { ...notice, id: 1 }],
     ['una importancia desconocida', { ...notice, importance: 'urgent' }],
     ['una vía desconocida', { ...notice, channel: 'mobile' }],
     ['un texto numérico', { ...notice, text: 1 }],
     ['un texto en blanco', { ...notice, text: ' \r\n\t ' }],
+    ['un texto que no se ve', { ...notice, text: ' \u200B\u200E\uFEFF ' }],
   ])('descarta %s', (_what, value) => {
     expect(readNotice(value)).toBeUndefined();
   });

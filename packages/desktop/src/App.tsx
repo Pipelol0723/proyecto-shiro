@@ -25,7 +25,7 @@ import { ConnectionProvider, type ConnectionSource } from './connection/connecti
 import { ConnectionBanner } from './connection/ConnectionBanner';
 import { CompanionProvider } from './state/companion-context';
 import { usePresenceReporter } from './state/use-presence-reporter';
-import { useSystemNotices } from './notices/use-system-notices';
+import { SystemNotices } from './notices/SystemNotices';
 import { AudioProvider } from './audio/audio-context';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar, Header, type ScreenId } from './layout';
@@ -75,17 +75,21 @@ export function App({ bus, connection, hostUrl }: AppProps = {}): JSX.Element {
  * Lo que dura toda la sesión de la app, por encima del límite de errores de
  * la interfaz: el informe de presencia (ADR 0036, §4), al que la pantalla de
  * conversación le dice si hay un mensaje a medias, y los avisos que el
- * servidor pide sacar como notificación del sistema (nota de SE-2).
+ * servidor pide sacar como notificación del sistema (nota de SE-2). Estos van
+ * en un componente aparte para que el estado de la conversación, que leen,
+ * no repinte toda la app con cada cambio.
  */
 function AppSession(): JSX.Element {
   const [composing, setComposing] = useState(false);
   usePresenceReporter(composing);
-  useSystemNotices();
 
   return (
-    <ErrorBoundary fallback={(error) => <AppCrashFallback error={error} />}>
-      <AppShell onComposingChange={setComposing} />
-    </ErrorBoundary>
+    <>
+      <SystemNotices />
+      <ErrorBoundary fallback={(error) => <AppCrashFallback error={error} />}>
+        <AppShell onComposingChange={setComposing} />
+      </ErrorBoundary>
+    </>
   );
 }
 

@@ -1,9 +1,10 @@
 import { act, render } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { EventBus, InProcessTransport, Logger, type EventMap } from '@proyecto-shiro/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusProvider } from '../../src/bus-context';
 import { writeNoticesEnabled } from '../../src/notices/notice-preference';
-import { useSystemNotices } from '../../src/notices/use-system-notices';
+import { SystemNotices } from '../../src/notices/SystemNotices';
 import { CompanionProvider } from '../../src/state/companion-context';
 
 class FakeNotification {
@@ -42,27 +43,25 @@ const notice: EventMap['notice:raised'] = {
   userId: 'me',
 };
 
-function Session(): null {
-  useSystemNotices();
-  return null;
-}
-
 function setup() {
   const bus = new EventBus<EventMap>({
     logger: new Logger('error', { module: 'test' }),
     transports: [new InProcessTransport()],
   });
+  // En modo estricto React monta dos veces: un aviso sigue saliendo una sola vez.
   render(
-    <BusProvider bus={bus}>
-      <CompanionProvider>
-        <Session />
-      </CompanionProvider>
-    </BusProvider>,
+    <StrictMode>
+      <BusProvider bus={bus}>
+        <CompanionProvider>
+          <SystemNotices />
+        </CompanionProvider>
+      </BusProvider>
+    </StrictMode>,
   );
   return bus;
 }
 
-describe('useSystemNotices', () => {
+describe('SystemNotices', () => {
   it('lee la preferencia en cada aviso y solo avisa cuando está activa', async () => {
     const bus = setup();
     await act(async () => {

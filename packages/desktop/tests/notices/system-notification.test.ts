@@ -120,4 +120,15 @@ describe('showSystemNotification', () => {
     expect(focus).toHaveBeenCalledTimes(1);
     expect(notification?.close).toHaveBeenCalledTimes(1);
   });
+
+  it('si no puede enfocar la ventana, cierra la notificación y no lanza', () => {
+    vi.spyOn(window, 'focus').mockImplementation(() => {
+      throw new Error('sin ventana');
+    });
+    showSystemNotification(notice);
+    const notification = FakeNotification.instances[0];
+
+    expect(() => notification?.onclick?.()).not.toThrow();
+    expect(notification?.close).toHaveBeenCalledTimes(1);
+  });
 });

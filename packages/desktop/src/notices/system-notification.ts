@@ -47,10 +47,12 @@ export function showSystemNotification({ id, title, body, sticky }: SystemNotifi
     });
     notification.onclick = () => {
       try {
+        // En el binario puede no traer la ventana al frente: lo decide el sistema.
         window.focus();
-      } finally {
-        notification.close();
+      } catch {
+        // Sin ventana que enfocar, la notificación se cierra igual.
       }
+      notification.close();
     };
     return true;
   } catch {

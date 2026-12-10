@@ -22,7 +22,7 @@ const MAX_ID_LENGTH = 80;
 export function readNotice(value: unknown): NoticeReport | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const { id, importance, channel, text } = value as Record<string, unknown>;
-  if (typeof id !== 'string' || id === '' || id.length > MAX_ID_LENGTH) return undefined;
+  if (typeof id !== 'string' || id.trim() === '' || id.length > MAX_ID_LENGTH) return undefined;
   if (!isNoticeImportance(importance) || !isNoticeChannel(channel)) return undefined;
   if (typeof text !== 'string') return undefined;
 
