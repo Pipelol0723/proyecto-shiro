@@ -1,6 +1,6 @@
 # ADR 0038: Sentidos — fuentes de hechos de fuera de la app
 
-- **Status**: Accepted
+- **Status**: Accepted (SE-1 implementado; faltan SE-3 a SE-5)
 - **Fecha**: 2026-12-09
 - **Decidido por**: Pipelol0723
 
@@ -275,3 +275,18 @@ Las notas de implementación dejaron a SE-1 elegir entre un proceso auxiliar de 
 - **Sin proceso auxiliar, la regla de los «argumentos fijos» del §7 no tiene a qué aplicarse.** En su lugar: el lector no recibe nada de fuera (ni argumentos ni eventos) y lo que llama son constantes del código. Hay un test que lo fija.
 - **En el binario empaquetado, el sentido del equipo no arranca.** El empaquetado no mete la librería dentro, así que ahí queda en `failing` y lo demás sigue. Comprobado con el primer paso del empaquetado, en una carpeta aparte; no con el binario entero. Que funcione también ahí queda pendiente.
 - **Solo Windows.** En otro sistema el sentido no arranca.
+
+## Nota 2026-12-10 — SE-1 queda hecho
+
+El paso SE-1 trae el primer sentido, el del equipo, y con él lo común que este ADR pide a cualquier sentido. Viene apagado. Esta nota dice qué se cumple, qué queda sin encender y dónde están las decisiones que tomó el agente por el camino.
+
+- **Lo común** (§2, §6, §7 y §9). El contrato (`ISense`), el bloque `senses:` validado entero al arrancar y el objeto del servidor que pregunta a cada sentido con su cadencia, guarda solo la última lectura y lo deja en `failing` si no arranca o deja de contestar. Ningún hecho viaja por el bus hacia dentro: quien lo necesita se lo pregunta a ese objeto.
+- **El sentido del equipo** (§1 y §3). Corre en el servidor, solo en Windows. Dice qué programa hay delante, su clase y cuánto hace que no se toca el teclado ni el ratón. Cómo lee está en la nota anterior.
+- **Tres de los cuatro usos del §5.** Callar (la razón `call`), la presencia («activo en el equipo») y el contexto de los turnos privados. El cuarto, motivar un disparo, no se enciende: la tabla de disparos del ADR 0036 no gana filas.
+- **Privado por construcción** (§4). Lo que sabe no entra en un turno público ni viaja a la app con un modo público puesto.
+- **La app lo enseña** (§10) en Setup → Sentidos, con `sense:changed`. No lo enciende ni lo apaga.
+- **Lo que cuesta** (§7). Medido en el portátil de desarrollo con la cadencia de partida: el 0,05 % de un núcleo y 2 MB, frente a un tope del 1 % o 50 MB.
+- **Las enmiendas del §12** que tocaban a SE-1 están como notas del 2026-12-10 en los ADR 0035, 0036 y 0037. La del ADR 0022 espera al primer sentido con red.
+- **Con el binario instalado no funciona todavía.** El empaquetado no lleva la librería nativa: el sentido queda en `failing` y todo sigue como sin él. Funciona con `npm run dev`.
+- **Decisiones del agente, a revisar por el dueño.** Están en las notas de los ADR 0036 y 0037, en la nota anterior de este y, reunidas, en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos). La que más se nota: el saludo de vuelta y el descanso leen el «delante» nuevo, así que quien deja la ventana a la vista y se va recibe el saludo al volver a tocar el equipo.
+- **Sin probar con la app real.** El lector se probó suelto en el portátil de desarrollo, y la sección de Setup, en el navegador con un sistema de mentira.
