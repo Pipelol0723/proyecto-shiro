@@ -291,3 +291,26 @@ El paso SE-1 trae el primer sentido, el del equipo, y con él lo común que este
 - **Con el binario instalado no funciona todavía.** El empaquetado no lleva la librería nativa: el sentido queda en `failing` y todo sigue como sin él. Funciona con `npm run dev`.
 - **Decisiones del agente, a revisar por el dueño.** Están en las notas de los ADR 0036 y 0037, en la nota anterior de este y, reunidas, en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos). La que más se nota: el saludo de vuelta y el descanso leen el «delante» nuevo, así que quien deja la ventana a la vista y se va recibe el saludo al volver a tocar el equipo.
 - **Sin probar con la app real.** El lector se probó suelto en el portátil de desarrollo, y la sección de Setup, en el navegador con un sistema de mentira.
+
+## Nota 2026-12-10 — cómo se leen la música y Discord (SE-3)
+
+El plan llamaba a SE-3 «Sentidos «música» (Spotify) y «Discord» (si está en una llamada)». **Los dos se leen en el propio equipo, preguntando al audio de Windows: sin red, sin cuenta y sin credenciales.** Es lo que manda el §8 («primero lo local»), y hasta IN-7 de la música solo se puede decir si suena (§3). Es una decisión del agente, a revisar por el dueño.
+
+| Opción                                    | Qué da                                                          | Qué pide                                                                                   |
+| ----------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| La API web de Spotify                     | Si suena y qué canción, que es un texto que el §3 no admite     | Dar de alta una aplicación, una cuenta, una credencial que caduca y salir a la red         |
+| El control de medios de Windows           | Si suena algo en un reproductor que se anuncie al sistema       | Llamadas asíncronas del sistema, más enrevesadas de hacer desde el servidor. No se probó   |
+| La conexión local de Discord              | Si está en un canal de voz, y en cuál                           | Dar de alta una aplicación y un permiso que Discord tiene restringido                      |
+| Un bot de Discord                         | Quién está en los canales de voz de un servidor                 | Un bot en cada servidor, red y credencial. No ve las llamadas privadas                     |
+| **El audio de Windows** (la que se elige) | Qué programas suenan ahora y cuáles tienen un micrófono abierto | Nada nuevo: las mismas llamadas nativas del sentido del equipo, con la librería que ya hay |
+
+- **Qué le pregunta al sistema.** De cada salida de audio en marcha, qué programas están sonando y con qué nivel en ese instante, un número de 0 a 1. De cada micrófono, qué programas lo tienen abierto. Nada más: ni lo que suena, ni su título, ni lo que entra por el micrófono, ni su nivel. El §8 deja fuera «el sonido del micrófono»: esto no lo lee, solo mira quién lo tiene abierto.
+- **La música.** Suena si un programa de la tabla del dueño (de partida, solo Spotify) pasa de un nivel mínimo. El sentido dice el nombre que el dueño le dio en la tabla, nunca el ejecutable. Mira un instante cada vez, así que da la música por parada solo tras medio minuto sin oírla: el silencio entre dos canciones no cuenta.
+- **Un navegador en la tabla cuenta entero.** Lo que suena en un navegador es música solo si el dueño lo pone en la tabla, y entonces lo es cualquier sonido suyo, también un vídeo.
+- **Discord.** Hay llamada si el programa de Discord, en cualquiera de sus cuatro ediciones, tiene un micrófono abierto. Dos límites: Discord abierto en un navegador no se ve, y la página de ajustes de voz de Discord también abre el micrófono y cuenta como llamada.
+- **Cada sentido puede traer su cadencia de partida.** El §7 fija el mínimo de una fuente (5 segundos la local) y deja a los ajustes espaciarlo. Estos dos sentidos parten de 10 segundos en vez de 5, porque cada lectura suya cuesta más que la del equipo. El dueño puede bajarlos hasta el mínimo, no más.
+- **Lo que cuesta** (§7). Medido en el portátil de desarrollo, sin música ni llamada, con trescientas lecturas seguidas de cada sentido: unos 9 ms por lectura, de ellos unos 7 de procesador. A una lectura cada diez segundos, menos del 0,1 % de un núcleo cada uno, frente al tope del 1 %. Tras seis mil lecturas seguidas la memoria del proceso no crece.
+- **Sin dependencia nueva.** Son llamadas de COM hechas con koffi, la librería del sentido del equipo, dentro del propio servidor y sin proceso auxiliar. Todo lo que una lectura abre se suelta al acabar, falle o no.
+- **Sin probar con música ni con una llamada de verdad.** Mientras se medía no sonaba nada y no había ninguna llamada: lo probado en el equipo real es que las llamadas contestan y con qué forma. Que el nivel suba con música, y que Discord tenga el micrófono abierto durante toda una llamada, también silenciado, queda por ver con el uso.
+- **Solo Windows, y todavía no con el binario instalado**, igual que el sentido del equipo.
+- **La enmienda del ADR 0022 sigue esperando.** Ninguno de los dos sale a la red.
