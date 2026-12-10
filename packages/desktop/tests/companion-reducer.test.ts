@@ -11,6 +11,7 @@ import {
   type CompanionState,
 } from '../src/state/companion-reducer';
 import { readOpenNotes } from '../src/state/open-notes';
+import { MAX_SENSES, type SenseReport } from '../src/state/sense-report';
 
 const baseState: CompanionState = INITIAL_STATE;
 const note: Note = {
@@ -888,5 +889,48 @@ describe('companionReducer — turnos y voz (ADR 0036)', () => {
     state = companionReducer(state, { type: 'SPEAK_END' });
     expect(state.thinking).toBe(true);
     expect(state.pendingTurnIds).toEqual(['t2']);
+  });
+});
+
+describe('SENSE_CHANGED', () => {
+  const facts = { active: true, idle_minutes: 0, program: 'Visual Studio Code', kind: 'work' };
+  const computer = { id: 'computer', status: 'ok' as const, facts };
+  const sensed = (state: CompanionState, report: SenseReport): CompanionState =>
+    companionReducer(state, { type: 'SENSE_CHANGED', report });
+
+  it('guarda lo que el servidor anuncia de cada sentido, en el orden en que llegan', () => {
+    expect(baseState.senses).toEqual([]);
+    const mail = { id: 'mail', status: 'unknown' as const };
+    expect(sensed(sensed(baseState, computer), mail).senses).toEqual([computer, mail]);
+  });
+
+  it('un anuncio sustituye al anterior del mismo sentido: sin datos, borra los que había', () => {
+    const hidden = { id: 'computer', status: 'ok' as const };
+    const mail = { id: 'mail', status: 'unknown' as const };
+    const state = sensed(sensed(sensed(baseState, computer), mail), hidden);
+    expect(state.senses).toEqual([hidden, mail]);
+    expect(state.senses[0]).not.toHaveProperty('facts');
+  });
+
+  it('no guarda más sentidos de la cuenta, pero sigue al día con los que tiene', () => {
+    let state = baseState;
+    for (let i = 0; i < MAX_SENSES + 5; i += 1) {
+      state = sensed(state, { id: `s${String(i)}`, status: 'ok' });
+    }
+    expect(state.senses).toHaveLength(MAX_SENSES);
+    expect(sensed(state, { id: 's0', status: 'failing' }).senses[0]).toEqual({
+      id: 's0',
+      status: 'failing',
+    });
+  });
+
+  it('al caerse la conexión los olvida: el servidor los anuncia otra vez al volver', () => {
+    const state = sensed(baseState, computer);
+    expect(companionReducer(state, { type: 'CONNECTION_LOST' }).senses).toEqual([]);
+  });
+
+  it('al reiniciar la conversación los conserva', () => {
+    const state = sensed(baseState, computer);
+    expect(companionReducer(state, { type: 'RESET' }).senses).toEqual([computer]);
   });
 });

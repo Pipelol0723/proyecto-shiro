@@ -730,3 +730,34 @@ describe('useCompanionState — memory:cleared', () => {
     expect(result.current[0].history.map((m) => m.text)).toEqual(['ayer']);
   });
 });
+
+describe('useCompanionState — sense:changed (ADR 0038 §10)', () => {
+  const facts = { active: true, idle_minutes: 0, program: 'Visual Studio Code', kind: 'work' };
+
+  it('guarda el estado y los datos de un sentido, y los borra con un anuncio sin datos', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      await bus.emit('sense:changed', { id: 'computer', status: 'ok', facts, userId: 'default' });
+    });
+    expect(result.current[0].senses).toEqual([{ id: 'computer', status: 'ok', facts }]);
+
+    // Lo que llega al poner un modo público: el mismo sentido, ya sin datos.
+    await act(async () => {
+      await bus.emit('sense:changed', { id: 'computer', status: 'ok', userId: 'default' });
+    });
+    expect(result.current[0].senses).toEqual([{ id: 'computer', status: 'ok' }]);
+  });
+
+  it('ignora un anuncio que no entiende', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+
+    await act(async () => {
+      // @ts-expect-error Un servidor más nuevo puede mandar un estado que este cliente no conoce.
+      await bus.emit('sense:changed', { id: 'computer', status: 'asleep', userId: 'default' });
+    });
+    expect(result.current[0].senses).toEqual([]);
+  });
+});

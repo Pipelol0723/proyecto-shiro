@@ -14,14 +14,26 @@ const secretsState: { status: 'idle' | 'saving' | 'saved' | 'error'; error: stri
   status: 'idle',
   error: undefined,
 };
+/** El ámbito del modo de actividad puesto; los tests lo mueven a mano. */
+const activityState: { scope: 'private' | 'public' } = { scope: 'private' };
+beforeEach(() => {
+  activityState.scope = 'private';
+});
 
 vi.mock('../src/use-bus', () => ({ useBus: () => ({}) }));
 vi.mock('../src/state/use-companion', () => ({
   useCompanion: () => [
     {
-      activity: { mode: 'gaming', scope: 'private' },
+      activity: { mode: 'gaming', scope: activityState.scope },
       initiative: { level: 'normal', capReached: false },
       notes: [],
+      senses: [
+        {
+          id: 'computer',
+          status: 'ok',
+          facts: { active: true, idle_minutes: 0, program: 'Visual Studio Code', kind: 'work' },
+        },
+      ],
     },
   ],
 }));
@@ -70,7 +82,7 @@ function cardOf(name: string): HTMLElement {
 }
 
 describe('SetupScreen', () => {
-  it('muestra el modo, la iniciativa confirmada y los apuntes antes de Memoria', () => {
+  it('muestra el modo, la iniciativa confirmada, los apuntes y los sentidos antes de Memoria', () => {
     render(<SetupScreen />);
     const activity = screen.getByRole('heading', { name: 'Modo de actividad' });
     const initiative = screen.getByRole('heading', { name: 'Iniciativa' });
@@ -83,8 +95,25 @@ describe('SetupScreen', () => {
     expect(
       initiative.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(notes.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const senses = screen.getByRole('heading', { name: 'Sentidos' });
+    expect(notes.compareDocumentPosition(senses) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(senses.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.getByText('Tienes delante Visual Studio Code (trabajo)', { exact: false }),
+    ).toBeDefined();
     expect(screen.getByRole('radio', { name: 'Normal', checked: true })).toBeDefined();
+  });
+
+  it('con un modo público puesto no pinta lo que saben los sentidos', () => {
+    // La pantalla puede estar saliendo en un directo: es el único sitio donde
+    // ocultarlo depende de la app y no del servidor.
+    activityState.scope = 'public';
+    render(<SetupScreen />);
+    expect(screen.getByRole('heading', { name: 'Sentidos' })).toBeDefined();
+    expect(screen.queryByText('Visual Studio Code', { exact: false })).toBeNull();
+    expect(
+      screen.getByText('Con un modo público puesto no se enseña lo que saben', { exact: false }),
+    ).toBeDefined();
   });
 
   it('muestra la fila de Gemini con el aviso del nivel gratuito', () => {

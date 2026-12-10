@@ -26,6 +26,7 @@ import {
   type TurnOrigin,
   type TurnTrigger,
 } from '@proyecto-shiro/core';
+import { MAX_SENSES, type SenseReport } from './sense-report';
 
 export type LLMTier = 'local' | 'cloud';
 
@@ -112,6 +113,12 @@ export interface CompanionState {
   /** Apuntes abiertos anunciados por el servidor. `null` hasta el primer anuncio. */
   notes: Note[] | null;
   /**
+   * Los sentidos encendidos, con lo último que anunció de cada uno el
+   * servidor (`sense:changed`, ADR 0038 §10). El servidor solo anuncia los
+   * encendidos, así que vacío es «ninguno» o «todavía no ha dicho nada».
+   */
+  senses: SenseReport[];
+  /**
    * El modo de actividad del dueño y el ámbito de lo que se hable con él,
    * tal como los anunció el servidor (`presence:changed`, ADR 0037 §6).
    * `null` hasta el primer anuncio. `mode` es `null` si el servidor manda
@@ -147,6 +154,7 @@ export const INITIAL_STATE: CompanionState = {
   history: [],
   initiative: null,
   notes: null,
+  senses: [],
   activity: null,
   historyScope: 'private',
   memoryClearUnconfirmed: false,
@@ -181,6 +189,7 @@ export type CompanionAction =
   | { type: 'SET_EMOTION'; emotion: Emotion }
   | { type: 'INITIATIVE_CHANGED'; level: InitiativeLevel; capReached: boolean }
   | { type: 'NOTES_REPORTED'; notes: Note[] }
+  | { type: 'SENSE_CHANGED'; report: SenseReport }
   | { type: 'ACTIVITY_CHANGED'; mode: ActivityMode | null; scope: MemoryScope }
   /** `scope` falta si lo manda un servidor anterior a los dos almacenes. */
   | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[]; scope?: MemoryScope }
@@ -410,6 +419,9 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         // Al volver, el aviso sería el de un turno que ya no existe.
         turnFailures: [],
         turnFailuresAnswered: false,
+        // Lo que saben los sentidos caduca en segundos, y el servidor los
+        // anuncia otra vez al conectar: puede haber vuelto con otros.
+        senses: [],
       };
 
     case 'VOICE_CUT':
@@ -425,6 +437,23 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
 
     case 'NOTES_REPORTED':
       return { ...state, notes: action.notes };
+
+    case 'SENSE_CHANGED': {
+      // Cada anuncio sustituye al anterior del mismo sentido: uno sin datos
+      // borra los que hubiera (con un modo público puesto no viajan).
+      // Un sentido sigue en la lista hasta que se cae la conexión: se apagan
+      // en el archivo, y eso pide reiniciar el servidor. Pasado el tope, los
+      // nuevos se ignoran: el evento llega de un bus sin token.
+      const { report } = action;
+      if (state.senses.some(({ id }) => id === report.id)) {
+        return {
+          ...state,
+          senses: state.senses.map((sense) => (sense.id === report.id ? report : sense)),
+        };
+      }
+      if (state.senses.length >= MAX_SENSES) return state;
+      return { ...state, senses: [...state.senses, report] };
+    }
 
     case 'ACTIVITY_CHANGED': {
       const activity = { mode: action.mode, scope: action.scope };
@@ -491,12 +520,13 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     }
 
     case 'RESET':
-      // El servidor anuncia la iniciativa, los apuntes y el modo al conectar y
-      // cuando cambian.
+      // El servidor anuncia la iniciativa, los apuntes, los sentidos y el modo
+      // al conectar y cuando cambian.
       return {
         ...INITIAL_STATE,
         initiative: state.initiative,
         notes: state.notes,
+        senses: state.senses,
         activity: state.activity,
       };
 
