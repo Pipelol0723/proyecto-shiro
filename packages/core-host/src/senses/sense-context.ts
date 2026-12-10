@@ -10,7 +10,14 @@
  * modelo: sus datos no se vuelcan tal cual.
  */
 import type { Logger, SenseFacts } from '@proyecto-shiro/core';
-import { computerSenseSpec, NO_PROGRAM, OTHER_PROGRAM } from '@proyecto-shiro/core/node';
+import {
+  computerSenseSpec,
+  discordSenseSpec,
+  musicSenseSpec,
+  NO_PLAYER,
+  NO_PROGRAM,
+  OTHER_PROGRAM,
+} from '@proyecto-shiro/core/node';
 import { formatElapsed } from '../pipeline/moment-context.js';
 import { HANDS_OFF_KINDS } from './computer-signals.js';
 import type { SenseHub, SenseReading } from './sense-hub.js';
@@ -43,9 +50,24 @@ export function describeComputer(facts: SenseFacts): string | undefined {
   return `En el equipo del usuario: ${front}; lleva ${idleFor} sin tocar el teclado ni el ratón.`;
 }
 
+/** La línea del sentido de la música. Sin música no hay línea: no hay nada que contar. */
+export function describeMusic(facts: SenseFacts): string | undefined {
+  const { playing, player } = facts;
+  if (playing !== true || typeof player !== 'string') return undefined;
+  if (player === '' || player === NO_PLAYER) return undefined;
+  return `En el equipo del usuario suena música en ${player}.`;
+}
+
+/** La línea del sentido de Discord. Fuera de una llamada no hay línea. */
+export function describeDiscord(facts: SenseFacts): string | undefined {
+  return facts.in_call === true ? 'El usuario está en una llamada de Discord.' : undefined;
+}
+
 /** Cómo cuenta cada sentido lo que sabe. */
 const DESCRIBERS: ReadonlyMap<string, (facts: SenseFacts) => string | undefined> = new Map([
   [computerSenseSpec.id, describeComputer],
+  [musicSenseSpec.id, describeMusic],
+  [discordSenseSpec.id, describeDiscord],
 ]);
 
 /** Las líneas de los sentidos para un turno privado. */

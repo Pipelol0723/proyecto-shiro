@@ -315,3 +315,22 @@ El plan llamaba a SE-3 «Sentidos «música» (Spotify) y «Discord» (si está 
 - **Sin probar con música ni con una llamada de verdad.** Mientras se medía no sonaba nada y no había ninguna llamada: lo probado en el equipo real es que las llamadas contestan y con qué forma. Que el nivel suba con música, y que Discord tenga el micrófono abierto durante toda una llamada, también silenciado, queda por ver con el uso.
 - **Solo Windows, y todavía no con el binario instalado**, igual que el sentido del equipo.
 - **La enmienda del ADR 0022 sigue esperando.** Ninguno de los dos sale a la red.
+
+## Nota 2026-12-10 — para qué se usan la música y Discord (SE-3)
+
+Los dos sentidos quedan registrados en el servidor, apagados, cada uno con su bloque en `senses:`. De los cuatro usos del §5:
+
+| Uso       | La música                                           | Discord                                                                           |
+| --------- | --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Callar    | No                                                  | En una llamada Shiro no empieza a hablar por su cuenta, esté Discord delante o no |
+| Presencia | No                                                  | En una llamada, no tocar el equipo no cuenta como haberse ido                     |
+| Contexto  | «En el equipo del usuario suena música en Spotify.» | «El usuario está en una llamada de Discord.»                                      |
+| Disparos  | No                                                  | No                                                                                |
+
+- **Sin música o sin llamada no se le dice nada al modelo.** La línea entra en el contexto solo cuando hay algo que contar.
+- **Callar y la presencia** siguen las reglas que ya tenía el sentido del equipo para una llamada delante. Lo que cambia está en la nota de hoy del [ADR 0036](0036-turnos-propios-e-iniciativa.md).
+- **`in_context: false` quita la línea y deja lo demás.** En Discord, callar y la presencia. En la música, solo lo que enseña la app.
+- **Privados los dos** (§4). Lo que saben no entra en un turno público ni viaja a la app con un modo público puesto.
+- **La tabla de disparos no gana filas.** Un disparo propio («se acabó la música», «has colgado») sería una ocasión nueva, con su fila y su encargo, y nadie la ha pedido.
+- **Con los dos sentidos encendidos, la tabla del equipo puede dejar de marcar Discord como llamada.** De partida lo marca, y por eso Discord delante hace callar a Shiro aunque solo se esté escribiendo. El sentido de Discord distingue: basta con poner Discord como `other` en la tabla del equipo. El archivo de configuración lo dice.
+- **Decisiones del agente, a revisar por el dueño.** Los usos de la tabla de arriba, que no haya línea cuando no hay nada que contar, y Spotify como único reproductor de partida.

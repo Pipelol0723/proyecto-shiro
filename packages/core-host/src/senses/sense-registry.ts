@@ -8,19 +8,31 @@
 import {
   ComputerSense,
   computerSenseSpec,
+  DiscordSense,
+  discordSenseSpec,
+  MusicSense,
+  musicSenseSpec,
   parseSensesConfig,
+  type AudioReader,
   type ComputerReader,
   type SenseSettingsSpec,
 } from '@proyecto-shiro/core/node';
 import type { SenseEntry } from './sense-hub.js';
+import { createWindowsAudioReader } from './windows-audio-reader.js';
 import { createWindowsComputerReader } from './windows-computer-reader.js';
 
 /** Los sentidos registrados. Un bloque de `senses:` con otro nombre es un error. */
-export const SENSE_SPECS: readonly SenseSettingsSpec[] = [computerSenseSpec];
+export const SENSE_SPECS: readonly SenseSettingsSpec[] = [
+  computerSenseSpec,
+  musicSenseSpec,
+  discordSenseSpec,
+];
 
 export interface BuildSensesOptions {
   /** Para los tests. Sin él, el lector de Windows. */
   computerReader?: ComputerReader;
+  /** Para los tests. Sin él, cada sentido que mira el audio crea el suyo de Windows. */
+  audioReader?: AudioReader;
 }
 
 /**
@@ -39,6 +51,27 @@ export function buildSenses(raw: unknown, options: BuildSensesOptions = {}): Sen
       sense: new ComputerSense(computer.own, reader),
       everyMs: computer.every_seconds * 1000,
       inContext: computer.in_context,
+    });
+  }
+
+  // Cada uno con su lector: parar un sentido no puede parar el otro.
+  const music = settings.get(musicSenseSpec);
+  if (music.enabled) {
+    const reader = options.audioReader ?? createWindowsAudioReader();
+    entries.push({
+      sense: new MusicSense(music.own, reader),
+      everyMs: music.every_seconds * 1000,
+      inContext: music.in_context,
+    });
+  }
+
+  const discord = settings.get(discordSenseSpec);
+  if (discord.enabled) {
+    const reader = options.audioReader ?? createWindowsAudioReader();
+    entries.push({
+      sense: new DiscordSense(reader),
+      everyMs: discord.every_seconds * 1000,
+      inContext: discord.in_context,
     });
   }
 
