@@ -59,6 +59,24 @@ export type {
   ProgramKind,
 } from './modules/senses/computer-sense.js';
 export {
+  MusicSense,
+  MusicSenseSettingsSchema,
+  NO_PLAYER,
+  MAX_PLAYERS,
+  MUSIC_LEVEL_FLOOR,
+  MUSIC_HOLD_MS,
+  musicSenseSpec,
+} from './modules/senses/music-sense.js';
+export type { MusicSenseSettings } from './modules/senses/music-sense.js';
+export {
+  DiscordSense,
+  DiscordSenseSettingsSchema,
+  discordSenseSpec,
+  DISCORD_EXECUTABLES,
+} from './modules/senses/discord-sense.js';
+export type { DiscordSenseSettings } from './modules/senses/discord-sense.js';
+export type { AudioFlow, AudioReader, AudioSession } from './modules/senses/audio-reader.js';
+export {
   NotesConfigError,
   NotesSettingsSchema,
   parseNotesConfig,

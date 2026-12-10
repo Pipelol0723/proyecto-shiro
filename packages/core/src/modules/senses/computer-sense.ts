@@ -16,6 +16,7 @@ import { z } from 'zod';
 import type { ISense } from '../../interfaces/ISense.js';
 import type { SenseSettingsSpec } from '../../senses/senses-config.js';
 import type { SenseFacts, SenseFactsSpec } from '../../types/senses.js';
+import { spokenNameSchema } from './spoken-name.js';
 
 /** Las clases de programa, de lista cerrada. */
 export const PROGRAM_KINDS = ['work', 'game', 'call', 'video', 'other'] as const;
@@ -67,17 +68,7 @@ export function normalizeExecutable(raw: string): string {
 
 const ProgramSchema = z.strictObject({
   /** Cómo lo dice Shiro: «Visual Studio Code», «el navegador». */
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(40)
-    // Va al contexto del modelo y a la app: en una línea y sin nada que no se vea.
-    .refine(
-      (name) => !/[\p{C}\p{Zl}\p{Zp}]/u.test(name),
-      'el nombre va en una sola línea y sin caracteres de control',
-    )
-    .refine((name) => name !== OTHER_PROGRAM && name !== NO_PROGRAM, 'ese nombre está reservado'),
+  name: spokenNameSchema([OTHER_PROGRAM, NO_PROGRAM]),
   kind: z.enum(PROGRAM_KINDS).default('other'),
 });
 

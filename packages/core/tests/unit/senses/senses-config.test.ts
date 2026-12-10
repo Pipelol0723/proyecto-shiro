@@ -207,3 +207,25 @@ describe('parseSensesConfig, casos de borde', () => {
     expect(() => parseSensesConfig({ music: { plyer: 'x' } }, [spec])).toThrow('music.plyer: ');
   });
 });
+
+describe('parseSensesConfig, cadencia de partida', () => {
+  const spec = { ...computer, everySeconds: 10 };
+
+  it('usa la cadencia de partida del sentido', () => {
+    expect(parseSensesConfig({}, [spec]).get(spec).every_seconds).toStrictEqual(10);
+  });
+
+  it('el dueño puede bajar la cadencia hasta el mínimo de la fuente', () => {
+    const settings = parseSensesConfig({ computer: { every_seconds: 5 } }, [spec]);
+    expect(settings.get(spec).every_seconds).toStrictEqual(5);
+    expect(() => parseSensesConfig({ computer: { every_seconds: 4 } }, [spec])).toThrow(
+      'computer.every_seconds: ',
+    );
+  });
+
+  it.each([4, Number.NaN, Infinity])('rechaza una cadencia de partida de %j', (everySeconds) => {
+    expect(() => parseSensesConfig({}, [{ ...spec, everySeconds }])).toThrow(
+      'el sentido computer tiene una cadencia de partida por debajo del mínimo',
+    );
+  });
+});
