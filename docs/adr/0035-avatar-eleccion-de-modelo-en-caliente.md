@@ -377,3 +377,11 @@ Enmienda que anuncia el [ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §12.
 - El modo se guarda junto a la memoria local y sobrevive a un reinicio. Si no se puede leer, el arranque pone un modo público: es el lado seguro en mitad de un directo.
 - `presence:changed` sale al conectar un cliente y al cambiar el modo. Al poner un modo público sale después de cortar los turnos privados en cola o en marcha: quien lo recibe sabe que ya no llega nada privado.
 - El modo todavía no cambia de modelo al avatar ni toca sus reglas: eso sigue siendo de este ADR, con AV-4.
+
+## Nota 2026-12-10 — la presencia gana «activo en el equipo» (SE-1)
+
+Lo anunciaba el §12 del [ADR 0038](0038-sentidos-fuentes-de-hechos.md). No cambia la decisión de este ADR.
+
+- **Sigue habiendo una sola presencia**, y su «delante» mira ahora también el sentido del equipo cuando está encendido: si el dueño lleva un rato sin tocar el teclado ni el ratón, deja de contar como delante aunque la ventana esté a la vista.
+- **El detalle está en la nota de esta fecha del [ADR 0036](0036-turnos-propios-e-iniciativa.md):** qué cuenta como ausente, sus dos excepciones y quién lo lee.
+- **El tiempo de inactividad de este ADR sigue sin implementar.** Dormir a Shiro y lo demás llegan con AV-4, que parte de ese mismo «delante».

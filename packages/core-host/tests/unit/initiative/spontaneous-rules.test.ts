@@ -20,6 +20,7 @@ describe('spontaneousBlock', () => {
   it('deja hablar si cumple todas las reglas, incluso sin un intento anterior', () => {
     expect(spontaneousBlock(ready)).toBeUndefined();
     expect(spontaneousBlock({ ...ready, activity: 'none' })).toBeUndefined();
+    expect(spontaneousBlock({ ...ready, inCall: false })).toBeUndefined();
     expect(spontaneousBlock({ ...ready, pacing: { unanswered: 0 } })).toBeUndefined();
   });
 
@@ -28,6 +29,7 @@ describe('spontaneousBlock', () => {
     ['composing', { presence: { ...ready.presence, composing: true } }],
     ['voice', { voicePlaying: true }],
     ['muted', { presence: { ...ready.presence, muted: true } }],
+    ['call', { inCall: true }],
     ['activity', { activity: 'gaming' as const }],
     ['activity', { activity: 'streaming' as const }],
     ['insisting', { pacing: { unanswered: MAX_UNANSWERED } }],
@@ -39,6 +41,9 @@ describe('spontaneousBlock', () => {
   it.each([
     ['away', { presence: { ...ready.presence, inFront: false }, now: hour - minute }],
     ['composing', { presence: { ...ready.presence, composing: true }, voicePlaying: true }],
+    ['away', { presence: { ...ready.presence, inFront: false }, inCall: true }],
+    ['muted', { presence: { ...ready.presence, muted: true }, inCall: true }],
+    ['call', { inCall: true, activity: 'streaming' as const, now: hour - minute }],
     [
       'insisting',
       { pacing: { lastAttemptEndedAt: 0, unanswered: MAX_UNANSWERED }, now: hour - minute },

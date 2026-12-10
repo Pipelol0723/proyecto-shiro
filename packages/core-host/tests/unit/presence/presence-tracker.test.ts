@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus, Logger, type EventMap } from '@proyecto-shiro/core';
 import {
   createPresenceTracker,
+  OWNER_SPOKE_GRACE_MS,
   type PresenceTracker,
 } from '../../../src/presence/presence-tracker.js';
 
@@ -109,5 +110,119 @@ describe('createPresenceTracker', () => {
     tracker.dispose();
     await bus.emit('presence:reported', report);
     expect(tracker.get()).toEqual(unreported);
+  });
+});
+
+describe('createPresenceTracker con el sentido del equipo', () => {
+  let clientCount: number;
+  let time: number;
+  let away: boolean;
+  let bus: EventBus<EventMap>;
+  let logger: Logger;
+  let tracker: PresenceTracker;
+  const visible = { ...report, muted: false, composing: false };
+  const inFront = { connected: true, inFront: true, muted: false, composing: false };
+  const accept = (origin: EventMap['turn:accepted']['origin']) =>
+    bus.emit('turn:accepted', { origin, turnId: 't1', userId: 'me' });
+
+  beforeEach(async () => {
+    clientCount = 1;
+    time = 10 * OWNER_SPOKE_GRACE_MS;
+    away = false;
+    logger = new Logger('error');
+    bus = new EventBus<EventMap>({ logger });
+    tracker = createPresenceTracker({
+      bus,
+      logger,
+      clientCount: () => clientCount,
+      away: () => away,
+      now: () => time,
+    });
+    await bus.emit('presence:reported', visible);
+  });
+
+  it('mientras el equipo no lo da por ausente, manda la ventana', () => {
+    expect(tracker.get()).toEqual(inFront);
+  });
+
+  it('si el equipo lo da por ausente, deja de estar delante aunque la ventana se vea', () => {
+    away = true;
+    expect(tracker.get()).toEqual({ ...inFront, inFront: false });
+    away = false;
+    expect(tracker.get()).toEqual(inFront);
+  });
+
+  it('solo quita: con la ventana oculta, tocar el equipo no lo pone delante', async () => {
+    await bus.emit('presence:reported', { ...visible, visible: false });
+    expect(tracker.get().inFront).toBe(false);
+  });
+
+  it('no toca el silencio ni el mensaje a medias', async () => {
+    await bus.emit('presence:reported', report);
+    away = true;
+    expect(tracker.get()).toEqual({
+      connected: true,
+      inFront: false,
+      muted: true,
+      composing: true,
+    });
+  });
+
+  it('un mensaje del dueño cuenta como actividad durante cinco minutos', async () => {
+    away = true;
+    await accept('user');
+    expect(tracker.get().inFront).toBe(true);
+    time += OWNER_SPOKE_GRACE_MS - 1;
+    expect(tracker.get().inFront).toBe(true);
+    time += 1;
+    expect(tracker.get().inFront).toBe(false);
+    await accept('user');
+    expect(tracker.get().inFront).toBe(true);
+  });
+
+  it.each(['shiro', 'system'] as const)('un turno de origen %s no cuenta', async (origin) => {
+    away = true;
+    await accept(origin);
+    expect(tracker.get().inFront).toBe(false);
+  });
+
+  it('un aviso de turno sin forma no cuenta', async () => {
+    away = true;
+    await bus.emit('turn:accepted', undefined as unknown as EventMap['turn:accepted']);
+    await bus.emit('turn:accepted', {} as EventMap['turn:accepted']);
+    expect(tracker.get().inFront).toBe(false);
+  });
+
+  it('el mensaje del dueño no lo pone delante con la ventana oculta ni sin clientes', async () => {
+    await accept('user');
+    await bus.emit('presence:reported', { ...visible, visible: false });
+    expect(tracker.get().inFront).toBe(false);
+    await bus.emit('presence:reported', visible);
+    clientCount = 0;
+    expect(tracker.get().inFront).toBe(false);
+  });
+
+  it('con el reloj atrasado no da al dueño por ausente', async () => {
+    away = true;
+    await accept('user');
+    time -= 3 * OWNER_SPOKE_GRACE_MS;
+    expect(tracker.get().inFront).toBe(true);
+  });
+
+  it('anota el cambio en depuración cuando el equipo lo da por ausente', () => {
+    tracker.get();
+    const debug = vi.spyOn(logger, 'debug');
+    away = true;
+    tracker.get();
+    tracker.get();
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledWith('cambió la presencia', { ...inFront, inFront: false });
+  });
+
+  it('dispose deja de escuchar también los turnos', async () => {
+    away = true;
+    tracker.dispose();
+    await accept('user');
+    expect(tracker.get().inFront).toBe(false);
   });
 });
