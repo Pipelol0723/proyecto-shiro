@@ -11,7 +11,9 @@
  * la tabla no es música.
  *
  * Mira un instante cada vez, y entre dos canciones hay silencio: por eso da
- * la música por parada solo tras medio minuto sin oírla.
+ * la música por parada solo tras medio minuto sin oírla. Ese aguante no
+ * sigue a la cadencia: si el dueño espacia las lecturas más de medio minuto,
+ * una que caiga en un silencio la da por parada.
  */
 
 import { z } from 'zod';
@@ -26,7 +28,7 @@ import { spokenNameSchema } from './spoken-name.js';
 export const NO_PLAYER = 'none';
 /** Cuántos reproductores caben en la tabla: sus nombres van al contexto del modelo. */
 export const MAX_PLAYERS = 20;
-/** Por debajo de este nivel (de 0 a 1) un programa no cuenta como sonando. */
+/** Hasta este nivel (de 0 a 1), este incluido, un programa no cuenta como sonando. */
 export const MUSIC_LEVEL_FLOOR = 0.001;
 /** Cuánto aguanta la música «sonando» tras la última vez que se oyó. */
 export const MUSIC_HOLD_MS = 30_000;
@@ -102,7 +104,8 @@ export class MusicSense implements ISense {
     const message = 'el equipo dio una lista de sonido que no vale';
     if (!Array.isArray(reading)) throw new Error(message);
     const sessions: readonly unknown[] = reading;
-    let player: string | undefined;
+    // Los reproductores de la tabla que suenan ahora, en el orden en que llegan.
+    const sounding = new Set<string>();
     for (const session of sessions) {
       if (typeof session !== 'object' || session === null || Array.isArray(session)) {
         throw new Error(message);
@@ -117,8 +120,14 @@ export class MusicSense implements ISense {
       ) {
         throw new Error(message);
       }
-      if (level > MUSIC_LEVEL_FLOOR) player ??= this.players.get(normalizeExecutable(executable));
+      const name = this.players.get(normalizeExecutable(executable));
+      if (name !== undefined && level > MUSIC_LEVEL_FLOOR) sounding.add(name);
     }
+    // Con dos sonando a la vez se queda con el que ya decía: el orden en que
+    // el sistema los da puede cambiar de una lectura a otra.
+    const [first] = sounding;
+    const kept = this.lastPlaying?.name;
+    const player = kept !== undefined && sounding.has(kept) ? kept : first;
     if (player !== undefined) {
       this.lastPlaying = { name: player, at: this.now() };
       return { playing: true, player };

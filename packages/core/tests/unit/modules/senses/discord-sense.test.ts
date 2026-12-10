@@ -95,6 +95,10 @@ describe('DiscordSense', () => {
     expect(await senseWith([]).read(signal)).toStrictEqual({ in_call: false });
   });
 
+  it('un programa sin nombre no es Discord', async () => {
+    expect(await senseWith([{ executable: '' }]).read(signal)).toStrictEqual({ in_call: false });
+  });
+
   it('con otros programas no hay llamada', async () => {
     const sense = senseWith([{ executable: 'chrome' }, { executable: 'zoom' }]);
     expect(await sense.read(signal)).toStrictEqual({ in_call: false });

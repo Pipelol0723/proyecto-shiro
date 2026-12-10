@@ -132,6 +132,49 @@ describe('MusicSense', () => {
     expect(await sense.read(signal)).toStrictEqual({ playing: true, player: 'VLC' });
   });
 
+  it('con dos sonando sigue diciendo el que ya decía, aunque cambie el orden', async () => {
+    const reader = new FakeReader();
+    const sense = new MusicSense(settings, reader, () => 500);
+    const vlc = { executable: 'vlc', level: 0.2 };
+    const spotify = { executable: 'spotify', level: 0.8 };
+    reader.next = [vlc, spotify];
+    expect(await sense.read(signal)).toStrictEqual({ playing: true, player: 'VLC' });
+    reader.next = [spotify, vlc];
+    expect(await sense.read(signal)).toStrictEqual({ playing: true, player: 'VLC' });
+    reader.next = [spotify];
+    expect(await sense.read(signal)).toStrictEqual(playing);
+  });
+
+  it('un programa sin nombre no es un reproductor', async () => {
+    const sense = senseWith([{ executable: '', level: 0.9 }]);
+    expect(await sense.read(signal)).toStrictEqual(stopped);
+  });
+
+  it('una lectura que falla no borra lo que aguantaba', async () => {
+    const reader = new FakeReader();
+    let now = 500;
+    const sense = new MusicSense(settings, reader, () => now);
+    expect(await sense.read(signal)).toStrictEqual(playing);
+    reader.next = [null];
+    now += 1_000;
+    await expect(sense.read(signal)).rejects.toThrow('no vale');
+    reader.next = [];
+    now += 1_000;
+    expect(await sense.read(signal)).toStrictEqual(playing);
+  });
+
+  it('cada lectura con música renueva el aguante', async () => {
+    const reader = new FakeReader();
+    let now = 500;
+    const sense = new MusicSense(settings, reader, () => now);
+    expect(await sense.read(signal)).toStrictEqual(playing);
+    now += 25_000;
+    expect(await sense.read(signal)).toStrictEqual(playing);
+    reader.next = [];
+    now += 25_000;
+    expect(await sense.read(signal)).toStrictEqual(playing);
+  });
+
   it('aguanta hasta un milisegundo antes de los treinta segundos sin sonido', async () => {
     const reader = new FakeReader();
     let now = 500;
