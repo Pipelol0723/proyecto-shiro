@@ -12,14 +12,8 @@
 import type { Logger, SenseFacts } from '@proyecto-shiro/core';
 import { computerSenseSpec, NO_PROGRAM, OTHER_PROGRAM } from '@proyecto-shiro/core/node';
 import { formatElapsed } from '../pipeline/moment-context.js';
+import { HANDS_OFF_KINDS } from './computer-signals.js';
 import type { SenseHub, SenseReading } from './sense-hub.js';
-
-/**
- * Programas que se usan sin tocar el equipo. Con uno delante, el rato sin
- * tocarlo no dice nada del dueño y no se cuenta: el modelo lo leería como que
- * se ha ido.
- */
-const HANDS_OFF_KINDS: ReadonlySet<unknown> = new Set(['call', 'video', 'game']);
 
 const KIND_LABELS: ReadonlyMap<unknown, string> = new Map([
   ['work', 'trabajo'],
@@ -42,6 +36,8 @@ export function describeComputer(facts: SenseFacts): string | undefined {
     if (label !== undefined) front += ` (${label})`;
   }
   if (idle < 1) return `En el equipo del usuario: ${front}; está tocando el teclado o el ratón.`;
+  // Con un programa que se usa sin tocar el equipo no se cuenta el rato sin
+  // tocarlo: el modelo lo leería como que el dueño se ha ido.
   if (HANDS_OFF_KINDS.has(kind)) return `En el equipo del usuario: ${front}.`;
   const idleFor = formatElapsed(idle * 60_000);
   return `En el equipo del usuario: ${front}; lleva ${idleFor} sin tocar el teclado ni el ratón.`;

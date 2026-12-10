@@ -16,7 +16,11 @@ import type { SenseHub } from './sense-hub.js';
  * vídeo, un juego con mando. Con uno de ellos delante, no tocar el equipo no
  * es haberse ido.
  */
-const HANDS_OFF_KINDS: ReadonlySet<unknown> = new Set<ProgramKind>(['call', 'video', 'game']);
+export const HANDS_OFF_KINDS: ReadonlySet<unknown> = new Set<ProgramKind>([
+  'call',
+  'video',
+  'game',
+]);
 
 export interface ComputerSignals {
   /**
