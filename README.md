@@ -784,17 +784,18 @@ Shiro los dice siempre, también con la iniciativa en `off`:
   vez cuando vuelvas. Si la app estaba cerrada, lo dice al abrirla. Lo que
   no pudo decirse caduca: al día, a la semana o al mes de su hora, según la
   importancia que el modelo le puso.
-- Si no estabas delante, además puede avisarte con una **notificación del
-  sistema**. Viene sin activar: se activa en cada copia de la app, en
-  Setup → Avisos, que pide el permiso, dice si está bloqueado y deja probar
-  una. Salen así los recordatorios de importancia normal o alta. La
-  importancia mínima, y si la notificación lleva el texto o solo dice que
-  hay un recordatorio, se eligen en el bloque `notices:` de
-  `config/modules.config.yaml`. La enseña la app: con la app cerrada no hay
-  notificación, y el recordatorio se dice al abrirla, como antes. Con un
-  modo público puesto no sale ninguna. **En un directo sin el modo público
-  puesto, la notificación puede verse en pantalla** con lo que pediste
-  recordar: pon antes el modo «En directo» o `show_text: false`.
+- Si no estabas delante (la ventana no estaba a la vista o, con el sentido
+  del equipo encendido, llevabas un rato sin tocarlo), además puede avisarte
+  con una **notificación del sistema**. Viene sin activar: se activa en cada
+  copia de la app, en Setup → Avisos, que pide el permiso, dice si está
+  bloqueado y deja probar una. De partida salen así los recordatorios de
+  importancia normal o alta. La importancia mínima, y si la notificación
+  lleva el texto o solo dice que hay un recordatorio, se eligen en el bloque
+  `notices:` de `config/modules.config.yaml`. La enseña la app: con la app
+  cerrada no hay notificación, y el recordatorio se dice al abrirla, como
+  antes. Con un modo público puesto no sale ninguna. **En un directo sin el
+  modo público puesto, la notificación puede verse en pantalla** con lo que
+  pediste recordar: pon antes el modo «En directo» o `show_text: false`.
 - Con el tope de gasto alcanzado se siguen diciendo, sin gastar: un texto
   fijo («Recordatorio: …») con la voz del sistema, si está.
 - Vaciar la memoria desde Setup borra también los recordatorios de ese
