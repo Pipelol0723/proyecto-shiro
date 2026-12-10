@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { describeComputer } from '../src/screens/Setup/sense-copy';
+import { describeComputer, describeDiscord, describeMusic } from '../src/screens/Setup/sense-copy';
 import { SensesSection, type SensesSectionProps } from '../src/screens/Setup/SensesSection';
 import type { SenseReport } from '../src/state/sense-report';
 
@@ -69,6 +69,86 @@ describe('SensesSection', () => {
     setup([{ id: 'computer', status: 'ok', facts: { program: 7 } }]);
     expect(screen.getByRole('listitem').textContent).toBe('El equipo✓ en marcha');
   });
+});
+
+describe('los sentidos de la música y de Discord en la sección', () => {
+  it('enseña cada uno con su nombre, su estado y lo que sabe, en el orden en que llegan', () => {
+    setup([
+      computer,
+      { id: 'music', status: 'ok', facts: { playing: true, player: 'Spotify' } },
+      { id: 'discord', status: 'ok', facts: { in_call: true } },
+    ]);
+    const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toBe('La músicaSuena música en Spotify.✓ en marcha');
+    expect(rows[2]).toBe('DiscordEstás en una llamada de Discord.✓ en marcha');
+  });
+
+  it('sin música y sin llamada lo dice, en vez de callar', () => {
+    setup([
+      { id: 'music', status: 'ok', facts: { playing: false, player: 'none' } },
+      { id: 'discord', status: 'ok', facts: { in_call: false } },
+    ]);
+    const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
+    expect(rows[0]).toContain('No suena música.');
+    expect(rows[1]).toContain('No estás en ninguna llamada de Discord.');
+  });
+
+  it.each(['music', 'discord'])('si %s no funciona dice qué mirar', (id) => {
+    setup([{ id, status: 'failing' }]);
+    expect(screen.getByRole('listitem').textContent).toContain('Solo funciona en Windows');
+  });
+
+  it('con un modo público puesto no enseña ni la música ni la llamada', () => {
+    setup(
+      [
+        { id: 'music', status: 'ok', facts: { playing: true, player: 'Spotify' } },
+        { id: 'discord', status: 'ok', facts: { in_call: true } },
+      ],
+      { hidden: true },
+    );
+    expect(document.body.textContent).not.toContain('Spotify');
+    expect(document.body.textContent).not.toContain('llamada');
+  });
+});
+
+describe('describeMusic', () => {
+  it('dice el reproductor que suena', () => {
+    expect(describeMusic({ playing: true, player: 'el navegador' })).toBe(
+      'Suena música en el navegador.',
+    );
+  });
+
+  it('sin música lo dice, tenga el reproductor que tenga', () => {
+    expect(describeMusic({ playing: false, player: 'none' })).toBe('No suena música.');
+    expect(describeMusic({ playing: false, player: 'Spotify' })).toBe('No suena música.');
+  });
+
+  it.each<Record<string, boolean | number | string>>([
+    {},
+    { playing: 'true', player: 'Spotify' },
+    { playing: 1, player: 'Spotify' },
+    { playing: true, player: 'none' },
+    { playing: true, player: '' },
+    { playing: true, player: 3 },
+    { playing: true },
+  ])('con %j no dice nada', (facts) => {
+    expect(describeMusic(facts)).toBeUndefined();
+  });
+});
+
+describe('describeDiscord', () => {
+  it('dice si hay una llamada o no', () => {
+    expect(describeDiscord({ in_call: true })).toBe('Estás en una llamada de Discord.');
+    expect(describeDiscord({ in_call: false })).toBe('No estás en ninguna llamada de Discord.');
+  });
+
+  it.each<Record<string, boolean | number | string>>([{}, { in_call: 1 }, { in_call: 'true' }])(
+    'con %j no dice nada',
+    (facts) => {
+      expect(describeDiscord(facts)).toBeUndefined();
+    },
+  );
 });
 
 describe('describeComputer', () => {

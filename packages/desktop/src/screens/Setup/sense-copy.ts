@@ -60,6 +60,29 @@ export function describeComputer(facts: SenseFacts): string | undefined {
   return `${front}. Llevas ${formatIdle(idle)} sin tocar el teclado ni el ratón.`;
 }
 
+// El valor del sentido de la música para «no suena ningún reproductor».
+const NO_PLAYER = 'none';
+
+/** Lo que sabe el sentido de la música, dicho al dueño. `undefined` si los datos no se entienden. */
+export function describeMusic(facts: SenseFacts): string | undefined {
+  const { playing, player } = facts;
+  if (typeof playing !== 'boolean') return undefined;
+  if (!playing) return 'No suena música.';
+  if (typeof player !== 'string' || player === '' || player === NO_PLAYER) return undefined;
+  return `Suena música en ${player}.`;
+}
+
+/** Lo que sabe el sentido de Discord, dicho al dueño. `undefined` si los datos no se entienden. */
+export function describeDiscord(facts: SenseFacts): string | undefined {
+  const { in_call: inCall } = facts;
+  if (typeof inCall !== 'boolean') return undefined;
+  return inCall ? 'Estás en una llamada de Discord.' : 'No estás en ninguna llamada de Discord.';
+}
+
+// Los tres leen de Windows con una librería que el binario instalado no lleva.
+const WINDOWS_ONLY =
+  'No se puede leer. Solo funciona en Windows, y todavía no con el binario instalado.';
+
 interface SenseCopy {
   name: string;
   describe: (facts: SenseFacts) => string | undefined;
@@ -73,9 +96,11 @@ const SENSES: ReadonlyMap<string, SenseCopy> = new Map([
     {
       name: 'El equipo',
       describe: describeComputer,
-      failing: 'No se puede leer. Solo funciona en Windows, y todavía no con el binario instalado.',
+      failing: WINDOWS_ONLY,
     },
   ],
+  ['music', { name: 'La música', describe: describeMusic, failing: WINDOWS_ONLY }],
+  ['discord', { name: 'Discord', describe: describeDiscord, failing: WINDOWS_ONLY }],
 ]);
 
 export function senseDetail(
