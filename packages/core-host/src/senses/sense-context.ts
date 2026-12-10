@@ -14,6 +14,13 @@ import { computerSenseSpec, NO_PROGRAM, OTHER_PROGRAM } from '@proyecto-shiro/co
 import { formatElapsed } from '../pipeline/moment-context.js';
 import type { SenseHub, SenseReading } from './sense-hub.js';
 
+/**
+ * Programas que se usan sin tocar el equipo. Con uno delante, el rato sin
+ * tocarlo no dice nada del dueño y no se cuenta: el modelo lo leería como que
+ * se ha ido.
+ */
+const HANDS_OFF_KINDS: ReadonlySet<unknown> = new Set(['call', 'video', 'game']);
+
 const KIND_LABELS: ReadonlyMap<unknown, string> = new Map([
   ['work', 'trabajo'],
   ['game', 'un juego'],
@@ -27,17 +34,17 @@ export function describeComputer(facts: SenseFacts): string | undefined {
   if (typeof program !== 'string' || typeof kind !== 'string' || typeof idle !== 'number') {
     return undefined;
   }
+  if (program === '' || !Number.isFinite(idle) || idle < 0) return undefined;
   let front = 'no tiene ninguna ventana delante';
   if (program !== NO_PROGRAM) {
     front = `tiene delante ${program === OTHER_PROGRAM ? 'otro programa' : program}`;
     const label = KIND_LABELS.get(kind);
     if (label !== undefined) front += ` (${label})`;
   }
-  const touch =
-    idle < 1
-      ? 'está tocando el teclado o el ratón ahora'
-      : `lleva ${formatElapsed(idle * 60_000)} sin tocar el teclado ni el ratón`;
-  return `En el equipo del usuario: ${front}; ${touch}.`;
+  if (idle < 1) return `En el equipo del usuario: ${front}; está tocando el teclado o el ratón.`;
+  if (HANDS_OFF_KINDS.has(kind)) return `En el equipo del usuario: ${front}.`;
+  const idleFor = formatElapsed(idle * 60_000);
+  return `En el equipo del usuario: ${front}; lleva ${idleFor} sin tocar el teclado ni el ratón.`;
 }
 
 /** Cómo cuenta cada sentido lo que sabe. */

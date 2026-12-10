@@ -68,7 +68,9 @@ function setup(options: { scope?: MemoryScope; publicSeed?: readonly MemoryEntry
   const responded = vi.fn<(payload: EventMap['llm:responded']) => void>();
   bus.on('llm:responded', responded);
   const llmCloud = makeFakeLLM('cloud', { response: { text: 'Saca la pizza.' } });
+  const senseLines = vi.fn(() => ['En el equipo del usuario: tiene delante el editor.']);
   const shared = {
+    senseLines,
     bus,
     turns,
     capStatus: () => 'under' as const,
@@ -91,7 +93,7 @@ function setup(options: { scope?: MemoryScope; publicSeed?: readonly MemoryEntry
     clientCount: () => 1,
   });
   const reminderTurn = createReminderTurn(shared);
-  return { ownTurn, reminderTurn, privateStore, llmCloud, responded };
+  return { ownTurn, reminderTurn, privateStore, llmCloud, responded, senseLines };
 }
 
 describe('turno propio — ámbito', () => {
@@ -104,6 +106,8 @@ describe('turno propio — ámbito', () => {
     expect(t.llmCloud.requests).toEqual([]);
     expect(t.responded).not.toHaveBeenCalled();
     expect(t.privateStore.saved).toEqual([]);
+    // Lo de los sentidos es privado: a un turno público ni se le pregunta (ADR 0038 §4).
+    expect(t.senseLines).not.toHaveBeenCalled();
   });
 
   it('con memoria pública en su contexto, lo dicho se guarda marcado y el mensaje del bus no lleva la marca', async () => {
@@ -123,6 +127,7 @@ describe('turno propio — ámbito', () => {
 
     await t.ownTurn('greeting');
 
+    expect(t.senseLines).toHaveBeenCalledOnce();
     const saved = t.privateStore.saved.at(-1);
     expect(saved?.role).toBe('assistant');
     expect(saved?.metadata).not.toHaveProperty('unreviewable');
@@ -139,6 +144,7 @@ describe('turno de recordatorios — ámbito', () => {
     expect(t.llmCloud.requests).toEqual([]);
     expect(t.responded).not.toHaveBeenCalled();
     expect(t.privateStore.saved).toEqual([]);
+    expect(t.senseLines).not.toHaveBeenCalled();
   });
 
   it('con memoria pública en su contexto, el aviso se guarda marcado', async () => {

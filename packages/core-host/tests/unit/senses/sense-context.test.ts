@@ -38,27 +38,27 @@ describe('describeComputer', () => {
   it.each([
     [
       facts,
-      'En el equipo del usuario: tiene delante Visual Studio Code (trabajo); está tocando el teclado o el ratón ahora.',
+      'En el equipo del usuario: tiene delante Visual Studio Code (trabajo); está tocando el teclado o el ratón.',
     ],
     [
-      { ...facts, program: 'Zoom', kind: 'call', idle_minutes: 12 },
-      'En el equipo del usuario: tiene delante Zoom (una llamada); lleva 12 minutos sin tocar el teclado ni el ratón.',
+      { ...facts, kind: 'work', idle_minutes: 12 },
+      'En el equipo del usuario: tiene delante Visual Studio Code (trabajo); lleva 12 minutos sin tocar el teclado ni el ratón.',
     ],
     [
-      { ...facts, program: 'LoL', kind: 'game', idle_minutes: 1 },
-      'En el equipo del usuario: tiene delante LoL (un juego); lleva 1 minuto sin tocar el teclado ni el ratón.',
+      { ...facts, program: 'el navegador', kind: 'other', idle_minutes: 1 },
+      'En el equipo del usuario: tiene delante el navegador; lleva 1 minuto sin tocar el teclado ni el ratón.',
     ],
     [
-      { ...facts, program: 'VLC', kind: 'video', idle_minutes: 61 },
-      'En el equipo del usuario: tiene delante VLC (vídeo); lleva 1 hora sin tocar el teclado ni el ratón.',
+      { ...facts, program: 'other', kind: 'other', idle_minutes: 61 },
+      'En el equipo del usuario: tiene delante otro programa; lleva 1 hora sin tocar el teclado ni el ratón.',
     ],
     [
-      { ...facts, program: 'el navegador', kind: 'other' },
-      'En el equipo del usuario: tiene delante el navegador; está tocando el teclado o el ratón ahora.',
+      { ...facts, program: 'LoL', kind: 'game' },
+      'En el equipo del usuario: tiene delante LoL (un juego); está tocando el teclado o el ratón.',
     ],
     [
-      { ...facts, program: 'other', kind: 'other', idle_minutes: 130 },
-      'En el equipo del usuario: tiene delante otro programa; lleva 2 horas sin tocar el teclado ni el ratón.',
+      { ...facts, program: 'none', kind: 'none' },
+      'En el equipo del usuario: no tiene ninguna ventana delante; está tocando el teclado o el ratón.',
     ],
     [
       { ...facts, program: 'none', kind: 'none', idle_minutes: 3 },
@@ -66,6 +66,30 @@ describe('describeComputer', () => {
     ],
   ])('cuenta %j', (value, line) => {
     expect(describeComputer(value)).toBe(line);
+  });
+
+  it.each([
+    ['Zoom', 'call', 'una llamada'],
+    ['VLC', 'video', 'vídeo'],
+    ['LoL', 'game', 'un juego'],
+  ])(
+    'con %s delante no cuenta el rato sin tocar el equipo: se usa sin tocarlo',
+    (program, kind, label) => {
+      expect(describeComputer({ ...facts, program, kind, idle_minutes: 61 })).toBe(
+        `En el equipo del usuario: tiene delante ${program} (${label}).`,
+      );
+    },
+  );
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
+    'con un rato sin tocar que no vale (%s) no dice nada',
+    (idle) => {
+      expect(describeComputer({ ...facts, idle_minutes: idle })).toBeUndefined();
+    },
+  );
+
+  it('sin nombre de programa no dice nada', () => {
+    expect(describeComputer({ ...facts, program: '' })).toBeUndefined();
   });
 
   it.each([
