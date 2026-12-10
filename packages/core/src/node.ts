@@ -37,6 +37,22 @@ export type { InitiativeSettings } from './initiative/initiative-config.js';
 export { SensesConfigError, parseSensesConfig } from './senses/senses-config.js';
 export type { SenseSettings, SenseSettingsSpec, SensesSettings } from './senses/senses-config.js';
 export {
+  ComputerSense,
+  ComputerSenseSettingsSchema,
+  MAX_PROGRAMS,
+  NO_PROGRAM,
+  OTHER_PROGRAM,
+  PROGRAM_KINDS,
+  computerSenseSpec,
+  normalizeExecutable,
+} from './modules/senses/computer-sense.js';
+export type {
+  ComputerReader,
+  ComputerReading,
+  ComputerSenseSettings,
+  ProgramKind,
+} from './modules/senses/computer-sense.js';
+export {
   NotesConfigError,
   NotesSettingsSchema,
   parseNotesConfig,
