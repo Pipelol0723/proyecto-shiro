@@ -72,8 +72,10 @@ export function senseSpecProblems(spec: SenseFactsSpec): string[] {
       return [`${name}: los datos de texto no se admiten hasta IN-7 (ADR 0038 §3)`];
     }
     if (fact.type !== 'enum') return [`${name}: tipo desconocido`];
-    const { values } = fact;
-    if (!Array.isArray(values) || values.length === 0) return [`${name}: la lista está vacía`];
+    if (!Array.isArray(fact.values)) return [`${name}: le falta la lista de valores`];
+    // Con `Array.from`, un hueco de la lista cuenta como un valor que no es texto.
+    const values: unknown[] = Array.from(fact.values);
+    if (values.length === 0) return [`${name}: la lista está vacía`];
     if (values.some((value) => typeof value !== 'string' || value === '')) {
       return [`${name}: la lista solo admite textos no vacíos`];
     }
@@ -93,19 +95,27 @@ function fits(fact: SenseFactSpec, value: unknown): value is SenseFactValue {
  * Lo que devolvió una lectura, si encaja con la declaración: una copia con un
  * valor por cada dato declarado. `undefined` si falta un dato, sobra otro o
  * alguno no es de su tipo: esa lectura cuenta como fallida (§2).
+ *
+ * Compara con la declaración que recibe: quien pregunta a un sentido guarda
+ * una copia de la suya al arrancar, para que no pueda cambiarla después.
  */
 export function checkSenseFacts(spec: SenseFactsSpec, value: unknown): SenseFacts | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const names = Object.keys(spec);
-  if (Object.keys(value).length !== names.length) return undefined;
   const facts: Record<string, SenseFactValue> = {};
-  for (const name of names) {
-    const fact = spec[name];
-    const read: unknown = Object.hasOwn(value, name)
-      ? (value as Record<string, unknown>)[name]
-      : undefined;
-    if (fact === undefined || !fits(fact, read)) return undefined;
-    facts[name] = read;
+  try {
+    if (Object.keys(value).length !== names.length) return undefined;
+    for (const name of names) {
+      const fact = spec[name];
+      const read: unknown = Object.hasOwn(value, name)
+        ? (value as Record<string, unknown>)[name]
+        : undefined;
+      if (fact === undefined || !fits(fact, read)) return undefined;
+      facts[name] = read;
+    }
+  } catch {
+    // Un objeto que lanza al leerlo tampoco encaja.
+    return undefined;
   }
   return facts;
 }

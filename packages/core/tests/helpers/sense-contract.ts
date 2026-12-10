@@ -1,9 +1,11 @@
 /**
  * Las pruebas que todo sentido tiene que pasar (ADR 0038, notas de
  * implementación): lo que devuelve respeta su declaración, `start` y `read`
- * obedecen la señal y nada queda vivo tras `stop`.
+ * fallan con una señal ya abortada y nada queda vivo tras `stop`.
  *
- * Cada sentido las llama desde su propio archivo de tests, además de las suyas.
+ * Cada sentido las llama desde su propio archivo de tests, además de las
+ * suyas. Abortar una lectura que ya está en curso depende de cómo lea cada
+ * uno: eso lo prueba cada sentido en sus tests.
  */
 import { describe, expect, it } from 'vitest';
 import type { ISense } from '../../src/interfaces/ISense.js';
@@ -48,13 +50,16 @@ export function describeSenseContract(name: string, { create, alive }: SenseCont
     it('start falla y no deja nada vivo si la señal ya está abortada', async () => {
       const sense = create();
       await expect(sense.start(AbortSignal.abort())).rejects.toBeDefined();
-      await sense.stop();
+      // Antes de `stop`: es `start` quien tiene que dejarlo todo cerrado.
       expect(alive()).toBe(false);
+      await sense.stop();
     });
 
     it('no deja nada vivo tras stop, y pararlo dos veces no es un error', async () => {
       const sense = create();
       await sense.start(new AbortController().signal);
+      // Si aquí no hay nada vivo, la sonda del test no mide nada.
+      expect(alive()).toBe(true);
       await sense.read(new AbortController().signal);
       await sense.stop();
       expect(alive()).toBe(false);

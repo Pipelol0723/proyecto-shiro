@@ -40,7 +40,14 @@ describe('senseSpecProblems', () => {
   it.each([
     [{}, 'no declara ningún dato'],
     [{ Title: { type: 'boolean' } }, 'Title: el nombre solo admite minúsculas, cifras y _'],
+    [{ _kind: { type: 'boolean' } }, '_kind: el nombre solo admite minúsculas, cifras y _'],
+    [{ kind: { type: 'enum' } }, 'kind: le falta la lista de valores'],
+    [{ kind: { type: 'enum', values: 'abc' } }, 'kind: le falta la lista de valores'],
     [{ kind: { type: 'enum', values: [] } }, 'kind: la lista está vacía'],
+    [
+      { kind: { type: 'enum', values: new Array(1) } },
+      'kind: la lista solo admite textos no vacíos',
+    ],
     [{ kind: { type: 'enum', values: ['a', ''] } }, 'kind: la lista solo admite textos no vacíos'],
     [{ kind: { type: 'enum', values: ['a', 'a'] } }, 'kind: la lista repite un valor'],
     [{ kind: { type: 'list' } }, 'kind: tipo desconocido'],
@@ -64,11 +71,34 @@ describe('checkSenseFacts', () => {
     ['sobra un dato', { ...FACTS, title: 'algo' }],
     ['un dato cambia de nombre', { active: true, idle_seconds: 12, type: 'game' }],
     ['un sí o no llega como texto', { ...FACTS, active: 'true' }],
-    ['un número no es finito', { ...FACTS, idle_seconds: Number.NaN }],
+    ['un número no es un número', { ...FACTS, idle_seconds: Number.NaN }],
+    ['un número es infinito', { ...FACTS, idle_seconds: Number.POSITIVE_INFINITY }],
+    [
+      'un dato viene heredado',
+      Object.assign(Object.create({ kind: 'game' }), { ...FACTS, kind: undefined, x: 1 }),
+    ],
     ['un valor no está en su lista', { ...FACTS, kind: 'chat' }],
     ['un valor de lista no es texto', { ...FACTS, kind: 1 }],
   ])('tira la lectura si %s', (_case, value) => {
     expect(checkSenseFacts(SPEC, value)).toBeUndefined();
+  });
+
+  it('tira la lectura si el objeto lanza al leerlo', () => {
+    const value = { ...FACTS };
+    Object.defineProperty(value, 'active', {
+      enumerable: true,
+      get: () => {
+        throw new Error('no se deja leer');
+      },
+    });
+    expect(checkSenseFacts(SPEC, value)).toBeUndefined();
+  });
+
+  it('acepta el cero negativo como un número más', () => {
+    expect(checkSenseFacts(SPEC, { ...FACTS, idle_seconds: -0 })).toStrictEqual({
+      ...FACTS,
+      idle_seconds: -0,
+    });
   });
 
   it('no da por bueno un texto aunque esté declarado', () => {
@@ -98,11 +128,11 @@ describe('SENSE_MIN_INTERVAL_SECONDS', () => {
 
 // La batería común, aplicada al sentido de mentira: si un sentido rompe el
 // contrato, estas pruebas lo ven.
-let fake = new FakeSense();
+let fake: FakeSense | undefined;
 describeSenseContract('el sentido de mentira', {
   create: () => {
     fake = new FakeSense();
     return fake;
   },
-  alive: () => fake.running,
+  alive: () => fake?.running ?? false,
 });
