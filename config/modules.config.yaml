@@ -365,3 +365,57 @@ notes:
   # review_after_minutes: 10
   # Segundos de espera para la respuesta del modelo.
   # review_timeout_seconds: 60
+
+senses:
+  # Sentidos (ADR 0038): fuentes de fuera de la app de las que Shiro lee
+  # hechos. Vienen todos apagados y se encienden solo aquí, en el archivo: la
+  # app enseña cómo va cada uno, sin poder cambiarlo.
+  computer:
+    # El equipo (solo Windows): qué programa tienes delante y cuánto llevas
+    # sin tocar el teclado ni el ratón. Del sistema no sale nada más: ni el
+    # título de la ventana, ni lo que hay en ella, ni qué pulsas.
+    # Con él encendido:
+    #  - un rato sin tocar el equipo cuenta como no estar delante, aunque la
+    #    ventana de la app se vea (salvo con una llamada, un vídeo o un juego
+    #    delante, o si acabas de hablarle);
+    #  - con una llamada delante Shiro no empieza a hablar por su cuenta (los
+    #    recordatorios se dicen igual);
+    #  - y el programa y ese rato entran en lo que Shiro sabe del momento en
+    #    los turnos privados: si contesta el modelo de la nube, salen hacia su
+    #    proveedor. Nunca entran en un turno público.
+    # Con el binario instalado todavía no funciona: solo con `npm run dev`.
+    enabled: false
+    # false: no llega a ningún modelo; sirve solo para la presencia y para callar.
+    # in_context: true
+    # Cada cuántos segundos se le pregunta al sistema. Mínimo 5.
+    # every_seconds: 5
+    # Minutos sin tocar el teclado ni el ratón para darte por ausente.
+    # idle_after_minutes: 5
+    # Los programas que Shiro puede nombrar: el ejecutable (con o sin .exe,
+    # sin ruta), el nombre que dice y su clase: work, game, call, video u
+    # other. Lo que no esté aquí es «otro programa», sin nombre. Es una tabla
+    # de partida: amplíala con los tuyos, sobre todo con tus juegos. Las
+    # aplicaciones de la Tienda de Windows comparten ejecutable y no se
+    # distinguen.
+    programs:
+      code: { name: 'Visual Studio Code', kind: work }
+      devenv: { name: 'Visual Studio', kind: work }
+      WindowsTerminal: { name: 'la terminal', kind: work }
+      winword: { name: 'Word', kind: work }
+      excel: { name: 'Excel', kind: work }
+      powerpnt: { name: 'PowerPoint', kind: work }
+      obs64: { name: 'OBS', kind: work }
+      chrome: { name: 'Chrome', kind: other }
+      msedge: { name: 'Edge', kind: other }
+      firefox: { name: 'Firefox', kind: other }
+      explorer: { name: 'el Explorador de archivos', kind: other }
+      spotify: { name: 'Spotify', kind: other }
+      zoom: { name: 'Zoom', kind: call }
+      ms-teams: { name: 'Teams', kind: call }
+      teams: { name: 'Teams', kind: call }
+      # Discord está delante tanto para escribir como para una llamada: como
+      # llamada, Shiro calla de más; como other, puede hablar en mitad de una.
+      discord: { name: 'Discord', kind: call }
+      vlc: { name: 'VLC', kind: video }
+      # Un juego, por su ejecutable:
+      # 'League of Legends': { name: 'League of Legends', kind: game }

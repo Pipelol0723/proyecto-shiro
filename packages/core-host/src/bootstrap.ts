@@ -100,6 +100,11 @@ import { createReminderTurn } from './initiative/reminder-turn.js';
 import { createSpontaneous } from './initiative/spontaneous.js';
 import { createTriggers, type Triggers } from './initiative/triggers.js';
 import { wireInitiative } from './initiative/wire-initiative.js';
+import { computerSignals } from './senses/computer-signals.js';
+import { createSenseLines } from './senses/sense-context.js';
+import { createSenseHub, type SenseHub } from './senses/sense-hub.js';
+import { buildSenses, type BuildSensesOptions } from './senses/sense-registry.js';
+import { wireSenses } from './senses/wire-senses.js';
 import { saveSecretsEnv, SECRET_FIELD_TO_ENV, type ManagedKey } from './secrets/secrets-file.js';
 
 // Cada cuánto se mira si toca un disparo: el saludo tarda como mucho esto en salir.
@@ -140,6 +145,11 @@ export interface BootstrapOptions {
    * equipo de quien lo ejecuta.
    */
   warmUpLocalModel?: boolean;
+  /**
+   * Solo para tests: con qué lee del sistema el sentido del equipo. Sin esto,
+   * el lector de Windows.
+   */
+  senses?: BuildSensesOptions;
 }
 
 export interface BootstrapResult {
@@ -162,6 +172,8 @@ export interface BootstrapResult {
   review?: ReviewRunner;
   /** El almacén público de la memoria (ADR 0037 §6). Para pruebas y demos. */
   publicMemory: MemoryManager;
+  /** Lo último que se sabe de cada sentido encendido (ADR 0038). Para pruebas y demos. */
+  senses: SenseHub;
   /** Cierra todo limpiamente — útil para tests y para SIGINT en server. */
   shutdown: () => Promise<void>;
 }
@@ -192,8 +204,16 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // dejaría como privado un directo (ADR 0037 §6).
   const rawMemoryConfig = options.config.modules.memory.config;
   const publicSettings = parsePublicMemoryConfig(rawMemoryConfig);
+  // Y con el bloque `senses:`: una errata dejaría encendido un sentido que el
+  // dueño quiso apagar (ADR 0038 §9). Crearlos no carga ni lee nada todavía.
+  const senseEntries = buildSenses(options.config.senses, options.senses);
   const logger = options.logger ?? new Logger();
   const child = logger.child({ module: 'bootstrap' });
+  // Quien guarda lo último que dijo cada sentido. No pregunta hasta el final
+  // del arranque. Las reglas, la presencia y el contexto le preguntan a él y
+  // no al bus: un evento de un cliente no cambia un dato (ADR 0038 §5).
+  const senseHub = createSenseHub({ senses: senseEntries, logger });
+  const computer = computerSignals(senseHub);
 
   // 1. Transport server-side. Reserva el puerto ya (si está ocupado, falla
   //    aquí, antes de tocar nada) pero todavía no atiende: quien conecte
@@ -215,6 +235,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   const presence = createPresenceTracker({
     bus,
     clientCount: () => transport.clientCount,
+    // Con el sentido del equipo encendido, llevar un rato sin tocarlo es no
+    // estar delante, aunque la ventana de la app esté a la vista.
+    away: () => computer.away(),
     logger: logger.child({ module: 'presence' }),
   });
   transport.onConnection(() => presence.clientConnected());
@@ -433,6 +456,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     onScopeChanged: (scope) => {
       void sendSnapshot(scope, true);
       void notes.announce();
+      // Con un modo público los datos de los sentidos dejan de viajar a la
+      // app, y al quitarlo vuelven.
+      void senses.announce();
     },
     userId: snapshotUserId,
     logger,
@@ -468,6 +494,21 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   });
   transport.onConnection(() => {
     void notes.announce();
+  });
+
+  // 4c ter. Los sentidos (ADR 0038 §5 y §10): las líneas que dan al contexto
+  //     de un turno privado y el anuncio de su estado a la app. Con un modo
+  //     público puesto no dan ninguna línea y el anuncio va sin datos.
+  const senseLines = createSenseLines({ hub: senseHub, hidden: publicMode, logger });
+  const senses = wireSenses({
+    bus,
+    hub: senseHub,
+    hidden: publicMode,
+    userId: snapshotUserId,
+    logger,
+  });
+  transport.onConnection(() => {
+    void senses.announce();
   });
 
   // 4d. Healthcheck del sistema para el setup wizard (ADR 0024 §6). El
@@ -688,6 +729,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     memoryReads,
     memoryFor,
     openNotes: () => notes.current(),
+    senseLines,
     turns,
     usage: usageMeter,
     ...(audioCache !== undefined ? { audioCache } : {}),
@@ -717,6 +759,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     systemPrompt,
     userId: snapshotUserId,
     simulationSpeed: options.simulationSpeed ?? 1,
+    senseLines,
     logger,
     ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
     // El apunte cuenta como sacado en cuanto el turno entrega su texto. La
@@ -737,6 +780,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     memoryReads,
     userId: snapshotUserId,
     timeoutMs: initiativeSettings.judge_timeout_seconds * 1000,
+    senseLines,
     logger,
     ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
   });
@@ -749,6 +793,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     voicePlaying: () => voiceActivity.playing(),
     // Mientras el dueño juega o está en directo, lo espontáneo calla (ADR 0036 §6).
     activity: () => activity.get(),
+    // Con un programa de llamadas delante en el equipo, también (ADR 0038 §5).
+    inCall: () => computer.inCall(),
     judge,
     ownTurn,
     notes: noteRaiser,
@@ -809,6 +855,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       systemPrompt,
       userId: snapshotUserId,
       simulationSpeed: options.simulationSpeed ?? 1,
+      senseLines,
       logger,
       ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
     });
@@ -921,6 +968,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     cloudKey.dispose();
     disposeMemoryClear();
     notes.dispose();
+    senses.dispose();
+    await senseHub.dispose();
     unsubscribeSecrets();
     audioCache?.stop();
     await memoryManager.stop();
@@ -933,6 +982,10 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     await transport.close();
     child.info('core-host apagado');
   };
+
+  // Los sentidos empiezan a leer ahora, con todo montado. Uno que no arranca
+  // queda en `failing` y lo demás sigue como si no existiera.
+  senseHub.start();
 
   // Lo último: empezar a atender. Quien conecte desde ahora encuentra todos
   // los manejadores puestos.
@@ -966,6 +1019,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     ...(reminders !== undefined ? { reminders } : {}),
     ...(review !== undefined ? { review } : {}),
     publicMemory,
+    senses: senseHub,
     shutdown,
   };
 }
