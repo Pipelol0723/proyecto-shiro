@@ -1,3 +1,4 @@
+import { win32 } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createWindowsComputerReader,
@@ -111,15 +112,75 @@ describe('createWindowsComputerReader', () => {
     await expect(reader.read(live)).rejects.toThrow('última entrada');
   });
 
-  it('no recibe nada de fuera: ni argumentos ni eventos', () => {
-    // Lo único que acepta son los dos ganchos de los tests.
-    expect(createWindowsComputerReader.length).toBeLessThanOrEqual(1);
-    const { reader } = readerWith();
+  it('si se para mientras arranca, no queda arrancado', async () => {
+    let finish: (api: WindowsApi) => void = () => undefined;
+    const load = vi.fn(
+      () =>
+        new Promise<WindowsApi>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const reader = createWindowsComputerReader({ platform: 'win32', load });
+    const starting = reader.start(live);
+    await reader.stop();
+    finish(fakeApi());
+    await expect(starting).rejects.toThrow('se paró mientras arrancaba');
+    await expect(reader.read(live)).rejects.toThrow('no está arrancado');
+  });
+
+  it('si el sistema lanza algo que no es un error, la lectura rechaza con uno suyo', async () => {
+    const { reader } = readerWith(
+      fakeApi({
+        foregroundExecutable: () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- es el caso que se prueba
+          throw 'C:\\Apps\\Privado.exe';
+        },
+      }),
+    );
+    await reader.start(live);
+    const failure = await reader.read(live).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    // Lo lanzado podía llevar el ejecutable: no pasa al mensaje.
+    expect((failure as Error).message).toBe('falló el lector del equipo');
+  });
+
+  it('nada de lo que le llega de fuera pasa a las llamadas del sistema', async () => {
+    const foregroundExecutable = vi.fn(() => 'C:\\Apps\\Code.exe');
+    const idleMs = vi.fn(() => 0);
+    const { reader } = readerWith({ foregroundExecutable, idleMs });
     expect(Object.keys(reader).sort()).toStrictEqual(['read', 'start', 'stop']);
+    await reader.start(live);
+    // Aunque alguien le pase algo de más, al sistema se le pregunta sin argumentos.
+    const loose = reader as unknown as {
+      read(signal: AbortSignal, ...extra: unknown[]): Promise<unknown>;
+    };
+    await loose.read(live, 'C:\\otro.exe', { pid: 4 });
+    expect(foregroundExecutable).toHaveBeenCalledWith();
+    expect(idleMs).toHaveBeenCalledWith();
   });
 });
 
+// Si aquí la librería no carga, estos tests fallan a propósito: Windows es el
+// único sistema donde el sentido funciona, y conviene enterarse.
 describe.runIf(process.platform === 'win32')('las llamadas de verdad, en Windows', () => {
+  it('da la ruta del ejecutable de un proceso: la de este mismo', async () => {
+    // No necesita ventana delante, que en el CI no la hay.
+    const api = await loadWindowsApi();
+    const executable = api.executableOf(process.pid);
+    expect(win32.isAbsolute(executable)).toBe(true);
+    expect(win32.basename(executable).toLowerCase()).toBe(
+      win32.basename(process.execPath).toLowerCase(),
+    );
+  });
+
+  it('de un proceso que no existe da un texto vacío, sin lanzar', async () => {
+    const api = await loadWindowsApi();
+    expect(api.executableOf(0xffff_fffc)).toBe('');
+  });
+
   it('enlaza una sola vez y lee sin lanzar', async () => {
     const api = await loadWindowsApi();
     expect(await loadWindowsApi()).toBe(api);
