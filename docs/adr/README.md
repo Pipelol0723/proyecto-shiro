@@ -90,7 +90,7 @@ estructura de un test). Sí hace falta para cambios estructurales.
 | [0029](0029-proceso-de-mantenimiento-de-una-persona.md)                  | Proceso de mantenimiento de una persona                        | Accepted                                         |
 | [0034](0034-tts-gemini-voz-disenada.md)                                  | TTS — voz diseñada de Gemini; ElevenLabs y SystemTTS detrás    | Accepted (implementado; sin activar)             |
 | [0035](0035-avatar-eleccion-de-modelo-en-caliente.md)                    | Avatar — elección del modelo en caliente; Shiro decide         | Accepted (sin implementar)                       |
-| [0036](0036-turnos-propios-e-iniciativa.md)                              | Turnos propios e iniciativa — cola, `turnId` y hablar primero  | Accepted (implementado: IN-1 a IN-6)             |
+| [0036](0036-turnos-propios-e-iniciativa.md)                              | Turnos propios e iniciativa — cola, `turnId` y hablar primero  | Accepted (implementado: IN-1 a IN-6; nota SE-2)  |
 | [0037](0037-memoria-con-tipos-y-ambitos.md)                              | Memoria con tipos y ámbitos — apuntes y memoria pública        | Accepted (implementado: ME-1 a ME-4)             |
 | [0038](0038-sentidos-fuentes-de-hechos.md)                               | Sentidos — fuentes de hechos de fuera de la app                | Accepted (SE-1 implementado; faltan SE-3 a SE-5) |
 

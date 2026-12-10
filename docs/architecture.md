@@ -229,6 +229,7 @@ acciones cuando el usuario actúa:
 | `NOTES_REPORTED`        | `bus.on('notes:reported')` — los apuntes abiertos, al conectar y cuando cambian                                                           | `notes:reported`        |
 | (cliente origina)       | `bus.emit('notes:delete')` al borrar un apunte en Setup → Apuntes                                                                         | `notes:delete`          |
 | `SENSE_CHANGED`         | `bus.on('sense:changed')` — el estado de un sentido encendido y lo que sabe, al conectar y cuando cambia                                  | `sense:changed`         |
+| (sin acción)            | `bus.on('notice:raised')` → `<SystemNotices>` lo saca como notificación del sistema, si se activó en Setup → Avisos                       | `notice:raised`         |
 
 > **Wiring voz → texto unificado**: `useCompanionState` re-emite
 > `user:message` al recibir `stt:transcribed` con texto no vacío. Así
@@ -446,10 +447,19 @@ temporizadores (§6 del ADR):
   tiene herramientas y no puede callar: si el modelo falla o se salta un
   aviso, sale el texto fijo; con el tope de gasto alcanzado no llama al modelo
   y usa la voz del sistema, si está.
+- **Avisar por otra vía** (nota de SE-2 en el ADR). Si el texto sale sin nadie
+  delante, el ejecutor pide un aviso a `notice-router.ts`
+  (`packages/core-host/src/notices/`) con la importancia más alta de lo dicho.
+  Este mira el bloque `notices:` de la configuración (por vía: si está
+  encendida, la importancia mínima y si lleva el texto) y emite
+  `notice:raised`, uno por vía; con un modo público puesto, ninguno. La única
+  vía es `desktop`. La app (`packages/desktop/src/notices/`) valida el evento y
+  lo enseña como notificación del sistema con la API web `Notification`, si el
+  dueño lo activó en esa copia (Setup → Avisos, apagado de partida).
 
 Con esto están hechos los pasos que cumplen el
-[ADR 0036](adr/0036-turnos-propios-e-iniciativa.md) (IN-1 a IN-6; IN-5 e IN-6
-sin probar con la app real). El detalle está en el
+[ADR 0036](adr/0036-turnos-propios-e-iniciativa.md) (IN-1 a IN-6 y, con su
+nota, SE-2; IN-5, IN-6 y SE-2 sin probar con la app real). El detalle está en el
 [plan de mejora](plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 
 ### Sentidos: hechos de fuera de la app
