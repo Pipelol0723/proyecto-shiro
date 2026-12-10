@@ -1,6 +1,6 @@
 # ADR 0038: Sentidos — fuentes de hechos de fuera de la app
 
-- **Status**: Accepted (SE-1 implementado; faltan SE-3 a SE-5)
+- **Status**: Accepted (SE-1 y SE-3 implementados; faltan SE-4 y SE-5)
 - **Fecha**: 2026-12-09
 - **Decidido por**: Pipelol0723
 
@@ -334,3 +334,13 @@ Los dos sentidos quedan registrados en el servidor, apagados, cada uno con su bl
 - **La tabla de disparos no gana filas.** Un disparo propio («se acabó la música», «has colgado») sería una ocasión nueva, con su fila y su encargo, y nadie la ha pedido.
 - **Con los dos sentidos encendidos, la tabla del equipo puede dejar de marcar Discord como llamada.** De partida lo marca, y por eso Discord delante hace callar a Shiro aunque solo se esté escribiendo. El sentido de Discord distingue: basta con poner Discord como `other` en la tabla del equipo. El archivo de configuración lo dice.
 - **Decisiones del agente, a revisar por el dueño.** Los usos de la tabla de arriba, que no haya línea cuando no hay nada que contar, y Spotify como único reproductor de partida.
+
+## Nota 2026-12-10 — SE-3 queda hecho
+
+El paso SE-3 trae dos sentidos más, el de la música y el de Discord. Vienen apagados. Cómo leen y para qué se usan está en las dos notas anteriores; esta dice qué queda.
+
+- **Hecho:** los dos sentidos en el núcleo, el lector de audio de Windows, su registro en el servidor con sus usos, y la app, que los enseña en Setup → Sentidos.
+- **Lo que falta de este ADR** son los sentidos de SE-4 (el correo, que espera a IN-7) y de SE-5 (la casa, que pide su propio ADR).
+- **Con el binario instalado no funcionan todavía**, igual que el del equipo. Funcionan con `npm run dev`.
+- **Decisiones del agente, a revisar por el dueño.** Están en las dos notas anteriores, en la de hoy del [ADR 0036](0036-turnos-propios-e-iniciativa.md) y, reunidas, en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
+- **Sin probar con la app real, ni con música ni con una llamada de verdad.** El lector se probó suelto en el portátil de desarrollo, sin nada sonando.
