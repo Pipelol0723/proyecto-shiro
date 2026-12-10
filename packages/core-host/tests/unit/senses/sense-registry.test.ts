@@ -4,6 +4,9 @@ import { parse as parseYaml } from 'yaml';
 import { Logger } from '@proyecto-shiro/core';
 import {
   SensesConfigError,
+  type AudioFlow,
+  type AudioReader,
+  type AudioSession,
   type ComputerReader,
   type ComputerReading,
 } from '@proyecto-shiro/core/node';
@@ -18,16 +21,32 @@ function fakeReader(reading: ComputerReading = { executable: 'C:\\Apps\\Code.exe
   } satisfies ComputerReader;
 }
 
+/** Un lector de audio de mentira: Spotify suena y Discord tiene un micrófono abierto. */
+function fakeAudioReader() {
+  const sessions: Record<AudioFlow, AudioSession[]> = {
+    output: [{ executable: 'C:\\Apps\\Spotify.exe', level: 0.5 }],
+    input: [{ executable: 'C:\\Apps\\Discord.exe' }],
+  };
+  return {
+    start: vi.fn((_signal: AbortSignal) => Promise.resolve()),
+    read: vi.fn((flow: AudioFlow, _signal: AbortSignal) => Promise.resolve(sessions[flow])),
+    stop: vi.fn(() => Promise.resolve()),
+  } satisfies AudioReader;
+}
+
 describe('buildSenses', () => {
-  it('el único sentido registrado es el del equipo', () => {
-    expect(SENSE_SPECS.map(({ id }) => id)).toStrictEqual(['computer']);
+  it('los sentidos registrados son el del equipo, la música y Discord', () => {
+    expect(SENSE_SPECS.map(({ id }) => id)).toStrictEqual(['computer', 'music', 'discord']);
   });
 
   it.each(SENSE_SPECS.map(({ id }) => id))(
     'el sentido registrado %s se crea al encenderlo',
     (id) => {
       // Uno registrado que nadie crea se aceptaría en la configuración sin existir.
-      const senses = buildSenses({ [id]: { enabled: true } }, { computerReader: fakeReader() });
+      const senses = buildSenses(
+        { [id]: { enabled: true } },
+        { computerReader: fakeReader(), audioReader: fakeAudioReader() },
+      );
       expect(senses.map(({ sense }) => sense.id)).toStrictEqual([id]);
     },
   );
@@ -69,8 +88,49 @@ describe('buildSenses', () => {
 
   it('sin lector de mentira pone el de Windows, que no carga nada hasta arrancar', () => {
     // Vale en cualquier sistema: fuera de Windows falla al arrancar, no al crearlo.
-    const senses = buildSenses({ computer: { enabled: true } });
-    expect(senses).toHaveLength(1);
+    const senses = buildSenses({
+      computer: { enabled: true },
+      music: { enabled: true },
+      discord: { enabled: true },
+    });
+    expect(senses).toHaveLength(3);
+  });
+
+  it('la música y Discord se crean con su cadencia de partida, más lenta, y sin arrancar', () => {
+    const audioReader = fakeAudioReader();
+    const senses = buildSenses(
+      { music: { enabled: true }, discord: { enabled: true, in_context: false } },
+      { audioReader },
+    );
+    expect(senses).toMatchObject([
+      { sense: { id: 'music', source: 'local', scope: 'private' }, everyMs: 10_000 },
+      { sense: { id: 'discord', source: 'local', scope: 'private' }, everyMs: 10_000 },
+    ]);
+    expect(senses.map(({ inContext }) => inContext)).toStrictEqual([true, false]);
+    expect(audioReader.start).not.toHaveBeenCalled();
+  });
+
+  it('el dueño puede acercar sus lecturas hasta el mínimo, y cambiar los reproductores', async () => {
+    const [music] = buildSenses(
+      { music: { enabled: true, every_seconds: 5, players: { vlc: { name: 'VLC' } } } },
+      { audioReader: fakeAudioReader() },
+    );
+    expect(music).toMatchObject({ everyMs: 5_000 });
+    const signal = new AbortController().signal;
+    await music?.sense.start(signal);
+    // Spotify suena, pero ya no está en la tabla.
+    await expect(music?.sense.read(signal)).resolves.toStrictEqual({
+      playing: false,
+      player: 'none',
+    });
+  });
+
+  it.each([
+    ['un ajuste que la música no tiene', { music: { enabled: true, programs: {} } }],
+    ['un ajuste que Discord no tiene', { discord: { enabled: true, players: {} } }],
+    ['la música por debajo del mínimo', { music: { enabled: true, every_seconds: 4 } }],
+  ])('con %s lanza', (_what, raw) => {
+    expect(() => buildSenses(raw, { audioReader: fakeAudioReader() })).toThrow(SensesConfigError);
   });
 });
 
@@ -162,5 +222,29 @@ describe('lo que crea, en el objeto de estado', () => {
     expect(hub.get('computer')).toMatchObject({ status: 'failing' });
     expect(hub.get('computer')).not.toHaveProperty('facts');
     expect(computerReader.read).not.toHaveBeenCalled();
+  });
+
+  it('la música y Discord leen cada uno por su dirección y dan datos de lista cerrada', async () => {
+    const audioReader = fakeAudioReader();
+    hub = createSenseHub({
+      senses: buildSenses(
+        { music: { enabled: true }, discord: { enabled: true } },
+        { audioReader },
+      ),
+      logger: new Logger('error'),
+    });
+
+    hub.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(hub.get('music')).toMatchObject({
+      status: 'ok',
+      facts: { playing: true, player: 'Spotify' },
+    });
+    expect(hub.get('discord')).toMatchObject({ status: 'ok', facts: { in_call: true } });
+    expect(audioReader.read.mock.calls.map(([flow]) => flow).sort()).toStrictEqual([
+      'input',
+      'output',
+    ]);
   });
 });

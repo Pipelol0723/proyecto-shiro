@@ -1,7 +1,7 @@
 /**
- * El arranque con los sentidos montados (ADR 0038, paso SE-1): el del equipo
- * llega a la presencia, a las reglas de callar, al contexto de los turnos y a
- * la app.
+ * El arranque con los sentidos montados (ADR 0038, pasos SE-1 y SE-3): el del
+ * equipo, el de la música y el de Discord llegan a la presencia, a las reglas
+ * de callar, al contexto de los turnos y a la app.
  *
  * Un cliente de verdad se conecta por WebSocket. Los modelos son dobles, y el
  * sistema que lee el sentido, uno de mentira con una lectura fija: el
@@ -25,12 +25,16 @@ import {
 } from '@proyecto-shiro/core';
 import {
   SensesConfigError,
+  type AudioFlow,
+  type AudioReader,
+  type AudioSession,
   type ComputerReader,
   type ComputerReading,
 } from '@proyecto-shiro/core/node';
 import { WebSocket } from 'ws';
 import { parse as parseYaml } from 'yaml';
 import { bootstrap, type BootstrapResult } from '../../src/bootstrap.js';
+import type { BuildSensesOptions } from '../../src/senses/sense-registry.js';
 import { makeFakeLLM, makeFakeRouter, type FakeLLM } from '../helpers/pipeline-fakes.js';
 
 const FIXTURE_YAML = `
@@ -121,6 +125,20 @@ function fakeReader(reading: ComputerReading) {
   } satisfies ComputerReader;
 }
 
+/** Un lector de audio de mentira: quién suena y quién tiene un micrófono abierto. */
+function fakeAudio(sessions: Partial<Record<AudioFlow, AudioSession[]>>) {
+  return {
+    start: vi.fn((_signal: AbortSignal) => Promise.resolve()),
+    read: vi.fn((flow: AudioFlow, _signal: AbortSignal) => Promise.resolve(sessions[flow] ?? [])),
+    stop: vi.fn(() => Promise.resolve()),
+  } satisfies AudioReader;
+}
+
+const IN_A_CALL: AudioSession[] = [{ executable: 'C:\\Apps\\Discord.exe' }];
+const SPOTIFY: AudioSession[] = [{ executable: 'C:\\Apps\\Spotify.exe', level: 0.4 }];
+const MUSIC_LINE = 'En el equipo del usuario suena música en Spotify.';
+const CALL_LINE = 'El usuario está en una llamada de Discord.';
+
 async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
   const start = Date.now();
   while (!predicate()) {
@@ -148,11 +166,19 @@ describe('arranque con el sentido del equipo', () => {
   async function start(
     config: ModulesConfig,
     computerReader?: ComputerReader,
-    fakes: { tier?: 'local' | 'cloud'; local?: FakeLLM; cloud?: FakeLLM } = {},
+    fakes: {
+      tier?: 'local' | 'cloud';
+      local?: FakeLLM;
+      cloud?: FakeLLM;
+      audioReader?: AudioReader;
+    } = {},
   ): Promise<{ server: BootstrapResult; local: FakeLLM; cloud: FakeLLM }> {
     const local = fakes.local ?? makeFakeLLM('llm:local-fake', { response: { text: 'Vale.' } });
     const cloud = fakes.cloud ?? makeFakeLLM('llm:cloud-fake', { response: { text: 'Buenas.' } });
     const tier = fakes.tier ?? 'local';
+    const senses: BuildSensesOptions = {};
+    if (computerReader !== undefined) senses.computerReader = computerReader;
+    if (fakes.audioReader !== undefined) senses.audioReader = fakes.audioReader;
     result = await bootstrap({
       port: 0,
       config,
@@ -164,7 +190,7 @@ describe('arranque con el sentido del equipo', () => {
         loader.register('AnthropicLLM', () => cloud);
         loader.register('HybridRouter', () => makeFakeRouter(tier));
       },
-      ...(computerReader !== undefined ? { senses: { computerReader } } : {}),
+      senses,
     });
     return { server: result, local, cloud };
   }
@@ -504,6 +530,132 @@ describe('arranque con el sentido del equipo', () => {
     await client.say('Hola');
     expect(local.requests.at(-1)?.context).not.toContain(SENSE_LINE);
     expect(reader.read).not.toHaveBeenCalled();
+  });
+
+  it('en una llamada de Discord Shiro no saluda, aunque Discord no esté delante', async () => {
+    const { server, cloud } = await start(
+      makeConfig({
+        senses: { discord: { enabled: true } },
+        initiative: { level: 'normal', judge: 'none' },
+      }),
+      undefined,
+      { audioReader: fakeAudio({ input: IN_A_CALL }) },
+    );
+    const client = await connect(server);
+    await waitFor(() => server.senses.get('discord')?.status === 'ok');
+
+    server.triggers.tick();
+    // No hay nada que esperar: se da tiempo de sobra a que el turno se abriera.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(client.accepted).toStrictEqual([]);
+    expect(cloud.requests).toStrictEqual([]);
+  });
+
+  it('con el sentido de Discord encendido y sin llamada, Shiro saluda', async () => {
+    const { server } = await start(
+      makeConfig({
+        senses: { discord: { enabled: true } },
+        initiative: { level: 'normal', judge: 'none' },
+      }),
+      undefined,
+      { audioReader: fakeAudio({ input: SPOTIFY }) },
+    );
+    const client = await connect(server);
+    await waitFor(() => server.senses.get('discord')?.status === 'ok');
+
+    server.triggers.tick();
+    await waitFor(() => client.ended.length > 0);
+
+    expect(client.accepted).toMatchObject([{ origin: 'shiro', trigger: { kind: 'greeting' } }]);
+  });
+
+  it('con in_context en false, una llamada de Discord sigue callando y el modelo no la ve', async () => {
+    const { server, local, cloud } = await start(
+      makeConfig({
+        senses: { discord: { enabled: true, in_context: false } },
+        initiative: { level: 'normal', judge: 'none' },
+      }),
+      undefined,
+      { audioReader: fakeAudio({ input: IN_A_CALL }) },
+    );
+    const client = await connect(server);
+    await waitFor(() => server.senses.get('discord')?.status === 'ok');
+
+    server.triggers.tick();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(client.accepted).toStrictEqual([]);
+    expect(cloud.requests).toStrictEqual([]);
+
+    await client.say('Hola');
+    expect(local.requests.at(-1)?.context).not.toContain(CALL_LINE);
+  });
+
+  it('en una llamada de Discord, no tocar el equipo no es haberse ido', async () => {
+    const { server } = await start(
+      makeConfig({
+        senses: { computer: { enabled: true, programs: PROGRAMS }, discord: { enabled: true } },
+      }),
+      fakeReader({ executable: CODE, idleMs: TEN_MINUTES }),
+      { audioReader: fakeAudio({ input: IN_A_CALL }) },
+    );
+    await connect(server);
+    await waitFor(
+      () => computerOf(server)?.status === 'ok' && server.senses.get('discord')?.status === 'ok',
+    );
+
+    expect(server.presence.get().inFront).toBe(true);
+  });
+
+  it('sin llamada, el sentido de Discord no quita que un rato sin tocar el equipo sea haberse ido', async () => {
+    const { server } = await start(
+      makeConfig({
+        senses: { computer: { enabled: true, programs: PROGRAMS }, discord: { enabled: true } },
+      }),
+      fakeReader({ executable: CODE, idleMs: TEN_MINUTES }),
+      { audioReader: fakeAudio({}) },
+    );
+    await connect(server);
+    await waitFor(
+      () => computerOf(server)?.status === 'ok' && server.senses.get('discord')?.status === 'ok',
+    );
+
+    expect(server.presence.get().inFront).toBe(false);
+  });
+
+  it('la música y la llamada llegan a la app y al contexto de un turno privado, y a ninguno con un modo público', async () => {
+    const { server, local } = await start(
+      makeConfig({ senses: { music: { enabled: true }, discord: { enabled: true } } }),
+      undefined,
+      { audioReader: fakeAudio({ output: SPOTIFY, input: IN_A_CALL }) },
+    );
+    const client = await connect(server);
+    const last = (id: string) => client.senses.filter((event) => event.id === id).at(-1);
+    const shown = () => last('music')?.facts !== undefined && last('discord')?.facts !== undefined;
+    await waitFor(shown);
+    expect(last('music')).toStrictEqual({
+      id: 'music',
+      status: 'ok',
+      facts: { playing: true, player: 'Spotify' },
+      userId: 'default',
+    });
+    expect(last('discord')).toStrictEqual({
+      id: 'discord',
+      status: 'ok',
+      facts: { in_call: true },
+      userId: 'default',
+    });
+
+    await client.say('Hola');
+    expect(local.requests.at(-1)?.context).toContain(MUSIC_LINE);
+    expect(local.requests.at(-1)?.context).toContain(CALL_LINE);
+
+    await client.setMode('streaming');
+    await waitFor(() => last('music')?.facts === undefined && last('discord')?.facts === undefined);
+    await client.say('Hola a todos');
+    expect(client.accepted.at(-1)).toMatchObject({ scope: 'public' });
+    expect(local.requests.at(-1)?.context).not.toContain(MUSIC_LINE);
+    expect(local.requests.at(-1)?.context).not.toContain(CALL_LINE);
   });
 
   it('al apagar el servidor para el sentido', async () => {

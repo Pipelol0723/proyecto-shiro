@@ -3,6 +3,8 @@ import { Logger, type SenseFacts } from '@proyecto-shiro/core';
 import {
   createSenseLines,
   describeComputer,
+  describeDiscord,
+  describeMusic,
   senseMomentLines,
 } from '../../../src/senses/sense-context.js';
 import type { SenseReading } from '../../../src/senses/sense-hub.js';
@@ -102,7 +104,69 @@ describe('describeComputer', () => {
   });
 });
 
+describe('describeMusic', () => {
+  it('dice que suena música y en qué reproductor', () => {
+    expect(describeMusic({ playing: true, player: 'Spotify' })).toBe(
+      'En el equipo del usuario suena música en Spotify.',
+    );
+  });
+
+  it.each<SenseFacts>([
+    { playing: false, player: 'none' },
+    { playing: false, player: 'Spotify' },
+    { playing: true, player: 'none' },
+    { playing: true, player: '' },
+    { playing: true, player: 7 },
+    { playing: 'true', player: 'Spotify' },
+    {},
+  ])('con %j no hay línea', (facts) => {
+    expect(describeMusic(facts)).toBeUndefined();
+  });
+});
+
+describe('describeDiscord', () => {
+  it('dice que hay una llamada', () => {
+    expect(describeDiscord({ in_call: true })).toBe('El usuario está en una llamada de Discord.');
+  });
+
+  it.each<SenseFacts>([{ in_call: false }, { in_call: 'true' }, { in_call: 1 }, {}])(
+    'con %j no hay línea',
+    (facts) => {
+      expect(describeDiscord(facts)).toBeUndefined();
+    },
+  );
+});
+
 describe('senseMomentLines', () => {
+  it('da una línea por cada sentido que tiene algo que contar, en su orden', () => {
+    const lines = senseMomentLines([
+      reading(),
+      reading({ id: 'music', facts: { playing: true, player: 'Spotify' } }),
+      reading({ id: 'discord', facts: { in_call: true } }),
+    ]);
+    expect(lines).toHaveLength(3);
+    expect(lines.slice(1)).toStrictEqual([
+      'En el equipo del usuario suena música en Spotify.',
+      'El usuario está en una llamada de Discord.',
+    ]);
+  });
+
+  it('sin música y sin llamada, esos dos sentidos no añaden nada', () => {
+    const lines = senseMomentLines([
+      reading({ id: 'music', facts: { playing: false, player: 'none' } }),
+      reading({ id: 'discord', facts: { in_call: false } }),
+    ]);
+    expect(lines).toStrictEqual([]);
+  });
+
+  it('la música y la llamada tampoco llegan a un modelo con in_context apagado', () => {
+    const lines = senseMomentLines([
+      reading({ id: 'music', inContext: false, facts: { playing: true, player: 'Spotify' } }),
+      reading({ id: 'discord', inContext: false, facts: { in_call: true } }),
+    ]);
+    expect(lines).toStrictEqual([]);
+  });
+
   it('da la línea de un sentido que contesta', () => {
     expect(senseMomentLines([reading()])).toStrictEqual([describeComputer(facts)]);
   });

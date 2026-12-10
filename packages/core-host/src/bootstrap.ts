@@ -103,6 +103,7 @@ import { createSpontaneous } from './initiative/spontaneous.js';
 import { createTriggers, type Triggers } from './initiative/triggers.js';
 import { wireInitiative } from './initiative/wire-initiative.js';
 import { computerSignals } from './senses/computer-signals.js';
+import { discordSignals } from './senses/discord-signals.js';
 import { createSenseLines } from './senses/sense-context.js';
 import { createSenseHub, type SenseHub } from './senses/sense-hub.js';
 import { buildSenses, type BuildSensesOptions } from './senses/sense-registry.js';
@@ -219,6 +220,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // no al bus: un evento de un cliente no cambia un dato (ADR 0038 §5).
   const senseHub = createSenseHub({ senses: senseEntries, logger });
   const computer = computerSignals(senseHub);
+  const discord = discordSignals(senseHub);
 
   // 1. Transport server-side. Reserva el puerto ya (si está ocupado, falla
   //    aquí, antes de tocar nada) pero todavía no atiende: quien conecte
@@ -241,8 +243,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     bus,
     clientCount: () => transport.clientCount,
     // Con el sentido del equipo encendido, llevar un rato sin tocarlo es no
-    // estar delante, aunque la ventana de la app esté a la vista.
-    away: () => computer.away(),
+    // estar delante, aunque la ventana de la app esté a la vista. En una
+    // llamada de Discord no: se habla sin tocar el equipo.
+    away: () => computer.away() && !discord.inCall(),
     logger: logger.child({ module: 'presence' }),
   });
   transport.onConnection(() => presence.clientConnected());
@@ -803,8 +806,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     voicePlaying: () => voiceActivity.playing(),
     // Mientras el dueño juega o está en directo, lo espontáneo calla (ADR 0036 §6).
     activity: () => activity.get(),
-    // Con un programa de llamadas delante en el equipo, también (ADR 0038 §5).
-    inCall: () => computer.inCall(),
+    // Con un programa de llamadas delante en el equipo, o en una llamada de
+    // Discord aunque no esté delante, también (ADR 0038 §5).
+    inCall: () => computer.inCall() || discord.inCall(),
     judge,
     ownTurn,
     notes: noteRaiser,

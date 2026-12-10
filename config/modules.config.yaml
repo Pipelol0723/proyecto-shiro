@@ -418,10 +418,50 @@ senses:
       teams: { name: 'Teams', kind: call }
       # Discord está delante tanto para escribir como para una llamada: como
       # llamada, Shiro calla de más; como other, puede hablar en mitad de una.
+      # Con el sentido discord de más abajo encendido, ponlo como other: ese
+      # sentido sabe cuándo hay una llamada de verdad.
       discord: { name: 'Discord', kind: call }
       vlc: { name: 'VLC', kind: video }
       # Un juego, por su ejecutable:
       # 'League of Legends': { name: 'League of Legends', kind: game }
+  music:
+    # La música (solo Windows): si suena y en qué reproductor. No lee qué
+    # canción es ni lo que suena: mira, como el mezclador de volumen de
+    # Windows, si un reproductor de tu tabla está sonando.
+    # Con él encendido, que suena música entra en lo que Shiro sabe del
+    # momento en los turnos privados: si contesta el modelo de la nube, sale
+    # hacia su proveedor. Nunca entra en un turno público.
+    # Tras una pausa tarda hasta medio minuto en dar la música por parada.
+    # Con el binario instalado todavía no funciona: solo con `npm run dev`.
+    enabled: false
+    # false: no llega a ningún modelo; solo se ve en Setup → Sentidos.
+    # in_context: true
+    # Cada cuántos segundos se le pregunta al sistema. Mínimo 5.
+    # every_seconds: 10
+    # Los reproductores: el ejecutable (con o sin .exe, sin ruta) y el nombre
+    # que Shiro dice. Un navegador como reproductor cuenta como música todo
+    # lo que suene en él, también un vídeo.
+    # players:
+    #   spotify: { name: 'Spotify' }
+  discord:
+    # Discord (solo Windows): si estás en una llamada. Mira si el programa de
+    # Discord tiene un micrófono abierto; no lee con quién hablas, en qué
+    # canal ni lo que se oye.
+    # Con él encendido:
+    #  - en una llamada Shiro no empieza a hablar por su cuenta (los
+    #    recordatorios se dicen igual), esté Discord delante o no;
+    #  - en una llamada, no tocar el equipo no cuenta como haberte ido;
+    #  - y que estás en una llamada entra en lo que Shiro sabe del momento en
+    #    los turnos privados: si contesta el modelo de la nube, sale hacia su
+    #    proveedor. Nunca entra en un turno público.
+    # No ve Discord abierto en un navegador, y la página de ajustes de voz de
+    # Discord cuenta como llamada mientras está abierta.
+    # Con el binario instalado todavía no funciona: solo con `npm run dev`.
+    enabled: false
+    # false: no llega a ningún modelo; sirve solo para la presencia y para callar.
+    # in_context: true
+    # Cada cuántos segundos se le pregunta al sistema. Mínimo 5.
+    # every_seconds: 10
 
 notices:
   # Avisos (ADR 0036, nota de SE-2): por qué vías de fuera del chat sale un
