@@ -483,8 +483,9 @@ entero al arrancar. El primero es el del equipo (paso SE-1).
     programa de llamada, vídeo o juego delante;
   - con una llamada delante, lo espontáneo calla (razón `call`); los
     recordatorios se dicen igual;
-  - los turnos privados, los propios y el juicio barato llevan una línea con
-    lo que hay delante (`sense-context.ts`), salvo con `in_context: false`;
+  - los turnos privados del dueño, los que empieza Shiro (también el de
+    recordatorios) y el juicio barato llevan una línea con lo que hay delante
+    (`sense-context.ts`), salvo con `in_context: false`;
   - y `wire-senses.ts` cuenta el estado a los clientes con `sense:changed`:
     al cambiar, al conectarse uno y al poner o quitar un modo público.
 - **Nunca en público.** Con un modo público puesto, ningún turno lleva esa
@@ -492,8 +493,9 @@ entero al arrancar. El primero es el del equipo (paso SE-1).
   antes de cortar los turnos privados.
 - **La app solo enseña** (Setup → Sentidos): no enciende ni apaga nada
   mientras el bus no tenga token.
-- **No abre turnos.** Cambia cuándo calla Shiro y qué sabe el modelo; la
-  tabla de disparos no gana filas.
+- **No añade disparos.** Cambia cuándo calla Shiro, cuándo da al dueño por
+  ausente (y con ello el saludo de vuelta y el descanso) y qué sabe el
+  modelo; la tabla de disparos no gana filas.
 
 Fuera de Windows, o con el binario instalado, que todavía no lleva la
 librería nativa, el sentido queda en `failing` y todo sigue como sin él. SE-1

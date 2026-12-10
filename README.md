@@ -882,10 +882,10 @@ cómo va cada uno, sin poder cambiarlo. El primero es **el equipo**
   El archivo trae una tabla de partida: amplíala con los tuyos.
 - **Un rato sin tocar el equipo cuenta como no estar delante**
   (`idle_after_minutes`, 5), aunque la ventana de la app se vea: Shiro calla
-  y, cuando vuelves a tocarlo, puede saludarte. No cuenta si acabas de
-  hablarle, ni con una llamada, un vídeo o un juego delante. Un vídeo o una
-  llamada dentro de un navegador sí cuenta: pon ese navegador como `video` o
-  `call`, o sube el ajuste.
+  y, cuando vuelves a tocarlo, puede saludarte. No te da por ausente si
+  acabas de hablarle, ni con una llamada, un vídeo o un juego delante. Con un
+  vídeo o una llamada dentro de un navegador sí: pon ese navegador como
+  `video` o `call`, o sube el ajuste.
 - **Con una llamada delante no empieza a hablar por su cuenta.** Los
   recordatorios se dicen igual.
 - **El programa y ese rato entran en lo que Shiro sabe del momento**: en tus
@@ -894,8 +894,9 @@ cómo va cada uno, sin poder cambiarlo. El primero es **el equipo**
   Con `in_context: false` no llegan a ningún modelo y el sentido sirve solo
   para lo anterior.
 - **Con un modo público puesto** no entran en ningún turno ni se enseñan en
-  la app.
-- No hace que Shiro hable más: cambia cuándo calla y qué sabe.
+  la app: Setup solo dice si el sentido funciona.
+- No añade ningún disparo nuevo: cambia cuándo calla Shiro, cuándo te da por
+  ausente (y con ello el saludo de vuelta y el descanso) y qué sabe.
 - **Con el binario instalado todavía no funciona**: solo con `npm run dev`.
   Si no puede leer, Setup lo dice y todo sigue como sin él.
 

@@ -286,6 +286,7 @@ El paso SE-1 trae el primer sentido, el del equipo, y con él lo común que este
 - **Privado por construcción** (§4). Lo que sabe no entra en un turno público ni viaja a la app con un modo público puesto.
 - **La app lo enseña** (§10) en Setup → Sentidos, con `sense:changed`. No lo enciende ni lo apaga.
 - **Lo que cuesta** (§7). Medido en el portátil de desarrollo con la cadencia de partida: el 0,05 % de un núcleo y 2 MB, frente a un tope del 1 % o 50 MB.
+- **Lo que falta de este ADR** son los sentidos de SE-3 a SE-5. SE-2, los avisos por importancia, no es un sentido.
 - **Las enmiendas del §12** que tocaban a SE-1 están como notas del 2026-12-10 en los ADR 0035, 0036 y 0037. La del ADR 0022 espera al primer sentido con red.
 - **Con el binario instalado no funciona todavía.** El empaquetado no lleva la librería nativa: el sentido queda en `failing` y todo sigue como sin él. Funciona con `npm run dev`.
 - **Decisiones del agente, a revisar por el dueño.** Están en las notas de los ADR 0036 y 0037, en la nota anterior de este y, reunidas, en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos). La que más se nota: el saludo de vuelta y el descanso leen el «delante» nuevo, así que quien deja la ventana a la vista y se va recibe el saludo al volver a tocar el equipo.
