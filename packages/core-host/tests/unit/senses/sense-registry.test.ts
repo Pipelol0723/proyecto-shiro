@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { Logger } from '@proyecto-shiro/core';
 import {
   SensesConfigError,
@@ -69,6 +71,35 @@ describe('buildSenses', () => {
     // Vale en cualquier sistema: fuera de Windows falla al arrancar, no al crearlo.
     const senses = buildSenses({ computer: { enabled: true } });
     expect(senses).toHaveLength(1);
+  });
+});
+
+describe('el bloque senses: que trae el repositorio', () => {
+  const file = new URL('../../../../../config/modules.config.yaml', import.meta.url);
+  const shipped = (parseYaml(readFileSync(file, 'utf8')) as { senses?: Record<string, unknown> })
+    .senses;
+
+  it('vale y viene con todo apagado', () => {
+    expect(shipped).toBeDefined();
+    expect(buildSenses(shipped)).toStrictEqual([]);
+  });
+
+  it('su tabla de programas de partida vale al encender el sentido del equipo', async () => {
+    const computer = shipped?.computer as { programs: Record<string, unknown> };
+    expect(Object.keys(computer.programs).length).toBeGreaterThan(10);
+
+    // Un ejecutable de la tabla sale con el nombre que le da.
+    const [entry] = buildSenses(
+      { computer: { ...computer, enabled: true } },
+      { computerReader: fakeReader({ executable: 'C:\\Apps\\Zoom.exe', idleMs: 0 }) },
+    );
+    expect(entry).toMatchObject({ everyMs: 5_000, inContext: true });
+    const signal = new AbortController().signal;
+    await entry?.sense.start(signal);
+    await expect(entry?.sense.read(signal)).resolves.toMatchObject({
+      program: 'Zoom',
+      kind: 'call',
+    });
   });
 });
 
