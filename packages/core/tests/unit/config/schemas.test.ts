@@ -70,3 +70,16 @@ describe('ModulesConfigSchema · precios e iniciativa', () => {
     expect(ModulesConfigSchema.parse({ ...base, initiative }).initiative).toEqual(initiative);
   });
 });
+
+describe('ModulesConfigSchema · sentidos', () => {
+  const base = baseConfig({ active: 'SystemTTS' });
+
+  it('deja pasar el bloque senses tal cual: lo valida parseSensesConfig', () => {
+    const senses = { computer: { enabled: true } };
+    expect(ModulesConfigSchema.parse({ ...base, senses }).senses).toEqual(senses);
+  });
+
+  it.each([undefined, null])('acepta el bloque senses en %j', (senses) => {
+    expect(ModulesConfigSchema.safeParse({ ...base, senses }).success).toBe(true);
+  });
+});

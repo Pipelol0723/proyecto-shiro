@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { SensesConfigError, parseSensesConfig, type SenseSettingsSpec } from '../../../src/node.js';
+
+const computer: SenseSettingsSpec<{ idle_after_minutes: number }> = {
+  id: 'computer',
+  source: 'local',
+  own: z.strictObject({ idle_after_minutes: z.number().positive().default(5) }),
+};
+const mail: SenseSettingsSpec<Record<string, never>> = {
+  id: 'mail',
+  source: 'network',
+  own: z.strictObject({}),
+};
+const registered = [computer, mail];
+
+function problem(raw: unknown): string {
+  try {
+    parseSensesConfig(raw, registered);
+  } catch (err) {
+    expect(err).toBeInstanceOf(SensesConfigError);
+    return (err as Error).message;
+  }
+  throw new Error('no lanzó');
+}
+
+describe('parseSensesConfig', () => {
+  it.each([undefined, null, {}])('con el bloque en %j todos vienen apagados', (raw) => {
+    const settings = parseSensesConfig(raw, registered);
+    expect(settings.get(computer)).toStrictEqual({
+      enabled: false,
+      in_context: true,
+      every_seconds: 5,
+      own: { idle_after_minutes: 5 },
+    });
+    expect(settings.get(mail)).toStrictEqual({
+      enabled: false,
+      in_context: true,
+      every_seconds: 60,
+      own: {},
+    });
+  });
+
+  it('acepta un bloque completo y separa los ajustes propios de los comunes', () => {
+    const settings = parseSensesConfig(
+      {
+        computer: { enabled: true, in_context: false, every_seconds: 30, idle_after_minutes: 10 },
+      },
+      registered,
+    );
+    expect(settings.get(computer)).toStrictEqual({
+      enabled: true,
+      in_context: false,
+      every_seconds: 30,
+      own: { idle_after_minutes: 10 },
+    });
+    expect(settings.get(mail).enabled).toBe(false);
+  });
+
+  it('un sub-bloque con todo comentado es un bloque vacío', () => {
+    expect(parseSensesConfig({ computer: null }, registered).get(computer).enabled).toBe(false);
+  });
+
+  it('un sentido sin registrar es un error', () => {
+    expect(problem({ spotify: { enabled: true } })).toBe(
+      'config senses inválida — spotify: no hay ningún sentido con ese nombre',
+    );
+  });
+
+  it('una clave que no existe en un sentido es un error', () => {
+    expect(problem({ computer: { enbled: true } })).toContain('computer.enbled: ');
+  });
+
+  it.each([
+    ['local', { computer: { every_seconds: 4 } }, 'computer.every_seconds: '],
+    ['de red', { mail: { every_seconds: 59 } }, 'mail.every_seconds: '],
+  ])('no deja preguntar a un sentido %s más seguido que su mínimo', (_source, raw, path) => {
+    expect(problem(raw)).toContain(path);
+  });
+
+  it.each([
+    ['un ajuste común de otro tipo', { computer: { enabled: 'sí' } }, 'computer.enabled: '],
+    [
+      'un ajuste propio fuera de rango',
+      { computer: { idle_after_minutes: 0 } },
+      'computer.idle_after_minutes: ',
+    ],
+    [
+      'un sentido que no es un bloque',
+      { computer: true },
+      'computer: tiene que ser un bloque de ajustes',
+    ],
+  ])('rechaza %s', (_case, raw, path) => {
+    expect(problem(raw)).toContain(path);
+  });
+
+  it.each(['computer', ['computer'], 5])('rechaza un bloque raíz que es %j', (raw) => {
+    expect(problem(raw)).toBe('config senses inválida — <raíz>: tiene que ser un bloque');
+  });
+
+  it('cuenta todos los problemas juntos', () => {
+    const message = problem({
+      spotify: {},
+      computer: { enabled: 1, color: 'azul' },
+      mail: { every_seconds: 1 },
+    });
+    expect(message).toContain('spotify: no hay ningún sentido con ese nombre');
+    expect(message).toContain('computer.enabled: ');
+    expect(message).toContain('computer.color: ');
+    expect(message).toContain('mail.every_seconds: ');
+  });
+
+  it('sin sentidos registrados, cualquier clave es un error', () => {
+    expect(() => parseSensesConfig({ computer: {} }, [])).toThrow(SensesConfigError);
+    expect(() => parseSensesConfig(undefined, [])).not.toThrow();
+  });
+});
+
+describe('parseSensesConfig, fallos de quien registra un sentido', () => {
+  it('no admite el mismo sentido dos veces', () => {
+    expect(() => parseSensesConfig({}, [computer, { ...computer }])).toThrow(
+      'el sentido computer está registrado dos veces',
+    );
+  });
+
+  it('no admite ajustes propios que dejan pasar claves sin declarar', () => {
+    const loose = { ...computer, own: z.object({}) };
+    expect(() => parseSensesConfig({}, [loose])).toThrow(
+      'los ajustes propios del sentido computer no son estrictos',
+    );
+  });
+
+  it('no admite ajustes propios sin valor de partida', () => {
+    const required = { ...computer, own: z.strictObject({ table: z.string() }) };
+    expect(() => parseSensesConfig({}, [required])).toThrow(
+      'el sentido computer tiene ajustes propios sin valor de partida',
+    );
+  });
+
+  it('no da los ajustes de un sentido que no se registró al validar', () => {
+    const settings = parseSensesConfig({}, [mail]);
+    expect(() => settings.get(computer)).toThrow(
+      'el sentido computer no se registró al validar la configuración',
+    );
+    expect(() => settings.get({ ...mail })).toThrow('el sentido mail no se registró');
+  });
+});
