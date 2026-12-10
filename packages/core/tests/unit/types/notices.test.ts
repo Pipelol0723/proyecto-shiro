@@ -52,7 +52,7 @@ describe('clipNoticeText', () => {
     expect(clipNoticeText('  Uno\n\ndos\t\u0007tres\u0085cuatro  ')).toBe('Uno dos tres cuatro');
   });
 
-  it.each(['', '   ', '\n\t', '​', ' ​‎⁠ ', '﻿'])(
+  it.each(['', '   ', '\n\t', '\u200B', ' \u200B\u200E\u2060 ', '\uFEFF'])(
     'deja vacío un texto sin nada que se vea (%j)',
     (text) => {
       expect(clipNoticeText(text)).toBe('');
@@ -60,7 +60,7 @@ describe('clipNoticeText', () => {
   );
 
   it('conserva un emoji compuesto, que lleva un carácter que no se ve', () => {
-    expect(clipNoticeText('Riega 👩‍🌾 las plantas')).toBe('Riega 👩‍🌾 las plantas');
+    expect(clipNoticeText('Riega 👩\u200D🌾 las plantas')).toBe('Riega 👩\u200D🌾 las plantas');
   });
 
   it('recorta por caracteres y lo marca con puntos suspensivos', () => {
