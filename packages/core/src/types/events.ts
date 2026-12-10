@@ -24,6 +24,7 @@ import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
 import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
 import type { MemoryScope } from './memory-scope.js';
 import type { Note } from './notes.js';
+import type { SenseFacts, SenseStatus } from './senses.js';
 import type { TurnOrigin, TurnOutcome, TurnTrigger } from './turn.js';
 import type { TurnFailureReason } from './turn-failure.js';
 
@@ -342,6 +343,17 @@ export interface EventMap {
    * conectar un cliente.
    */
   'initiative:changed': { level: InitiativeLevel; capReached: boolean; userId: string };
+
+  // ─── Sentidos (ADR 0038 §10) ────────────────────────────────────────
+  /**
+   * El servidor cuenta a los clientes cómo va un sentido encendido: su
+   * estado y, si lee del propio equipo, sus datos. Sale al cambiar y al
+   * conectar un cliente. Es solo para enseñarlo: el servidor no lo escucha,
+   * así que uno falso que mande un cliente no cambia ningún dato. Con un modo
+   * público puesto ninguno lleva datos, y los de un sentido de red no viajan
+   * mientras el bus no tenga token.
+   */
+  'sense:changed': { id: string; status: SenseStatus; facts?: SenseFacts; userId: string };
 
   // ─── Tiempos del turno ──────────────────────────────────────────────
   /**
