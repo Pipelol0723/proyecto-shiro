@@ -105,9 +105,11 @@ export function parseSensesConfig(
   if (!isBlock(block)) {
     throw new SensesConfigError('config senses inválida — <raíz>: tiene que ser un bloque');
   }
+  const known =
+    specs.size === 0 ? 'no hay ninguno' : `los que hay: ${[...specs.keys()].join(', ')}`;
   const problems = Object.keys(block)
     .filter((id) => !specs.has(id))
-    .map((id) => `${id}: no hay ningún sentido con ese nombre`);
+    .map((id) => `${id}: no hay ningún sentido con ese nombre (${known})`);
 
   const parsed = new Map<string, SenseSettings>();
   for (const spec of specs.values()) {
@@ -116,11 +118,11 @@ export function parseSensesConfig(
       problems.push(`${spec.id}: tiene que ser un bloque de ajustes`);
       continue;
     }
-    const common: Record<string, unknown> = {};
-    const own: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(senseBlock)) {
-      (COMMON_KEYS.has(key) ? common : own)[key] = value;
-    }
+    // Con `fromEntries`, una clave `__proto__` escrita en el archivo sigue
+    // siendo una clave más y el esquema la rechaza. Asignándola se perdería.
+    const entries = Object.entries(senseBlock);
+    const common = Object.fromEntries(entries.filter(([key]) => COMMON_KEYS.has(key)));
+    const own = Object.fromEntries(entries.filter(([key]) => !COMMON_KEYS.has(key)));
     const commonResult = commonSchema(spec.source).safeParse(common);
     const ownResult = spec.own.safeParse(own);
     if (!commonResult.success) problems.push(...problemsOf(spec.id, commonResult.error));

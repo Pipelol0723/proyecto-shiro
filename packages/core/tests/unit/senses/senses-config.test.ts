@@ -63,7 +63,7 @@ describe('parseSensesConfig', () => {
 
   it('un sentido sin registrar es un error', () => {
     expect(problem({ spotify: { enabled: true } })).toBe(
-      'config senses inválida — spotify: no hay ningún sentido con ese nombre',
+      'config senses inválida — spotify: no hay ningún sentido con ese nombre (los que hay: computer, mail)',
     );
   });
 
@@ -111,7 +111,9 @@ describe('parseSensesConfig', () => {
   });
 
   it('sin sentidos registrados, cualquier clave es un error', () => {
-    expect(() => parseSensesConfig({ computer: {} }, [])).toThrow(SensesConfigError);
+    expect(() => parseSensesConfig({ computer: {} }, [])).toThrow(
+      'computer: no hay ningún sentido con ese nombre (no hay ninguno)',
+    );
     expect(() => parseSensesConfig(undefined, [])).not.toThrow();
   });
 });
@@ -143,5 +145,65 @@ describe('parseSensesConfig, fallos de quien registra un sentido', () => {
       'el sentido computer no se registró al validar la configuración',
     );
     expect(() => settings.get({ ...mail })).toThrow('el sentido mail no se registró');
+  });
+});
+
+describe('parseSensesConfig, casos de borde', () => {
+  // `JSON.parse` deja `__proto__` como clave propia, igual que el lector de YAML.
+  it('una clave __proto__ dentro de un sentido es una clave que no existe', () => {
+    const raw: unknown = JSON.parse('{"computer":{"__proto__":{"enabled":true}}}');
+    expect(problem(raw)).toContain('computer.__proto__: ');
+  });
+
+  it('un sentido que se llame __proto__ o constructor no existe', () => {
+    const raw: unknown = JSON.parse('{"__proto__":{},"constructor":{}}');
+    const message = problem(raw);
+    expect(message).toContain('__proto__: no hay ningún sentido con ese nombre');
+    expect(message).toContain('constructor: no hay ningún sentido con ese nombre');
+  });
+
+  it('un sentido registrado con un nombre heredado no lee nada de Object.prototype', () => {
+    const spec: SenseSettingsSpec<Record<string, never>> = {
+      id: 'constructor',
+      source: 'local',
+      own: z.strictObject({}),
+    };
+    expect(parseSensesConfig({}, [spec]).get(spec)).toStrictEqual({
+      enabled: false,
+      in_context: true,
+      every_seconds: 5,
+      own: {},
+    });
+  });
+
+  it.each([[[]], [['enabled']], ['x'], [5]])('rechaza un sentido que es %j', (block) => {
+    expect(problem({ computer: block })).toContain('computer: tiene que ser un bloque de ajustes');
+  });
+
+  it.each([Number.NaN, Infinity, '10', null, -5])('rechaza every_seconds en %j', (every) => {
+    expect(problem({ computer: { every_seconds: every } })).toContain('computer.every_seconds: ');
+  });
+
+  it('acepta la cadencia justa del mínimo de cada fuente', () => {
+    const settings = parseSensesConfig(
+      { computer: { every_seconds: 5 }, mail: { every_seconds: 60 } },
+      registered,
+    );
+    expect(settings.get(computer).every_seconds).toBe(5);
+    expect(settings.get(mail).every_seconds).toBe(60);
+  });
+
+  it('rechaza in_context con otro tipo', () => {
+    expect(problem({ computer: { in_context: 'no' } })).toContain('computer.in_context: ');
+  });
+
+  it('acepta ajustes propios con valor de partida también en la raíz', () => {
+    const spec: SenseSettingsSpec<{ player: string }> = {
+      id: 'music',
+      source: 'local',
+      own: z.strictObject({ player: z.string().default('any') }).default({ player: 'any' }),
+    };
+    expect(parseSensesConfig({ music: {} }, [spec]).get(spec).own).toStrictEqual({ player: 'any' });
+    expect(() => parseSensesConfig({ music: { plyer: 'x' } }, [spec])).toThrow('music.plyer: ');
   });
 });
