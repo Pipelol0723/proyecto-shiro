@@ -21,6 +21,15 @@ describe('buildSenses', () => {
     expect(SENSE_SPECS.map(({ id }) => id)).toStrictEqual(['computer']);
   });
 
+  it.each(SENSE_SPECS.map(({ id }) => id))(
+    'el sentido registrado %s se crea al encenderlo',
+    (id) => {
+      // Uno registrado que nadie crea se aceptaría en la configuración sin existir.
+      const senses = buildSenses({ [id]: { enabled: true } }, { computerReader: fakeReader() });
+      expect(senses.map(({ sense }) => sense.id)).toStrictEqual([id]);
+    },
+  );
+
   it.each([undefined, null, {}, { computer: {} }, { computer: { enabled: false } }])(
     'con el bloque %j no crea ningún sentido',
     (raw) => {

@@ -8,7 +8,8 @@
  *
  * Los datos viajan solo si el sentido es `local` (lo de una cuenta de fuera
  * espera al token del bus, P-40) y si no hay un modo público puesto: la
- * ventana puede estar saliendo en un directo.
+ * ventana puede estar saliendo en un directo. Cada evento sustituye al
+ * anterior del mismo sentido: uno sin datos dice que no hay nada que enseñar.
  */
 import type { EventMap, IEventBus, Logger } from '@proyecto-shiro/core';
 import type { SenseHub, SenseReading } from './sense-hub.js';
@@ -34,7 +35,10 @@ export function wireSenses(options: WireSensesOptions): SensesWiring {
 
   const report = async ({ id, source, status, facts }: SenseReading): Promise<void> => {
     try {
-      const shown = source === 'local' && options.hidden?.() !== true ? facts : undefined;
+      // Solo hay datos con `ok`. Lo garantiza quien lee los sentidos; se mira
+      // aquí también para que un cambio suyo no saque datos viejos.
+      const shown =
+        source === 'local' && status === 'ok' && options.hidden?.() !== true ? facts : undefined;
       await bus.emit('sense:changed', {
         id,
         status,
@@ -42,7 +46,9 @@ export function wireSenses(options: WireSensesOptions): SensesWiring {
         userId,
       });
     } catch (err) {
-      logger.warn('no se pudo anunciar el estado de un sentido', { id, err });
+      // El error, solo en el registro de depuración, como los de los sentidos.
+      logger.warn('no se pudo anunciar el estado de un sentido', { id });
+      logger.debug('fallo al anunciar el estado de un sentido', { id, err });
     }
   };
 

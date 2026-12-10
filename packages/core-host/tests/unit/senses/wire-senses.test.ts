@@ -82,6 +82,19 @@ describe('wireSenses', () => {
     });
   });
 
+  it('un sentido que no está en ok no lleva datos aunque los traiga', async () => {
+    const { hub, senses } = wire([{ ...computer, status: 'failing' }]);
+    await senses.announce();
+    hub.change({ ...computer, status: 'unknown' });
+    await vi.waitFor(() => {
+      expect(seen).toHaveLength(2);
+    });
+    expect(seen).toStrictEqual([
+      { id: 'computer', status: 'failing', userId: 'me' },
+      { id: 'computer', status: 'unknown', userId: 'me' },
+    ]);
+  });
+
   it('con un modo público puesto ningún evento lleva datos', async () => {
     const { hub, senses } = wire([computer]);
     hidden = true;
@@ -94,6 +107,35 @@ describe('wireSenses', () => {
       { id: 'computer', status: 'ok', userId: 'me' },
       { id: 'computer', status: 'ok', userId: 'me' },
     ]);
+  });
+
+  it('mira si hay un modo público cada vez que anuncia', async () => {
+    const { senses } = wire([computer]);
+    await senses.announce();
+    hidden = true;
+    await senses.announce();
+    hidden = false;
+    await senses.announce();
+    expect(seen).toStrictEqual([
+      { id: 'computer', status: 'ok', facts, userId: 'me' },
+      { id: 'computer', status: 'ok', userId: 'me' },
+      { id: 'computer', status: 'ok', facts, userId: 'me' },
+    ]);
+  });
+
+  it('si no se puede saber si hay un modo público, no sale nada', async () => {
+    const hub = fakeHub([computer]);
+    const senses = wireSenses({
+      bus,
+      hub,
+      hidden: () => {
+        throw new Error('sin modo de actividad');
+      },
+      userId: 'me',
+      logger,
+    });
+    await expect(senses.announce()).resolves.toBeUndefined();
+    expect(seen).toStrictEqual([]);
   });
 
   it('sin la opción hidden, los datos locales viajan', async () => {
@@ -110,7 +152,9 @@ describe('wireSenses', () => {
   });
 
   it('el servidor no escucha el evento: uno falso no cambia nada', async () => {
+    const on = vi.spyOn(bus, 'on');
     const { hub, senses } = wire([computer]);
+    expect(on).not.toHaveBeenCalled();
     await bus.emit('sense:changed', { id: 'computer', status: 'failing', userId: 'otro' });
     seen.length = 0;
     await senses.announce();
@@ -118,10 +162,13 @@ describe('wireSenses', () => {
     expect(seen).toStrictEqual([{ id: 'computer', status: 'ok', facts, userId: 'me' }]);
   });
 
-  it('al soltarlo deja de escuchar al hub', () => {
+  it('al soltarlo deja de escuchar al hub y no cuenta más cambios', async () => {
     const { hub, senses } = wire([computer]);
     expect(hub.listenerCount()).toBe(1);
     senses.dispose();
     expect(hub.listenerCount()).toBe(0);
+    hub.change(computer);
+    await Promise.resolve();
+    expect(seen).toStrictEqual([]);
   });
 });

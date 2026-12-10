@@ -351,7 +351,9 @@ export interface EventMap {
    * conectar un cliente. Es solo para enseñarlo: el servidor no lo escucha,
    * así que uno falso que mande un cliente no cambia ningún dato. Con un modo
    * público puesto ninguno lleva datos, y los de un sentido de red no viajan
-   * mientras el bus no tenga token.
+   * mientras el bus no tenga token. Cada evento sustituye al anterior del
+   * mismo sentido: uno sin `facts` dice que no hay datos que enseñar, y quien
+   * lo pinta borra los que tuviera.
    */
   'sense:changed': { id: string; status: SenseStatus; facts?: SenseFacts; userId: string };
 
