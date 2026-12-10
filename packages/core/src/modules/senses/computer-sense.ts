@@ -38,20 +38,31 @@ export interface ComputerReading {
   idleMs: number;
 }
 
-/** Quien lee del sistema. Cada plataforma tiene el suyo; los tests, uno de mentira. */
+/**
+ * Quien lee del sistema. Cada plataforma tiene el suyo; los tests, uno de
+ * mentira. Sus errores se anotan en el registro de depuración: no llevan el
+ * ejecutable ni nada de la ventana.
+ */
 export interface ComputerReader {
   start(signal: AbortSignal): Promise<void>;
   read(signal: AbortSignal): Promise<ComputerReading>;
   stop(): Promise<void>;
 }
 
-/** `C:\…\Code.exe` y `code` son el mismo programa. */
+/** Cuántos programas caben en la tabla: sus nombres van al contexto del modelo. */
+export const MAX_PROGRAMS = 200;
+
+/**
+ * `C:\…\Code.exe` y `code` son el mismo programa: de una ruta solo cuenta el
+ * nombre del archivo, sin mayúsculas ni `.exe`.
+ */
 export function normalizeExecutable(raw: string): string {
   const base = raw.slice(Math.max(raw.lastIndexOf('\\'), raw.lastIndexOf('/')) + 1);
   return base
     .trim()
     .toLowerCase()
-    .replace(/\.exe$/, '');
+    .replace(/\.exe$/, '')
+    .trim();
 }
 
 const ProgramSchema = z.strictObject({
@@ -61,19 +72,36 @@ const ProgramSchema = z.strictObject({
     .trim()
     .min(1)
     .max(40)
-    .refine((name) => !/[\r\n]/.test(name), 'el nombre va en una sola línea')
+    // Va al contexto del modelo y a la app: en una línea y sin nada que no se vea.
+    .refine(
+      (name) => !/[\p{C}\p{Zl}\p{Zp}]/u.test(name),
+      'el nombre va en una sola línea y sin caracteres de control',
+    )
     .refine((name) => name !== OTHER_PROGRAM && name !== NO_PROGRAM, 'ese nombre está reservado'),
   kind: z.enum(PROGRAM_KINDS).default('other'),
 });
 
 export const ComputerSenseSettingsSchema = z.strictObject({
   /** Minutos sin tocar el teclado ni el ratón para dar al dueño por ausente. */
-  idle_after_minutes: z.number().positive().default(5),
-  /** Los programas que Shiro puede nombrar, por ejecutable (con o sin `.exe`). */
+  idle_after_minutes: z
+    .number()
+    .positive()
+    .max(24 * 60)
+    .default(5),
+  /**
+   * Los programas que Shiro puede nombrar, por ejecutable (con o sin `.exe`).
+   * De una ruta solo cuenta el nombre del archivo.
+   */
   programs: z
     .record(z.string(), ProgramSchema)
     .default({})
     .superRefine((programs, ctx) => {
+      if (Object.keys(programs).length > MAX_PROGRAMS) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `la tabla admite ${String(MAX_PROGRAMS)} programas como mucho`,
+        });
+      }
       const seen = new Set<string>();
       for (const key of Object.keys(programs)) {
         const executable = normalizeExecutable(key);
@@ -109,8 +137,9 @@ export class ComputerSense implements ISense {
     private readonly reader: ComputerReader,
   ) {
     this.idleAfterMs = settings.idle_after_minutes * 60_000;
-    for (const [key, program] of Object.entries(settings.programs)) {
-      this.programs.set(normalizeExecutable(key), program);
+    for (const [key, { name, kind }] of Object.entries(settings.programs)) {
+      // Una copia: si alguien cambia los ajustes después, la declaración no se mueve.
+      this.programs.set(normalizeExecutable(key), { name, kind });
     }
     const names = new Set([...this.programs.values()].map((program) => program.name));
     this.facts = {

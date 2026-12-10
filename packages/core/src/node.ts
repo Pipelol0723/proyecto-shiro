@@ -39,6 +39,7 @@ export type { SenseSettings, SenseSettingsSpec, SensesSettings } from './senses/
 export {
   ComputerSense,
   ComputerSenseSettingsSchema,
+  MAX_PROGRAMS,
   NO_PROGRAM,
   OTHER_PROGRAM,
   PROGRAM_KINDS,
