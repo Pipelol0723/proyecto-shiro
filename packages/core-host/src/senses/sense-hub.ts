@@ -63,6 +63,8 @@ export const SENSE_READ_TIMEOUT_MS = 10_000;
 export const SENSE_MAX_BACKOFF_MS = 15 * 60_000;
 
 const STOP_TIMEOUT_MS = 5_000;
+/** Lo que se espera, al parar, a que acabe una pregunta en curso antes de llamar a `stop`. */
+const STOP_GRACE_MS = 1_000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** Cómo acabó una pregunta a un sentido: con datos, o con el motivo en palabras del servidor. */
@@ -81,6 +83,8 @@ interface SenseState {
   failures: number;
   timer?: ReturnType<typeof setTimeout>;
   controller?: AbortController;
+  /** La pregunta en curso. Nunca rechaza. */
+  operation?: Promise<Attempt>;
 }
 
 function copyReading(reading: SenseReading): SenseReading {
@@ -153,7 +157,9 @@ export function createSenseHub({
       try {
         listener(copyReading(reading));
       } catch (error) {
-        logger.warn('falló un oyente del sentido', { id, error });
+        // El oyente recibió la lectura: su error también puede llevarla.
+        logger.warn('falló un oyente del sentido', { id });
+        logger.debug('error de un oyente del sentido', { id, error });
       }
     }
   }
@@ -173,8 +179,9 @@ export function createSenseHub({
     try {
       if (!state.started) {
         await state.sense.start(signal);
-        signal.throwIfAborted();
+        // Si resolvió, está arrancado aunque llegara tarde: no se le arranca otra vez.
         state.started = true;
+        signal.throwIfAborted();
       }
       reason = 'falló al leer';
       const value = await state.sense.read(signal);
@@ -204,6 +211,10 @@ export function createSenseHub({
       signal.addEventListener('abort', onAbort, { once: true });
     });
     const operation = attempt(state, signal);
+    state.operation = operation;
+    void operation.then(() => {
+      if (state.operation === operation) delete state.operation;
+    });
     const result = await Promise.race([operation, aborted]);
     if (onAbort !== undefined) signal.removeEventListener('abort', onAbort);
     clearTimeout(timeout);
@@ -223,19 +234,43 @@ export function createSenseHub({
           );
     // Tras agotarse el tiempo, la lectura anterior tiene que acabar antes de la siguiente.
     schedule(state, delay, () => {
-      void operation.then(() => cycle(state));
+      if (state.operation !== undefined) {
+        logger.debug('la pregunta anterior al sentido sigue sin acabar', { id: state.reading.id });
+      }
+      void operation.then(() => {
+        run(state);
+      });
     });
     publish(state, result);
   }
 
+  /** Una vuelta entera de un sentido. Si algo se escapa, queda anotado y no tumba el servidor. */
+  function run(state: SenseState): void {
+    cycle(state).catch((error: unknown) => {
+      logger.error('se paró la consulta de un sentido', { id: state.reading.id, error });
+    });
+  }
+
+  /** Espera a que acabe la pregunta en curso, ya abortada, pero solo un momento. */
+  async function settle(operation: Promise<Attempt> | undefined): Promise<void> {
+    if (operation === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const grace = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, STOP_GRACE_MS);
+    });
+    await Promise.race([operation, grace]);
+    clearTimeout(timer);
+  }
+
   async function stopAll(): Promise<void> {
-    const stops = Array.from(states, async ([id, { sense }]) => {
-      // Da tiempo a abortar las operaciones en curso antes de llamar a stop.
-      await Promise.resolve();
+    const stops = Array.from(states, async ([id, state]) => {
+      // Parar un sentido que aún está arrancando dejaría vivo lo que abra después.
+      await settle(state.operation);
       try {
-        await sense.stop();
+        await state.sense.stop();
       } catch (error) {
-        logger.warn('falló la parada del sentido', { id, error });
+        logger.warn('falló la parada del sentido', { id });
+        logger.debug('error al parar el sentido', { id, error });
       }
     });
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -266,7 +301,7 @@ export function createSenseHub({
     start() {
       if (started || disposal !== undefined) return;
       started = true;
-      for (const state of states.values()) void cycle(state);
+      for (const state of states.values()) run(state);
     },
     dispose() {
       if (disposal !== undefined) return disposal;

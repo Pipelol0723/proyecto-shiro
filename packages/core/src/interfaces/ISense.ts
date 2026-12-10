@@ -20,7 +20,10 @@ export interface ISense {
   readonly scope: SenseScope;
   /** La lista cerrada de lo que puede contar. Ningún dato de texto (§3). */
   readonly facts: SenseFactsSpec;
-  /** Abre lo que necesite. Si la señal se aborta, lo deja y falla. */
+  /**
+   * Abre lo que necesite. Si la señal se aborta, deshace lo que abrió y
+   * falla, aunque termine tarde. Tras un fallo se le puede volver a llamar.
+   */
   start(signal: AbortSignal): Promise<void>;
   /**
    * Todo lo que sabe ahora: un valor por cada dato declarado. Si la señal se
@@ -28,6 +31,9 @@ export interface ISense {
    * proceso auxiliar guarda el último y lo devuelve aquí.
    */
   read(signal: AbortSignal): Promise<SenseFacts>;
-  /** Lo para todo, procesos y conexiones. Llamarlo dos veces no es un error. */
+  /**
+   * Lo para todo, procesos y conexiones. Llamarlo dos veces, o sin haber
+   * arrancado, no es un error.
+   */
   stop(): Promise<void>;
 }

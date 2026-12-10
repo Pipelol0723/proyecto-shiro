@@ -55,6 +55,23 @@ export function describeSenseContract(name: string, { create, alive }: SenseCont
       await sense.stop();
     });
 
+    it('pararlo sin haber arrancado no es un error', async () => {
+      const sense = create();
+      await expect(sense.stop()).resolves.toBeUndefined();
+      expect(alive()).toBe(false);
+    });
+
+    it('tras un arranque fallido se le puede volver a arrancar', async () => {
+      const sense = create();
+      await expect(sense.start(AbortSignal.abort())).rejects.toBeDefined();
+      await sense.start(new AbortController().signal);
+      try {
+        expect(alive()).toBe(true);
+      } finally {
+        await sense.stop();
+      }
+    });
+
     it('no deja nada vivo tras stop, y pararlo dos veces no es un error', async () => {
       const sense = create();
       await sense.start(new AbortController().signal);

@@ -287,7 +287,7 @@ describe('createSenseHub', () => {
     expect(hub.get(sense.id)?.status).toBe('failing');
   });
 
-  it('reintenta un arranque agotado solo cuando termina y descarta su resultado tardío', async () => {
+  it('no vuelve a arrancar un sentido cuyo arranque acabó tarde, y espera a que acabe', async () => {
     const sense = new FakeSense();
     sense.start.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 30_000)));
     const hub = makeHub(entry(sense));
@@ -298,9 +298,77 @@ describe('createSenseHub', () => {
     expect(sense.start).toHaveBeenCalledOnce();
     expect(sense.read).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(sense.start).toHaveBeenCalledTimes(2);
+    expect(sense.start).toHaveBeenCalledOnce();
     expect(sense.read).toHaveBeenCalledOnce();
     expect(hub.get(sense.id)?.status).toBe('ok');
+  });
+
+  it('parte en tramos una cadencia que no cabe en un temporizador', async () => {
+    const days = 24 * 60 * 60_000;
+    const sense = new FakeSense();
+    const hub = makeHub(entry(sense, 30 * days));
+    hub.start();
+    await vi.advanceTimersByTimeAsync(30 * days - 1);
+    expect(sense.read).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sense.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('parar antes de empezar para los sentidos y no deja preguntar después', async () => {
+    const sense = new FakeSense();
+    const hub = makeHub(entry(sense));
+    await hub.dispose();
+    expect(sense.stop).toHaveBeenCalledOnce();
+    hub.start();
+    await vi.advanceTimersByTimeAsync(cadence);
+    expect(sense.start).not.toHaveBeenCalled();
+  });
+
+  it('un oyente puede parar el hub dentro del aviso', async () => {
+    const sense = new FakeSense();
+    const hub = makeHub(entry(sense));
+    const later = vi.fn();
+    hub.onChange(() => {
+      void hub.dispose();
+    });
+    hub.onChange(later);
+    hub.start();
+    await vi.advanceTimersByTimeAsync(SENSE_MAX_BACKOFF_MS);
+    expect(later).not.toHaveBeenCalled();
+    expect(sense.read).toHaveBeenCalledOnce();
+    expect(sense.stop).toHaveBeenCalledOnce();
+  });
+
+  it('al parar espera a un arranque en curso antes de llamar a stop', async () => {
+    const sense = new FakeSense();
+    sense.start.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    const hub = makeHub(entry(sense));
+    hub.start();
+    const disposal = hub.dispose();
+    await vi.advanceTimersByTimeAsync(299);
+    expect(sense.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sense.stop).toHaveBeenCalledOnce();
+    expect(sense.read).not.toHaveBeenCalled();
+    await disposal;
+  });
+
+  it('al parar no espera más de un segundo a un arranque que no acaba', async () => {
+    const sense = new FakeSense();
+    sense.start.mockImplementationOnce(
+      () =>
+        new Promise<void>(() => {
+          // Simula un arranque que nunca contesta.
+        }),
+    );
+    const hub = makeHub(entry(sense));
+    hub.start();
+    const disposal = hub.dispose();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(sense.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sense.stop).toHaveBeenCalledOnce();
+    await disposal;
   });
 
   it('espera a que termine una lectura que ignora la señal antes de volver a leer', async () => {
@@ -366,10 +434,11 @@ describe('createSenseHub', () => {
     await vi.advanceTimersByTimeAsync(cadence);
     expect(listener).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledOnce();
-    expect(warn).toHaveBeenCalledWith(expect.any(String), { id: sense.id, error: listenerError });
+    expect(warn).toHaveBeenCalledWith('falló un oyente del sentido', { id: sense.id });
+    expect(debug).toHaveBeenCalledWith(expect.any(String), { id: sense.id, error: listenerError });
     expect(info).toHaveBeenCalledOnce();
     expect(info).toHaveBeenCalledWith(expect.any(String), { id: sense.id });
-    expect(debug).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledTimes(2);
     removeBad();
     sense.nextFacts = { active: false };
     await vi.advanceTimersByTimeAsync(cadence);
@@ -456,10 +525,11 @@ describe('createSenseHub', () => {
     expect(slow.stop).toHaveBeenCalledOnce();
     expect(failedStart.stop).toHaveBeenCalledOnce();
     expect(active.stop).toHaveBeenCalledOnce();
-    expect(warn.mock.lastCall?.[1]).toEqual({
-      id: failedStart.id,
-      error: new Error('Falló la parada'),
-    });
+    // El error de la parada tampoco sale en el nivel normal.
+    expect(warn.mock.lastCall).toStrictEqual([
+      'falló la parada del sentido',
+      { id: failedStart.id },
+    ]);
     await vi.advanceTimersByTimeAsync(1);
     expect(done).toBe(true);
     hub.start();
