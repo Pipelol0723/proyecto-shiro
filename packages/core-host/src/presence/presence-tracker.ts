@@ -77,6 +77,18 @@ export function createPresenceTracker({
     composing: false,
   };
 
+  // La presencia la consulta todo lo que hace hablar a Shiro: si la señal del
+  // equipo falla, no puede romperla. Vale como si no hubiera señal.
+  function awayByComputer(): boolean {
+    try {
+      return away?.() === true;
+    } catch (err) {
+      // Se consulta cada pocos segundos: el fallo solo va a depuración.
+      logger.debug('falló la señal del equipo', { err });
+      return false;
+    }
+  }
+
   function get(): PresenceState {
     // Sin clientes nada es verdad, diga lo que diga el último informe. La
     // desconexión y la caducidad se ven al consultar: no hay temporizadores.
@@ -86,7 +98,7 @@ export function createPresenceTracker({
     const spokeRecently = ownerSpokeAt !== undefined && now() - ownerSpokeAt < OWNER_SPOKE_GRACE_MS;
     const state: PresenceState = {
       connected,
-      inFront: connected && visible && (spokeRecently || away?.() !== true),
+      inFront: connected && visible && (spokeRecently || !awayByComputer()),
       muted: connected && muted,
       composing:
         connected && composingSince !== undefined && now() - composingSince < COMPOSING_TIMEOUT_MS,
@@ -123,7 +135,8 @@ export function createPresenceTracker({
 
   // Por el bus llega también lo que mande un cliente: sin forma, no cuenta.
   // Uno falso solo consigue que el equipo no dé al dueño por ausente un rato,
-  // que es lo que pasaba antes de tener este sentido.
+  // que es lo que pasaba antes de tener este sentido. Cuenta cualquier turno
+  // de origen `user`, sin mirar su ámbito: hoy todos son del dueño.
   const unsubscribeTurns = bus.on('turn:accepted', (event) => {
     if (event?.origin === 'user') ownerSpokeAt = now();
   });

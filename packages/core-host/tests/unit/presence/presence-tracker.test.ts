@@ -157,6 +157,33 @@ describe('createPresenceTracker con el sentido del equipo', () => {
     expect(tracker.get().inFront).toBe(false);
   });
 
+  it('con la ventana oculta no está delante ni con un mensaje reciente', async () => {
+    await accept('user');
+    await bus.emit('presence:reported', { ...visible, visible: false });
+    away = true;
+    expect(tracker.get().inFront).toBe(false);
+    time += OWNER_SPOKE_GRACE_MS;
+    expect(tracker.get().inFront).toBe(false);
+  });
+
+  it('si la señal del equipo falla, vale como si no la hubiera y la presencia no se rompe', async () => {
+    const failure = new Error('sin lectura');
+    const failing = createPresenceTracker({
+      bus,
+      logger,
+      clientCount: () => clientCount,
+      away: () => {
+        throw failure;
+      },
+      now: () => time,
+    });
+    await bus.emit('presence:reported', visible);
+    const debug = vi.spyOn(logger, 'debug');
+    expect(failing.get()).toEqual(inFront);
+    expect(debug).toHaveBeenCalledWith('falló la señal del equipo', { err: failure });
+    failing.dispose();
+  });
+
   it('no toca el silencio ni el mensaje a medias', async () => {
     await bus.emit('presence:reported', report);
     away = true;
