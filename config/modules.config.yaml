@@ -405,6 +405,9 @@ senses:
       excel: { name: 'Excel', kind: work }
       powerpnt: { name: 'PowerPoint', kind: work }
       obs64: { name: 'OBS', kind: work }
+      # Un navegador es «otro programa»: con un vídeo o una llamada dentro,
+      # un rato sin tocar el equipo cuenta como haberte ido. Si lo usas así,
+      # ponlo como video o call, o sube idle_after_minutes.
       chrome: { name: 'Chrome', kind: other }
       msedge: { name: 'Edge', kind: other }
       firefox: { name: 'Firefox', kind: other }

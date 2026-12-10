@@ -452,12 +452,17 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     ...(presenceStore !== undefined ? { store: presenceStore } : {}),
     // La cola y los apuntes se montan más abajo: aquí solo se los nombra, y
     // nadie llama a esto antes de que el servidor empiece a atender.
-    cancelPrivateTurns: () => turns.cancelScope('private'),
+    cancelPrivateTurns: () => {
+      // Lo que saben los sentidos se deja de enseñar ya, sin esperar al corte:
+      // puede tardar, y un directo puede estar emitiendo la pantalla.
+      void senses.announce();
+      return turns.cancelScope('private');
+    },
     onScopeChanged: (scope) => {
       void sendSnapshot(scope, true);
       void notes.announce();
-      // Con un modo público los datos de los sentidos dejan de viajar a la
-      // app, y al quitarlo vuelven.
+      // Al quitar el modo público vuelven los datos de los sentidos. Al
+      // ponerlo ya se anunciaron arriba sin ellos; repetirlo no cambia nada.
       void senses.announce();
     },
     userId: snapshotUserId,

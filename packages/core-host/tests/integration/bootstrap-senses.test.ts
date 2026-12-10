@@ -88,8 +88,12 @@ const CODE = 'C:\\Apps\\Code.exe';
 const ZOOM = 'C:\\Apps\\Zoom.exe';
 const TEN_MINUTES = 10 * 60_000;
 const SENSE_LINE = 'En el equipo del usuario:';
-/** La pausa tras una conversación para que a Shiro le toque opinar, en estas pruebas. */
-const PAUSE_MS = 1000;
+/**
+ * La pausa tras una conversación para que a Shiro le toque opinar, en estas
+ * pruebas. Le toca entre esa pausa y su doble: dos segundos dejan margen a un
+ * CI lento.
+ */
+const PAUSE_MS = 2000;
 
 /** Espera a que a Shiro le toque opinar: pasada la pausa y antes del doble. */
 function pause(): Promise<void> {
@@ -291,6 +295,72 @@ describe('arranque con el sentido del equipo', () => {
     await waitFor(() => client.senses.at(-1)?.facts !== undefined);
     await client.say('Ya en privado');
     expect(local.requests.at(-1)?.context).toContain(SENSE_LINE);
+  });
+
+  it('al poner un modo público la app se queda sin sus datos antes de saber del modo', async () => {
+    const { server } = await start(withComputer(), fakeReader({ executable: CODE, idleMs: 0 }));
+    const client = await connect(server);
+    await waitFor(() => client.senses.at(-1)?.facts !== undefined);
+    const order: string[] = [];
+    client.bus.on(
+      'sense:changed',
+      ({ facts }) => void order.push(facts === undefined ? 'sin datos' : 'con datos'),
+    );
+    client.bus.on('presence:changed', ({ scope }) => void order.push(scope));
+
+    await client.setMode('streaming');
+
+    // No espera a que acaben los turnos privados en marcha, que pueden tardar.
+    expect(order.slice(0, 2)).toStrictEqual(['sin datos', 'public']);
+    expect(order).not.toContain('con datos');
+  });
+
+  it('un cliente que se conecta con un modo público puesto recibe el estado sin datos', async () => {
+    const { server } = await start(withComputer(), fakeReader({ executable: CODE, idleMs: 0 }));
+    const first = await connect(server);
+    await waitFor(() => first.senses.at(-1)?.facts !== undefined);
+    await first.setMode('streaming');
+
+    const second = await connect(server);
+    await waitFor(() => second.senses.length > 0);
+
+    expect(second.senses.filter(({ facts }) => facts !== undefined)).toStrictEqual([]);
+    expect(second.senses.at(-1)).toStrictEqual({ id: 'computer', status: 'ok', userId: 'default' });
+  });
+
+  it('con in_context en false el modelo no recibe nada, y la presencia y la app siguen igual', async () => {
+    const { server, local } = await start(
+      withComputer({
+        senses: { computer: { enabled: true, in_context: false, programs: PROGRAMS } },
+      }),
+      fakeReader({ executable: CODE, idleMs: TEN_MINUTES }),
+    );
+    const client = await connect(server);
+    await waitFor(() => client.senses.at(-1)?.status === 'ok');
+
+    expect(server.presence.get().inFront).toBe(false);
+    expect(client.senses.at(-1)).toMatchObject({ facts: { program: 'Visual Studio Code' } });
+    await client.say('Hola');
+    expect(local.requests.at(-1)?.context).not.toContain(SENSE_LINE);
+  });
+
+  it('con in_context en false una llamada delante sigue callando a Shiro', async () => {
+    const { server, cloud } = await start(
+      withComputer({
+        initiative: { level: 'normal', judge: 'none' },
+        senses: { computer: { enabled: true, in_context: false, programs: PROGRAMS } },
+      }),
+      fakeReader({ executable: ZOOM, idleMs: 0 }),
+    );
+    const client = await connect(server);
+    await waitFor(() => computerOf(server)?.status === 'ok');
+
+    server.triggers.tick();
+    // No hay nada que esperar: se da tiempo de sobra a que el turno se abriera.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(client.accepted).toStrictEqual([]);
+    expect(cloud.requests).toStrictEqual([]);
   });
 
   it('un rato sin tocar el equipo es no estar delante, hasta que el dueño escribe', async () => {
