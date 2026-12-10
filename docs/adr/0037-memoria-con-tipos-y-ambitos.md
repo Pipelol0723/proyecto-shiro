@@ -514,3 +514,12 @@ La nota de cierre de ME-4 dejó propuesto al dueño que quitar un modo público 
 - La pregunta vale para el anuncio del servidor con el que se hizo y mientras hay conexión: si llega otro anuncio o la conexión se cae, se olvida y no vuelve sola.
 
 Probado con tests de la sección y en el navegador, con el servidor de verdad y modelos de mentira. **Sin probar con la app real del dueño.**
+
+## Nota 2026-12-10 — los sentidos son privados y no entran en un turno público (SE-1)
+
+El §6 dejó dicho que cada sentido declararía si es público por naturaleza. El [ADR 0038](0038-sentidos-fuentes-de-hechos.md) §4 lo fija: **todos los sentidos del bloque 4 son privados**; los públicos (el chat de un directo, un canal de Discord) son de D-0. SE-1 lo cumple así:
+
+- **Un camino más de los que el §6 cierra.** Lo que un sentido sabe (qué programa tiene delante el dueño, cuánto lleva sin tocar el equipo) va en los datos del momento de un turno, con la fecha y la hora. Un turno público no lo lleva.
+- **Por construcción, como la vista de la memoria.** Quien monta un turno público no pide esas líneas: no es que las reciba y las quite.
+- **Dónde entran.** En el turno del dueño, en el turno propio, en el de recordatorios y en la pregunta del juicio barato, y solo de los sentidos con `in_context: true` (ADR 0038 §9). Los tres últimos no se dan con un modo público puesto (este §6 y la regla 6 del ADR 0036 §6); aun así, quien les da las líneas no da ninguna mientras el modo público esté puesto.
+- **Sin datos no hay línea.** Un sentido apagado no está entre los que el servidor consulta, y uno en `unknown` o en `failing` no añade nada. Uno que el servidor no sabe contar, tampoco: sus datos no se vuelcan tal cual.

@@ -114,6 +114,12 @@ export interface WireConversationFlowOptions {
    */
   openNotes?: () => readonly Note[];
   /**
+   * Lo que los sentidos saben ahora, para los datos del momento (ADR 0038
+   * §5). Sin ella, nada. Un turno público no las pide: los sentidos de hoy
+   * son privados (§4). No lanza: de los fallos se ocupa quien la crea.
+   */
+  senseLines?: () => readonly string[];
+  /**
    * Cache de buffers de audio TTS + origin HTTP del server. Cuando se
    * pasa, el pipeline sintetiza con `modules.tts`, cachea el buffer y
    * emite `tts:audio { url, audioId, mimeType }`. El cliente reproduce
@@ -165,6 +171,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     simulationSpeed = 1,
     memoryReads = DEFAULT_MEMORY_READS,
     openNotes,
+    senseLines,
     audioCache,
   } = options;
   const child = logger.child({ module: 'ConversationFlow' });
@@ -343,6 +350,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       const moment = formatMoment({
         now: turnStartedAt,
         lastOwnerMessageAt: previousOwnerMessageAt ?? lastOwnerMessageAt,
+        senses: isPublic ? [] : (senseLines?.() ?? []),
       });
       const context = [memoryContext, notesBlock, moment]
         .filter((block) => block !== '')

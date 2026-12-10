@@ -28,7 +28,9 @@ const audio = { audio: Buffer.from([1]), mimeType: 'audio/mpeg' };
 const modelText = 'Saca la pizza y riega las plantas.';
 
 function setup(
-  options: Partial<Pick<ReminderTurnOptions, 'capStatus' | 'freeTts' | 'voice' | 'usage'>> = {},
+  options: Partial<
+    Pick<ReminderTurnOptions, 'capStatus' | 'freeTts' | 'voice' | 'usage' | 'senseLines'>
+  > = {},
 ) {
   const logger = makeLogger();
   const bus = new EventBus<EventMap>({ logger });
@@ -111,6 +113,20 @@ function holdModel(ctx: ReturnType<typeof setup>) {
 }
 
 describe('turno de recordatorios', () => {
+  it('lleva lo que saben los sentidos con los datos del momento', async () => {
+    const senseLines = vi.fn(() => ['En el equipo del usuario: tiene delante Zoom (una llamada).']);
+    const ctx = setup({ senseLines });
+
+    await ctx.open();
+
+    const blocks = ctx.llmCloud.requests[0]?.context?.split('\n\n') ?? [];
+    const moment = blocks.find((block) => block.startsWith('Datos del momento'));
+    expect(
+      moment?.endsWith('\n- En el equipo del usuario: tiene delante Zoom (una llamada).'),
+    ).toBe(true);
+    expect(senseLines).toHaveBeenCalledOnce();
+  });
+
   it.each(['cloud', 'local'] as const)('entrega y guarda lo que redacta %s', async (voice) => {
     const onLLM = vi.fn();
     const finish = vi.fn().mockResolvedValue(undefined);

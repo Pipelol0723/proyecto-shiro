@@ -8,7 +8,7 @@
  * (§3).
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '@proyecto-shiro/core';
 import type {
   EventMap,
@@ -78,6 +78,7 @@ interface SetupOptions {
   scope?: () => MemoryScope;
   modules?: Partial<LoadedModules>;
   openNotes?: () => readonly Note[];
+  senseLines?: () => readonly string[];
   now?: () => Date;
   privateSeed?: readonly MemoryEntry[];
   publicSeed?: readonly MemoryEntry[];
@@ -124,6 +125,7 @@ function setup(options: SetupOptions = {}) {
       now: options.now ?? (() => new Date(2026, 11, 4, 0, 12)),
       turns,
       ...(options.openNotes !== undefined ? { openNotes: options.openNotes } : {}),
+      ...(options.senseLines !== undefined ? { senseLines: options.senseLines } : {}),
       ...(options.withoutViews === true
         ? {}
         : {
@@ -159,6 +161,30 @@ describe('turno del dueño — ámbito público (ADR 0037 §6)', () => {
     expect(context).not.toContain('esto es privado');
     expect(context).not.toContain('en público');
   });
+
+  it.each([
+    { scope: 'private', carried: true },
+    { scope: 'public', carried: false },
+  ] as const)(
+    'en un turno $scope, ¿entra lo que saben los sentidos? $carried (ADR 0038 §4)',
+    async ({ scope, carried }) => {
+      const senseLines = vi.fn(() => [
+        'En el equipo del usuario: tiene delante Zoom (una llamada).',
+      ]);
+      const { bus, llmLocal } = setup({ scope: () => scope, senseLines });
+
+      await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+      const context = llmLocal.requests[0]?.context ?? '';
+      // Va al final del contexto, con la fecha y la hora.
+      expect(
+        context.endsWith('\n- En el equipo del usuario: tiene delante Zoom (una llamada).'),
+      ).toBe(carried);
+      expect(context.includes('Zoom')).toBe(carried);
+      // A un turno público ni se le preguntan: por construcción, no por filtro.
+      expect(senseLines).toHaveBeenCalledTimes(carried ? 1 : 0);
+    },
+  );
 
   it.each([
     { scope: 'private', carried: true },

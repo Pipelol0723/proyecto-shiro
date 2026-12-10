@@ -30,6 +30,27 @@ describe('formatMoment', () => {
     );
   });
 
+  it('añade lo que cuentan los sentidos, cada uno en su renglón, al final', () => {
+    const lastOwnerMessageAt = new Date(now.getTime() - 60_000);
+    const senses = ['En el equipo: tiene delante el editor.', 'Suena música.'];
+    expect(formatMoment({ now, timeZone, lastOwnerMessageAt, senses })).toBe(
+      `${moment}\n- Último mensaje del usuario: hace 1 minuto.\n` +
+        '- En el equipo: tiene delante el editor.\n- Suena música.',
+    );
+    expect(formatMoment({ now, timeZone, senses })).toBe(
+      `${moment}\n- En el equipo: tiene delante el editor.\n- Suena música.`,
+    );
+  });
+
+  it('un sentido no puede abrir otro renglón ni dejar uno vacío', () => {
+    const senses = ['uno\ndos\r\n  tres  ', '', ' \n '];
+    expect(formatMoment({ now, timeZone, senses })).toBe(`${moment}\n- uno dos tres`);
+  });
+
+  it('con la lista de sentidos vacía queda como sin ella', () => {
+    expect(formatMoment({ now, timeZone, senses: [] })).toBe(moment);
+  });
+
   it.each([
     ['ausente', undefined],
     ['inválida', new Date(NaN)],

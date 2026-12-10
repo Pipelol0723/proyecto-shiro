@@ -38,7 +38,7 @@ function setup(
   options: Partial<
     Pick<
       OwnTurnOptions,
-      'regulation' | 'capStatus' | 'clientCount' | 'voice' | 'usage' | 'onNoteRaised'
+      'regulation' | 'capStatus' | 'clientCount' | 'voice' | 'usage' | 'onNoteRaised' | 'senseLines'
     >
   > = {},
 ) {
@@ -331,6 +331,20 @@ describe('entrada del turno propio', () => {
 });
 
 describe('turno propio', () => {
+  it('lleva lo que saben los sentidos con los datos del momento', async () => {
+    const senseLines = vi.fn(() => ['En el equipo del usuario: tiene delante Zoom (una llamada).']);
+    const ctx = setup({ senseLines });
+
+    await ctx.open();
+
+    const blocks = ctx.llmCloud.requests[0]?.context?.split('\n\n') ?? [];
+    const moment = blocks.find((block) => block.startsWith('Datos del momento'));
+    expect(
+      moment?.endsWith('\n- En el equipo del usuario: tiene delante Zoom (una llamada).'),
+    ).toBe(true);
+    expect(senseLines).toHaveBeenCalledOnce();
+  });
+
   it.each(['local', 'cloud'] as const)(
     'entrega y guarda la respuesta escrita por %s',
     async (voice) => {
