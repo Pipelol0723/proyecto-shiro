@@ -957,9 +957,10 @@ apagadas, que se encienden solo en el archivo:
   Server Settings), solo en tu equipo, y solo pregunta: no le manda ninguna
   orden. Su contraseña va en `OBS_WEBSOCKET_PASSWORD`, en el `.env` o en
   `secrets.env`. A las escenas las llama como diga tu tabla `scenes`. Es un
-  sentido público, porque lo que sabe ya lo ve quien mira el directo: entra
-  también en los turnos públicos (salvo con `in_context: false`) y se
-  enseña con un modo público puesto.
+  sentido público, porque lo que sabe ya lo ve quien mira el directo: que
+  emites y la escena entran también en los turnos públicos (salvo con
+  `in_context: false`), y la app lo enseña con un modo público puesto. Lo
+  de la voz silenciada solo se ve en la app: no llega al modelo.
 - **El chat de Twitch** (`live.enabled` y `live.twitch.enabled`, con tu
   canal en `live.twitch.channel`): se conecta mientras tienes puesto un modo
   público y cuenta cuántos mensajes llegan por minuto. **Lo que se dice no

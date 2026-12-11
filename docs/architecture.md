@@ -505,7 +505,8 @@ D-1.
   al servidor WebSocket que OBS trae de serie, solo en el equipo del dueño
   (`packages/core-host/src/live/obs-reader.ts`, con el `ws` del servidor),
   cada cinco segundos de partida y sin mandarle órdenes. OBS cerrado no es
-  un fallo: es «no emite».
+  un fallo: es «no emite». Al contexto de un turno van solo que emite y la
+  escena; lo de la voz silenciada se queda en la app.
 - **Lo que hace el servidor con ello** (`bootstrap.ts`):
   - la presencia lo lee (`computer-signals.ts`): un rato sin tocar el equipo
     quita el «delante», salvo con un mensaje reciente del dueño o con un
