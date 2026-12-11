@@ -400,3 +400,13 @@ Lo que el paso D-1 concretó del §2 al escribir el canal. Son decisiones del ag
 - **Si falta el alta o Twitch ya no acepta el permiso,** el canal dice que hay que repetir el alta y mira cada minuto si ya se hizo. El permiso que Twitch rechazó no lo vuelve a usar.
 - **Avisos de hasta 256 KiB** y un tope de 15 segundos en cada llamada. En el registro solo salen frases fijas y el código de estado de Twitch.
 - **Sin probar con Twitch de verdad:** las pruebas hablan con un EventSub de mentira que sigue el protocolo.
+
+## Nota 2026-12-11 — D-1: lo que trae `live:` y cuándo se conecta el canal
+
+Lo que el paso D-1 concretó del §11 y del §12 al montar el canal en el arranque. Son decisiones del agente, a revisar por el dueño.
+
+- **De `live:` solo existen, por ahora, `enabled` y `twitch`** (con su `enabled` y su `channel`). Lo demás del §11 (`voice`, `monthly_cap_usd`, `min_interval_seconds` y `filter`) llega con D-2, que es quien lo usa; hasta entonces el archivo no lo admite.
+- **Hacen falta los dos interruptores:** `live.enabled` y `live.twitch.enabled`. Y el alta de la cuenta de Shiro, que es aparte.
+- **El canal se conecta solo mientras hay un modo público puesto** y se desconecta al quitarlo: sin directo no hay nada que contar.
+- **`live:changed` lleva, en D-1,** si la faceta está encendida y, del canal, cómo va y cuántos mensajes llegaron en el último minuto. El pánico y lo gastado llegan con D-2.
+- **El recuento se mira cada 5 segundos** y el evento solo viaja cuando algo cambia, además de cuando un cliente se conecta.
