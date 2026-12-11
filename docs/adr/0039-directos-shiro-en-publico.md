@@ -251,7 +251,7 @@ Cada una viaja como nota fechada en el PR del paso que la cumple.
 
 El filtro, la ventana del chat, el silencio de pánico y los subtítulos los construye D-2.
 
-Con el ADR aceptado, el plan de mejora cambia lo que esperan tres pasos, en todas las líneas que hoy lo nombran:
+Con el ADR aceptado, el plan de mejora cambia lo que esperan tres pasos, y ya lo recoge en todas las líneas que los nombraban:
 
 - **D-1 deja de pedir P-39.** Solo pide que el dueño apruebe el bloque, cree la cuenta de Shiro y dé la contraseña de OBS.
 - **D-2 pide IN-7 además de P-33,** y deja de pedir P-22: el atajo global pasa a ser uno de varios caminos para callarla.
