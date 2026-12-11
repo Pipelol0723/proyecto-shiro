@@ -58,6 +58,13 @@ describe('archivo de permisos de Twitch', () => {
     expect(hasTwitchTokensFile(dir)).toBe(true);
   });
 
+  it('si el sistema no sabe decir si está, da por que sigue ahí', () => {
+    // Una ruta que el sistema rechaza sin llegar a mirar: no es un «no existe».
+    const odd = `${dir}\0`;
+    expect(readTwitchTokens(odd)).toBeUndefined();
+    expect(hasTwitchTokensFile(odd)).toBe(true);
+  });
+
   it('devuelve undefined si falta el archivo', () => {
     expect(readTwitchTokens(dir)).toBeUndefined();
   });
