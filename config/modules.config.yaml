@@ -493,6 +493,27 @@ senses:
     # existe con ese nombre, el sentido entero falla.
     # shiro_audio_source: 'Voz de Shiro'
 
+live:
+  # Directos (ADR 0039): Shiro en público. Todo viene apagado y se enciende
+  # solo aquí. Por ahora (paso D-1) solo mira: se conecta al chat de tu canal
+  # mientras tengas puesto un modo público («en directo») y cuenta cuántos
+  # mensajes llegan por minuto, que la app enseña en Setup. Lo que se dice
+  # no se guarda: el texto del chat no llega a un modelo, a la memoria ni al
+  # registro. Tampoco escribe en el chat.
+  # false: no se conecta a nada.
+  enabled: false
+  twitch:
+    # El chat de Twitch. Se conecta con la cuenta de Shiro, no con la tuya, y
+    # con permiso solo para leer el chat. Antes hay que darla de alta una vez
+    # desde la terminal, con `npm run twitch:login -- --client-id <id>`. El
+    # permiso queda en `twitch-tokens.json`, junto a `secrets.env`, y el
+    # servidor lo renueva solo; tras un mes sin usarlo hay que repetirla. Sin
+    # el alta, la app dice que falta.
+    # Sin probar con el binario instalado: usa `npm run dev`.
+    enabled: false
+    # Tu canal: tu nombre de usuario de Twitch, el de la dirección del canal.
+    # channel: ''
+
 notices:
   # Avisos (ADR 0036, nota de SE-2): por qué vías de fuera del chat sale un
   # recordatorio cuando Shiro lo dice sin que estés delante. Con un modo

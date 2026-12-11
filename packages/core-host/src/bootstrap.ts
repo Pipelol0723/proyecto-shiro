@@ -32,6 +32,7 @@ import {
   GeminiTTS,
   HIYORI_EXPRESSION_ALIASES,
   HybridRouter,
+  type IPublicChannel,
   Live2DAvatar,
   Logger,
   ModuleLoader,
@@ -53,6 +54,7 @@ import {
   MemoryManager,
   parseInitiativeConfig,
   parseNotesConfig,
+  parseLiveConfig,
   parseNoticesConfig,
   parsePublicMemoryConfig,
   PresenceStore,
@@ -105,6 +107,9 @@ import { wireInitiative } from './initiative/wire-initiative.js';
 import { computerSignals } from './senses/computer-signals.js';
 import { discordSignals } from './senses/discord-signals.js';
 import { createPublicSenseLines, createSenseLines } from './senses/sense-context.js';
+import { createTwitchAuth } from './live/twitch-auth.js';
+import { createTwitchChannel } from './live/twitch-channel.js';
+import { wireLive } from './live/wire-live.js';
 import { createSenseHub, type SenseHub } from './senses/sense-hub.js';
 import { buildSenses, type BuildSensesOptions } from './senses/sense-registry.js';
 import { wireSenses } from './senses/wire-senses.js';
@@ -153,6 +158,11 @@ export interface BootstrapOptions {
    * el lector de Windows.
    */
   senses?: BuildSensesOptions;
+  /**
+   * Solo para tests: el canal del chat de los directos. Sin esto, el de
+   * Twitch si está encendido en la configuración.
+   */
+  liveChannel?: (onChange: () => void) => IPublicChannel;
 }
 
 export interface BootstrapResult {
@@ -213,6 +223,9 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // Y con el bloque `notices:`: una errata dejaría saliendo en una
   // notificación lo que el dueño quiso callar (ADR 0036, nota de SE-2).
   const noticesSettings = parseNoticesConfig(options.config.notices);
+  // Y con el bloque `live:`: una errata dejaría conectado al chat a quien el
+  // dueño quiso dejar fuera (ADR 0039 §11).
+  const liveSettings = parseLiveConfig(options.config.live);
   const logger = options.logger ?? new Logger();
   const child = logger.child({ module: 'bootstrap' });
   // Quien guarda lo último que dijo cada sentido. No pregunta hasta el final
@@ -472,6 +485,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       // Al quitar el modo público vuelven los datos de los sentidos. Al
       // ponerlo ya se anunciaron arriba sin ellos; repetirlo no cambia nada.
       void senses.announce();
+      // El canal del chat solo está conectado con un modo público (ADR 0039 §1).
+      live.sync();
     },
     userId: snapshotUserId,
     logger,
@@ -525,6 +540,34 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   });
   transport.onConnection(() => {
     void senses.announce();
+  });
+
+  // 4c quater. Los directos (ADR 0039, paso D-1): el canal del chat, que solo
+  //     se conecta con un modo público puesto, y `live:changed` para la app.
+  //     Crear el canal no conecta con nadie. Los permisos de Twitch se leen
+  //     de un archivo junto a `secrets.env`, que escribe el alta por terminal.
+  const { twitch } = liveSettings;
+  const live = wireLive({
+    bus,
+    enabled: liveSettings.enabled,
+    createChannel:
+      options.liveChannel ??
+      (twitch.enabled
+        ? (onChange) =>
+            createTwitchChannel({
+              channel: twitch.channel,
+              auth: createTwitchAuth({ dir: process.cwd(), fetch, logger }),
+              fetch,
+              logger,
+              onChange,
+            })
+        : undefined),
+    publicMode,
+    userId: snapshotUserId,
+    logger,
+  });
+  transport.onConnection(() => {
+    void live.announce();
   });
 
   // 4d. Healthcheck del sistema para el setup wizard (ADR 0024 §6). El
@@ -996,6 +1039,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     cloudKey.dispose();
     disposeMemoryClear();
     notes.dispose();
+    await live.dispose();
     senses.dispose();
     await senseHub.dispose();
     unsubscribeSecrets();
@@ -1014,6 +1058,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   // Los sentidos empiezan a leer ahora, con todo montado. Uno que no arranca
   // queda en `failing` y lo demás sigue como si no existiera.
   senseHub.start();
+  // Y el canal del chat, si el servidor arranca con un modo público ya puesto.
+  live.sync();
 
   // Lo último: empezar a atender. Quien conecte desde ahora encuentra todos
   // los manejadores puestos.
