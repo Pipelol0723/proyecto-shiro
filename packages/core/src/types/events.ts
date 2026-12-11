@@ -20,6 +20,7 @@
 import type { ActivityMode } from './activity.js';
 import type { Emotion } from './emotions.js';
 import type { InitiativeLevel } from './initiative.js';
+import type { ChannelState } from './live.js';
 import type { MemoryEntry } from '../interfaces/IMemoryModule.js';
 import type { MemoryClearRejection, MemoryClearScope } from './memory-clear.js';
 import type { MemoryScope } from './memory-scope.js';
@@ -377,6 +378,24 @@ export interface EventMap {
     text: string;
     /** El turno que dijo el aviso en el chat, si lo hay. */
     turnId?: string;
+    userId: string;
+  };
+
+  // ─── Directos (ADR 0039 §12) ────────────────────────────────────────
+  /**
+   * El servidor cuenta a los clientes cómo va la faceta de los directos: si
+   * está encendida en la configuración y, si tiene un canal encendido, cómo
+   * va y cuántos mensajes del chat le llegan por minuto. Sale al cambiar y
+   * al conectar un cliente. Es solo para enseñarlo: el servidor no lo
+   * escucha, así que uno falso que mande un cliente no cambia nada. No lleva
+   * texto del chat ni nombres de quien escribe: solo un recuento. Cada
+   * evento sustituye al anterior. El pánico y lo gastado llegan con D-2.
+   */
+  'live:changed': {
+    /** `false`: la faceta está apagada en la configuración. */
+    enabled: boolean;
+    /** El canal del chat. Falta si no hay ninguno encendido. */
+    channel?: { id: string; state: ChannelState; messagesPerMinute: number };
     userId: string;
   };
 
