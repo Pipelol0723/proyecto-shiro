@@ -26,6 +26,7 @@ import {
   type TurnOrigin,
   type TurnTrigger,
 } from '@proyecto-shiro/core';
+import type { LiveReport } from './live-report';
 import { MAX_SENSES, type SenseReport } from './sense-report';
 
 export type LLMTier = 'local' | 'cloud';
@@ -119,6 +120,11 @@ export interface CompanionState {
    */
   senses: SenseReport[];
   /**
+   * Cómo van los directos, tal como lo anunció el servidor (`live:changed`,
+   * ADR 0039 §12). `null` hasta el primer anuncio.
+   */
+  live: LiveReport | null;
+  /**
    * El modo de actividad del dueño y el ámbito de lo que se hable con él,
    * tal como los anunció el servidor (`presence:changed`, ADR 0037 §6).
    * `null` hasta el primer anuncio. `mode` es `null` si el servidor manda
@@ -155,6 +161,7 @@ export const INITIAL_STATE: CompanionState = {
   initiative: null,
   notes: null,
   senses: [],
+  live: null,
   activity: null,
   historyScope: 'private',
   memoryClearUnconfirmed: false,
@@ -190,6 +197,7 @@ export type CompanionAction =
   | { type: 'INITIATIVE_CHANGED'; level: InitiativeLevel; capReached: boolean }
   | { type: 'NOTES_REPORTED'; notes: Note[] }
   | { type: 'SENSE_CHANGED'; report: SenseReport }
+  | { type: 'LIVE_CHANGED'; report: LiveReport }
   | { type: 'ACTIVITY_CHANGED'; mode: ActivityMode | null; scope: MemoryScope }
   /** `scope` falta si lo manda un servidor anterior a los dos almacenes. */
   | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[]; scope?: MemoryScope }
@@ -422,6 +430,8 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         // Lo que saben los sentidos caduca en segundos, y el servidor los
         // anuncia otra vez al conectar: puede haber vuelto con otros.
         senses: [],
+        // Igual con el canal del directo: sin servidor no se sabe cómo va.
+        live: null,
       };
 
     case 'VOICE_CUT':
@@ -454,6 +464,10 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       if (state.senses.length >= MAX_SENSES) return state;
       return { ...state, senses: [...state.senses, report] };
     }
+
+    case 'LIVE_CHANGED':
+      // Cada anuncio sustituye al anterior.
+      return { ...state, live: action.report };
 
     case 'ACTIVITY_CHANGED': {
       const activity = { mode: action.mode, scope: action.scope };
@@ -527,6 +541,7 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         initiative: state.initiative,
         notes: state.notes,
         senses: state.senses,
+        live: state.live,
         activity: state.activity,
       };
 

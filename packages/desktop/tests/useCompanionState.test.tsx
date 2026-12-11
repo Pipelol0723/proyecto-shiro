@@ -761,3 +761,26 @@ describe('useCompanionState — sense:changed (ADR 0038 §10)', () => {
     expect(result.current[0].senses).toEqual([]);
   });
 });
+
+describe('useCompanionState — live:changed (ADR 0039 §12)', () => {
+  it('guarda cómo va el directo e ignora un anuncio que no entiende', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    const channel = { id: 'twitch', state: 'connected' as const, messagesPerMinute: 5 };
+
+    await act(async () => {
+      await bus.emit('live:changed', { enabled: true, channel, userId: 'default' });
+    });
+    expect(result.current[0].live).toEqual({ enabled: true, channel });
+
+    await act(async () => {
+      await bus.emit('live:changed', {
+        enabled: true,
+        // @ts-expect-error Un servidor más nuevo puede mandar un estado que este cliente no conoce.
+        channel: { ...channel, state: 'asleep' },
+        userId: 'default',
+      });
+    });
+    expect(result.current[0].live).toEqual({ enabled: true, channel });
+  });
+});
