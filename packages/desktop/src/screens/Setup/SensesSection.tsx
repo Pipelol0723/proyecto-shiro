@@ -5,21 +5,23 @@
  * mientras el bus no tenga token, así que aquí no hay nada que pulsar. Lo que
  * pinta es lo último que anunció el servidor (`sense:changed`).
  *
- * Con un modo público puesto no se enseña lo que saben: el servidor deja de
- * mandarlo, y lo que hubiera llegado antes tampoco se pinta.
+ * Con un modo público puesto no se enseña lo que saben los sentidos
+ * privados: el servidor deja de mandarlo, y lo que hubiera llegado antes
+ * tampoco se pinta. Lo de un sentido público (OBS) se sigue enseñando: ya lo
+ * ve quien mira el directo (ADR 0039 §2).
  *
  * De un sentido que esta app no conoce se enseña el estado, no los datos:
  * no sabría contarlos.
  */
 
 import type { SenseReport } from '../../state/sense-report';
-import { senseDetail, senseName, STATUS_LABELS } from './sense-copy';
+import { isPrivateSense, senseDetail, senseName, STATUS_LABELS } from './sense-copy';
 import styles from './SetupScreen.module.css';
 
 export interface SensesSectionProps {
   connected: boolean;
   senses: readonly SenseReport[];
-  /** Con un modo público puesto no se enseña lo que saben (ADR 0038 §10). */
+  /** Con un modo público puesto no se enseña lo que saben los privados (ADR 0038 §10). */
   hidden?: boolean;
 }
 
@@ -43,9 +45,10 @@ export function SensesSection({
       {connected && senses.length === 0 && (
         <p className={styles.notice}>No hay ningún sentido encendido.</p>
       )}
-      {connected && hidden && senses.length > 0 && (
+      {connected && hidden && senses.some(({ id }) => isPrivateSense(id)) && (
         <p className={styles.notice}>
-          Con un modo público puesto no se enseña lo que saben. Volverás a verlo al quitarlo.
+          Con un modo público puesto no se enseña lo que saben los sentidos privados. Volverás a
+          verlo al quitarlo.
         </p>
       )}
       {connected && senses.length > 0 && (

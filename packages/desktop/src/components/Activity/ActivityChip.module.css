@@ -8,7 +8,7 @@
   white-space: nowrap;
 }
 
-/* Público: tiene que verse antes de escribir. */
+/* Público, o que OBS emite sin un modo público: tiene que verse antes de escribir. */
 .public {
   border-color: var(--molesta-color);
   color: var(--molesta-color);
