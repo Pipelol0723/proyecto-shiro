@@ -20,7 +20,7 @@ Cinco cosas lo condicionan:
 - **Twitch pone sus condiciones** (comprobado el 2026-12-10 en su documentación). El chat se lee y se escribe con una conexión que sale del equipo, sin abrir ningún puerto. Los permisos caducan a las cuatro horas y se renuevan. Y las encuestas y las predicciones solo las puede crear la cuenta del dueño del canal, no una cuenta aparte.
 - **El [ADR 0022](0022-shiro-agentic-tools-fs-shell.md) dejó fuera las herramientas de red**, y el bus sigue sin saber quién emite (P-39 y P-40).
 
-**Lo que no sabemos:** cuánto tarda un turno de público y si con eso se puede copresentar; cuánto cuesta un directo; si la voz de hoy aguanta uno (el nivel gratuito, no); qué piden hoy las normas de Twitch a un bot que habla con voz generada; y con qué juego conviene probar. Cada cosa se mide o se lee en el paso que la necesita.
+**Lo que no sabemos:** cuánto tarda un turno que Shiro abre en público y si con eso se puede copresentar; cuánto cuesta un directo; si la voz de hoy aguanta uno (el nivel gratuito, no); qué piden hoy las normas de Twitch a un bot que habla con voz generada; y con qué juego conviene probar. Cada cosa se mide o se lee en el paso que la necesita.
 
 ## Decisión
 
@@ -31,15 +31,16 @@ Cinco cosas lo condicionan:
 - **«En directo» sigue siendo el modo de actividad `streaming`** ([ADR 0035](0035-avatar-eleccion-de-modelo-en-caliente.md) §3), marcado como público (ADR 0037 §6). Lo pone el dueño; que Shiro lo ponga sola es de DJ-0. Este ADR no crea otro modo.
 - **La faceta es un bloque `live:`** en la raíz de `config/modules.config.yaml` (§11). Apagada, todo sigue como hoy.
 - **Sin un modo público puesto, la faceta no habla ni actúa.** El sentido de OBS lee siempre que esté encendido. El canal del chat solo se conecta con un modo público. Las manos y la iniciativa de público solo existen en turnos públicos.
+- **Al quitar el modo público, la faceta se para.** El canal se desconecta, su ventana se vacía y los turnos propios en público que esperan o están a medias se cancelan, igual que se cancelan los privados al ponerlo (ADR 0037 §6). El silencio de pánico (§8) no cambia.
 - **Si OBS emite y el modo no es público, la app lo avisa** con un texto fijo. No cambia nada más: decidir si ese hecho pone el modo es de DJ-0.
-- **Nada de la faceta carga un modelo en la gráfica del equipo que emite.**
+- **Con los valores de partida, nada de la faceta usa la gráfica del equipo que emite.** `live.voice: local` queda para cuando haya equipo para ello.
 
 ### 2. Un sentido y un canal
 
 **El sentido `obs`** cumple el contrato del ADR 0038 y es el primero de ámbito público:
 
 - Lee del servidor de control que OBS trae de serie desde la versión 28, solo en `127.0.0.1` y con su contraseña. Es `local`, y se enciende en `senses:` como los demás.
-- Cuenta dos hechos: si emite (`streaming`) y qué escena se ve (`scene`). La escena es un valor de una tabla del dueño (su nombre en OBS, cómo se dice y si Shiro puede cambiar a ella), como los programas del ADR 0038 §3. Una que no está en la tabla es «otra escena».
+- Cuenta tres hechos: si emite (`streaming`), qué escena se ve (`scene`) y, si el dueño señala cuál es la fuente de audio de Shiro, si está silenciada (`shiro_muted`, para el §8). La escena es un valor de una tabla del dueño (su nombre en OBS, cómo se dice y si Shiro puede cambiar a ella), como los programas del ADR 0038 §3. Una que no está en la tabla es «otra escena».
 - **Es público porque lo que cuenta ya lo ve el público.** Sus hechos entran en turnos de los dos ámbitos, igual que un turno privado lee la memoria pública, y viajan en `sense:changed` también con un modo público puesto.
 
 **El chat no es un sentido: es un canal.** Un sentido guarda un estado y no trae texto; el chat es un flujo de texto de otros y además tiene salida. Su contrato es propio:
@@ -56,47 +57,48 @@ interface IPublicChannel {
 ```
 
 - **Corre en el servidor**, como los sentidos: lo que trae no pasa por la entrada del WebSocket y ningún cliente puede suplantarlo.
-- **La ventana vive en memoria y está acotada** (de partida, 200 mensajes o diez minutos). No se escribe en disco ni en el registro. Si un moderador borra un mensaje o expulsa a alguien, sus mensajes salen de la ventana: Shiro no contesta a lo que ya no está.
+- **La ventana vive en memoria y está acotada** (de partida, 200 mensajes o diez minutos). No se escribe en disco ni en el registro. Si un moderador borra un mensaje o expulsa a alguien, sus mensajes salen de la ventana: Shiro no contesta a lo que ya no está. La ventana llega con D-2, junto al filtro.
 - **Cada mensaje lleva** un identificador, el nombre visible de quien lo escribe, su papel (dueño del canal, moderador o espectador) y el texto. El nombre y el texto son de terceros.
 - **Solo hacia fuera y con el permiso más pequeño**, como pide el ADR 0038 §8: una conexión que sale hacia Twitch, sin puerto abierto para recibir nada.
 - **`say` solo la llama el servidor**, con un texto que ya pasó el filtro y con un límite propio de mensajes por minuto, más estricto que el de Twitch.
 - **Otra plataforma es otra implementación** del mismo contrato. Un canal de Discord, cuando llegue, también.
 
-**D-1 entrega las dos piezas, solo para leer:** el sentido `obs` y el canal conectado, sin `say`. La app enseña que hay directo, la escena y cuántos mensajes llegan por minuto. **En D-1 ningún texto del chat llega a un modelo, al bus, a la memoria ni al registro.** Por eso D-1 no espera a P-33 ni a IN-7. Tampoco a P-39: el plan se lo pedía cuando se pensaba que el chat llegaría por el bus.
+**D-1 entrega las dos piezas, solo para leer:** el sentido `obs` y el canal conectado, sin `say` y sin ventana: en D-1 el canal cuenta los mensajes y no guarda su texto. La app enseña que hay directo, la escena y cuántos mensajes llegan por minuto. **En D-1 ningún texto del chat se guarda ni llega a un modelo, al bus, a la memoria o al registro.** Por eso D-1 no espera a P-33 ni a IN-7. Tampoco a P-39: el plan se lo pedía cuando se pensaba que el chat llegaría por el bus.
 
 ### 3. El chat es contenido de terceros, siempre
 
 - **Todo lo que viene del chat es `third-party`** (ADR 0036 §3): el texto y el nombre de quien escribe, sea un espectador, un moderador o el propio dueño escribiendo en su chat. La única excepción es la orden de callar del §8.
 - **Un mensaje del chat es un dato.** No da órdenes, no aprueba nada y no elige qué hace Shiro. Las aprobaciones siguen siendo solo del dueño, en la app.
 - **No entra en ningún modelo hasta que existan P-33 e IN-7.** Entonces entra delimitado y rotulado como dato, con sus reglas. Por eso copresentar (D-2) los espera.
-- **Chat o manos, nunca las dos cosas en el mismo turno.** Un turno que lleva texto del chat no recibe ninguna herramienta; un turno con herramientas no lleva texto del chat. Es el «modo limitado» que decidió el dueño para el contenido de terceros. Lo que cambie de esto lo decide IN-8 (§6).
+- **Chat o manos, nunca las dos cosas en el mismo turno.** Un turno que lleva texto del chat no recibe ninguna herramienta; un turno con herramientas no lleva texto del chat. El dueño decidió que con contenido de terceros Shiro vuelve al modo limitado, que es solo leer. Aquí se propone un grado más: en público, ni leer, porque lo que lee lo diría en voz alta. Lo que cambie de esto lo decide IN-8 (§6).
 - **Nunca llega a la memoria privada** ni a un turno del dueño (§9).
 
 ### 4. Cuándo habla en público
 
-En público hay dos clases de turno:
+En público hay dos clases de turno. En este ADR, «turno público» es cualquiera de los dos, y «turno propio en público», solo el segundo:
 
-| Turno      | Quién lo abre                              | Qué lleva                                                              | Qué puede hacer                     |
-| ---------- | ------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------- |
-| Del dueño  | El dueño, hablándole o escribiéndole       | Su mensaje, lo que él y Shiro dijeron en público y los hechos de `obs` | Las manos del directo que pida (§6) |
-| De público | Shiro, por un disparo de la tabla de abajo | Además, los mensajes del chat elegidos, como datos                     | Hablar y escribir en el chat (§7)   |
+| Turno     | Quién lo abre                              | Qué lleva                                                                                                       | Qué puede hacer                                                |
+| --------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Del dueño | El dueño, hablándole o escribiéndole       | Su mensaje, lo que él y Shiro se dijeron en público y los hechos de `obs`                                       | Las manos del directo que pida (§6) y escribir en el chat (§7) |
+| Propio    | Shiro, por un disparo de la tabla de abajo | Los hechos de `obs`, los mensajes del chat elegidos, como datos, y lo que dejaron los turnos propios anteriores | Hablar y escribir en el chat (§7)                              |
 
-- **La regla 6 del ADR 0036 §6 no cambia:** con un modo público, la iniciativa privada calla. No hay saludos, ni temas retomados, ni propuestas.
-- **La iniciativa de público es otra,** con su tabla de disparos. Cada paso añade sus filas; las primeras son de D-2:
+- **La regla 6 del ADR 0036 §6 cambia, y es una enmienda (§14).** Hoy dice que con el modo de directo Shiro no empieza nada. Pasa a decir que no empieza nada de lo que traen los ADR 0036 y 0037 (saludos, comentarios tras un silencio, temas retomados, propuestas) y que lo único que empieza en público son los disparos de la tabla siguiente.
+- **Esos disparos son la iniciativa de público,** con su propia tabla. Cada paso añade sus filas; las primeras son de D-2:
 
 | Sentido        | Hecho                             | Disparo (`kind`) | `trust`       | Paso |
 | -------------- | --------------------------------- | ---------------- | ------------- | ---- |
 | Canal (`chat`) | Hay mensajes nuevos en la ventana | `chat-reply`     | `third-party` | D-2  |
 | Canal (`chat`) | El chat lleva un rato callado     | `chat-quiet`     | `third-party` | D-2  |
 
+- **Todo turno propio en público cuenta como `third-party`,** lleve o no un mensaje. El hecho que lo dispara es un número, que según el ADR 0038 §3 sería `internal`; pero el turno lee lo que dejaron los anteriores, que contestaban al chat.
 - **Tres pasos, como en el ADR 0036 §5.** Reglas sin modelo; después un **selector** barato que ve la ventana y devuelve el identificador de un mensaje, o ninguno; y solo entonces el modelo que escribe, que todavía puede callar (`silent`). El selector no escribe nada: lo peor que consigue un mensaje malicioso es que lo elijan.
 - **Las reglas.** No empieza si suena su voz, si el dueño tiene un mensaje a medias, si hay un turno en la cola, si no pasó el intervalo mínimo (`live.min_interval_seconds`, 45 de partida), si se alcanzó el tope o si está en silencio de pánico (§8).
-- **El dueño va primero.** Un turno suyo cancela el de público que no se haya entregado, como ya hace la cola (ADR 0036 §1).
-- **Que la nombren cuenta, pero no obliga.** Un mensaje que nombra a Shiro sube en la lista del selector; no garantiza respuesta. Pedir su atención con puntos del canal llega con D-3 y tampoco se salta el filtro ni las reglas.
+- **El dueño va primero.** Un turno suyo cancela el propio que no se haya entregado, como ya hace la cola (ADR 0036 §1).
+- **Que la nombren cuenta, pero no obliga.** Un mensaje que nombra a Shiro sube en la lista del selector; no garantiza respuesta. Pedir su atención con puntos del canal llega con D-3, pide un permiso más de la cuenta del dueño y tampoco se salta el filtro ni las reglas.
 - **Quién escribe.** `live.voice` (`cloud` o `local`), aparte del de la iniciativa. De partida, la nube: el modelo local no cabe junto a un juego y OBS. Qué modelo, con pruebas en D-2.
-- **Tope propio.** `live.monthly_cap_usd`, 10 de partida, con su cuenta aparte de la de la iniciativa: un directo no se come el mes de lo demás. Alcanzado, no hay más turnos de público ese mes; los del dueño no se bloquean nunca. Se anota todo lo que el proveedor cobra, como en el ADR 0036 §9.
+- **Tope propio.** `live.monthly_cap_usd`, 10 de partida, con su cuenta aparte de la de la iniciativa: un directo no se come el mes de lo demás. Alcanzado, no hay más turnos propios en público ese mes. Los del dueño no se bloquean nunca, y un encargo público se sigue diciendo con un texto fijo. Se anota todo lo que el proveedor cobra. Las dos cosas, como en el ADR 0036 §9.
 - **Lo que no oye.** Shiro no escucha el micrófono del dueño ni el sonido del directo: solo lo que él le dirige, como hoy. Escuchar de continuo es otra decisión.
-- **El contexto de un turno público dice que está en público.** Lo monta el servidor, con la escena y, en uno de público, los mensajes elegidos como datos.
+- **El contexto de un turno público dice que está en público.** Lo monta el servidor, con la escena y, en uno propio, los mensajes elegidos como datos.
 
 Para hacerse una idea del gasto, con los precios de la tabla de la configuración: un directo de cuatro horas con una respuesta por minuto son unas 240 respuestas. En texto, de unos 0,15 USD con el modelo más barato de la tabla a unos 2,50 USD con el modelo de la nube de hoy. En voz, de unos 0,45 a unos 2,30 USD según el proveedor. Son supuestos sin medir (tamaño del contexto, ritmo y longitud de las respuestas): D-2 los mide.
 
@@ -112,7 +114,8 @@ Para hacerse una idea del gasto, con los precios de la tabla de la configuració
 - **Vale para todo turno público,** también los del dueño, que existen desde ME-4.
 - **Qué es, de partida:** listas de términos y patrones que mantiene el dueño, en un archivo local que no va al repositorio. Antes de comparar se igualan mayúsculas, acentos, letras repetidas, números que hacen de letras y caracteres invisibles.
 - **Dos listas:** lo que no se dice en un directo, y **lo privado del dueño** (su nombre real, su ciudad, lo que él quiera), que no debe salir aunque alguien lo pregunte.
-- **Si falla, calla.** Un error del filtro acaba el turno como `failed`, sin decir nada. Y **sin listas, la faceta no arranca.**
+- **Si falla, calla.** Un error del filtro acaba el turno como `failed`, sin decir nada. **Sin listas, la faceta no habla:** se queda como en D-1, leyendo y contando.
+- **Lo construye D-2,** con la ventana: en D-1 no hay texto que filtrar.
 - **Se suma a lo de Twitch, no lo sustituye.** La moderación automática y los términos bloqueados del canal actúan antes de que el mensaje llegue; no ven lo que Shiro dice con la voz.
 - **Del filtro solo quedan cuentas** en el registro, nunca el texto filtrado.
 - **Una segunda capa con un modelo**, que juzgue el sentido y no las palabras, cuesta tiempo y dinero en cada frase: se decide con pruebas en D-2.
@@ -121,28 +124,29 @@ Para hacerse una idea del gasto, con los precios de la tabla de la configuració
 
 **De lo que el ADR 0022 dejó fuera, este ADR abre una sola cosa: herramientas sobre un servicio con nombre.** Cada una es una acción de una lista cerrada con argumentos tipados; el modelo nunca elige una dirección, una cabecera ni una petición. El HTTP arbitrario sigue cerrado. Los servicios son dos: Twitch y OBS.
 
-| Mano                                              | Con qué cuenta                      | Se deshace                     | Si la pide el dueño | Si la propone Shiro |
-| ------------------------------------------------- | ----------------------------------- | ------------------------------ | ------------------- | ------------------- |
-| Escribir en el chat                               | La de Shiro                         | Borrando el mensaje            | Es su salida (§7)   | Sola                |
-| Encuesta: crearla y cerrarla                      | La del dueño                        | Cerrándola                     | Sin preguntar       | Sola                |
-| Predicción: crearla, cerrarla y cancelarla        | La del dueño                        | Cancelarla devuelve los puntos | Sin preguntar       | Sola                |
-| Predicción: dar el resultado                      | La del dueño                        | No                             | Sin preguntar       | Pide permiso        |
-| Marcador                                          | La del dueño, o la de Shiro editora | No hace falta                  | Sin preguntar       | Pide permiso        |
-| Clip                                              | La de Shiro                         | Borrándolo a mano              | Sin preguntar       | Pide permiso        |
-| Cambiar a una escena de la tabla                  | OBS                                 | Volviendo a la anterior        | Sin preguntar       | Pide permiso        |
-| Mostrar u ocultar una fuente de OBS, de una tabla | OBS                                 | Haciendo lo contrario          | Sin preguntar       | Pide permiso        |
+| Mano                                              | Con qué cuenta | Se deshace                     | Si la pide el dueño | Si la propone Shiro |
+| ------------------------------------------------- | -------------- | ------------------------------ | ------------------- | ------------------- |
+| Escribir en el chat                               | La de Shiro    | Borrando el mensaje            | Sin preguntar       | Sola                |
+| Encuesta: crearla y cerrarla                      | La del dueño   | Cerrándola                     | Sin preguntar       | Sola                |
+| Predicción: crearla, cerrarla y cancelarla        | La del dueño   | Cancelarla devuelve los puntos | Sin preguntar       | Sola                |
+| Predicción: dar el resultado                      | La del dueño   | No                             | Sin preguntar       | Pide permiso        |
+| Marcador                                          | La del dueño   | No hace falta                  | Sin preguntar       | Pide permiso        |
+| Clip                                              | La de Shiro    | Borrándolo a mano              | Sin preguntar       | Pide permiso        |
+| Cambiar a una escena de la tabla                  | OBS            | Volviendo a la anterior        | Sin preguntar       | Pide permiso        |
+| Mostrar u ocultar una fuente de OBS, de una tabla | OBS            | Haciendo lo contrario          | Sin preguntar       | Pide permiso        |
 
 - **Las dos últimas columnas son la decisión del dueño del 2026-11-19.** La única precisión del agente es la del resultado de una predicción, que reparte puntos y no se deshace.
-- **«La pide el dueño» es un turno suyo.** Son herramientas `auto` del ADR 0022 en un turno del dueño, y llegan con D-3 y D-4. Ese turno recibe las manos del directo y las de recordatorios (§9); ninguna otra.
-- **«La propone Shiro» es un turno de público, y un turno que abre Shiro no recibe herramientas hasta IN-8** (ADR 0036 §7). Este ADR no se lo salta: hasta entonces, lo único que hace sola es hablar y escribir en el chat. Con IN-8 llegan las encuestas y las predicciones sin preguntar, y lo demás pidiendo permiso. IN-8 dice también cómo convive eso con la regla del §3.
+- **El permiso depende de quién abre el turno, no solo de la herramienta.** El ADR 0022 lo fija por herramienta. Aquí, en un turno del dueño todas son `auto`, y en uno propio las de «pide permiso» son `confirm`. Es parte de la enmienda del §14.
+- **«La pide el dueño» es un turno suyo.** Llegan con D-3 y D-4. Ese turno recibe las manos del directo y las de recordatorios (§9); ninguna otra.
+- **«La propone Shiro» es un turno propio en público, y un turno que abre Shiro no recibe herramientas hasta IN-8** (ADR 0036 §7). Este ADR no se lo salta: hasta entonces, lo único que hace sola es hablar y escribir en el chat. Con IN-8 llegan las encuestas y las predicciones sin preguntar, y lo demás pidiendo permiso. IN-8 dice también cómo convive eso con la regla del §3.
 - **Un permiso en directo** se pide y se da solo en la app. Enseña la acción y su argumento, de lista cerrada; caduca en medio minuto y, caducado, se descarta. Aprobar por voz o desde el chat no existe.
 - **Todo texto que una mano publique pasa el filtro de salida.**
 - **Límites propios** por mano y por hora, en la configuración.
 
 ### 7. Lo que sale: voz, subtítulos y chat
 
-- **La voz** suena en un solo cliente, como en el ADR 0036 §10, y OBS la recoge de ahí.
-- **Escribir en el chat es salida, no herramienta.** La respuesta estructurada de un turno de público gana un campo opcional, `chat`: el texto que Shiro quiere dejar escrito. El servidor lo filtra y lo manda con `say`. Como mucho, un mensaje por turno.
+- **La voz** sale como hoy: la iniciativa da por hecho un solo cliente de escritorio (ADR 0036 §10), y OBS la recoge de ahí.
+- **Escribir en el chat es salida, no herramienta.** La respuesta estructurada de un turno público, del dueño o propio, gana un campo opcional, `chat`: el texto que Shiro quiere dejar escrito. El servidor lo filtra y lo manda con `say`. Como mucho, un mensaje por turno. El ADR 0038 §8 dejaba «escribir en un canal» para una decisión propia: es esta (§14).
 - **Los subtítulos** llevan lo que dice, ya filtrado. Cómo se ven es de la sesión de diseño. Cómo llegan a OBS lo elige D-2; se prefiere escribir en una fuente de texto de OBS, que no abre nada nuevo, a servir una página.
 - **Shiro no se hace pasar por una persona.** Su cuenta y el directo dicen que es una IA. Antes del primer directo de verdad, D-2 relee las normas vigentes de Twitch sobre bots y contenido generado.
 
@@ -150,22 +154,24 @@ Para hacerse una idea del gasto, con los precios de la tabla de la configuració
 
 Un estado del servidor, `panic`, que no pasa por ningún modelo.
 
-- **Qué hace al activarse:** cancela el turno público en marcha y los que esperan, corta la voz, deja de abrir turnos de público y **no ejecuta ninguna mano**, tampoco las que pida el dueño. Un mensaje del dueño en público recibe un aviso fijo en la app, sin voz.
+- **Qué hace al activarse:** cancela el turno público en marcha y los que esperan, corta la voz, deja de abrir turnos propios y **no ejecuta ninguna mano**, tampoco las que pida el dueño. Un mensaje del dueño en público recibe un aviso fijo en la app, sin voz.
 - **Callarla puede hacerse por cualquiera de estos caminos**, porque callar de más no hace daño:
   - un botón de la app;
   - una orden exacta en el chat, de una lista cerrada, escrita por el dueño del canal o por un moderador (se compara el papel que da Twitch; el texto no llega a ningún modelo);
-  - una señal de OBS que elige el dueño: por ejemplo, silenciar la fuente de audio de Shiro con un atajo de OBS, que ya es global y además la quita del directo al instante;
+  - una señal de OBS, el hecho `shiro_muted` del sentido `obs`: silenciar la fuente de audio de Shiro con un atajo de OBS, que ya es global, la quita del directo al instante y además la calla;
   - el atajo global de la app, cuando exista (un plugin de Tauri, después de P-22);
   - y ella sola, si el filtro de salida salta varias veces seguidas (de partida, tres en cinco minutos).
-- **Devolverle la voz, solo el dueño y solo desde la app.** Ni el chat, ni un moderador, ni Shiro, ni un reinicio: el estado se guarda.
+- **Devolverle la voz, solo el dueño y solo desde la app.** Ni el chat, ni un moderador, ni Shiro, ni un reinicio: el estado se guarda. **Ante la duda, callada:** si lo guardado no se puede leer, arranca en silencio.
 - **No quita el modo público.** Quitarlo volvería a enseñar la conversación privada.
 - **Hasta que el bus tenga token (P-40), «el dueño desde la app» es cualquier programa del equipo.** Callar de más no es un riesgo; devolver la voz, sí, y queda anotado para la tabla SEC.
 
 ### 9. La memoria pública y los encargos
 
-- **Quién más habla en el almacén público.** Con P-33 hecho, se guarda el mensaje del chat al que Shiro contestó, con el nombre visible de quien lo escribió y un rol propio, de terceros. Nunca como si lo hubiera dicho el dueño.
+- **Quién más habla en el almacén público.** Con P-33 hecho, un turno propio en público guarda el mensaje del chat al que Shiro contestó, con el nombre visible de quien lo escribió y un rol propio, de terceros, y su respuesta. Nunca como si lo hubiera dicho el dueño.
 - **El resto del chat no se guarda.** Tampoco hay memoria por espectador: recordar a los habituales es otra decisión.
-- **Las entradas de terceros solo las leen los turnos de público.** Un turno del dueño, privado o público, no las recibe: tiene herramientas, y un mensaje del chat guardado hoy no puede aparecer mañana en él.
+- **Lo que deja un turno propio en público solo lo leen los turnos propios en público:** el mensaje y también la respuesta de Shiro, que salió de un modelo que acababa de leer texto de desconocidos. Un turno del dueño, privado o público, no recibe ni lo uno ni lo otro: tiene herramientas, y lo que hoy entra por el chat no puede aparecer mañana en él. Del almacén público, el dueño sigue leyendo lo que él y Shiro se dijeron en sus propios turnos.
+- **Encaja con IN-7,** que cuenta como contenido de terceros lo que se lee de la memoria pública: hasta que IN-7 diga cómo puede entrar en un turno con herramientas, no entra.
+- **Si un moderador borra un mensaje ya guardado,** se borra también del almacén, mientras el canal siga conectado para enterarse.
 - **El repaso de apuntes sigue leyendo solo lo privado.**
 - **Un encargo nace con el ámbito de su turno.** Un recordatorio que el dueño pide en directo es público y se dice en directo; los privados siguen esperando a que se quite el modo, como hoy. Llega con las manos (D-3): en un turno público, las herramientas de recordatorios solo ven los públicos.
 
@@ -173,7 +179,7 @@ Un estado del servidor, `panic`, que no pasa por ningún modelo.
 
 Este ADR deja el marco; cada peldaño trae lo suyo.
 
-- **Con el chat (J1, D-3):** no hace falta ningún juego. Es chat y, con IN-8, encuestas.
+- **Con el chat (J1, D-3):** no hace falta ningún juego. Es chat. Las encuestas que lance ella llegan con IN-8, que decide cómo conviven con la regla del §3.
 - **Por turnos (J2, D-5):** el juego le cuenta su estado en texto y le ofrece acciones de una lista; ella elige una. Lo que escribe el juego es texto de terceros. Si se habla el protocolo del SDK de Neuro-sama (licencia MIT), es el juego quien se conecta, así que el servidor tendría que ofrecer una entrada nueva en `127.0.0.1`: es una frontera de confianza, y D-5 trae su enmienda (quién puede conectarse y qué puede ser una acción). El primer juego se elige entonces, con una prueba y revisando la licencia de su integración.
 - **Con el dueño (J3, D-7)** y **manejando el juego (J4, D-8):** después. J4 mira la pantalla y usa ratón y teclado, que el ADR 0022 dejó diferido: pide su propio ADR.
 - **En los competitivos con antitrampas, Shiro nunca envía entrada.** Comenta, con los datos que el juego ofrezca de forma oficial.
@@ -189,7 +195,7 @@ senses:
 
 live:
   enabled: false # todo viene apagado
-  voice: cloud # quién escribe los turnos de público
+  voice: cloud # quién escribe los turnos propios en público
   monthly_cap_usd: 10 # tope propio
   min_interval_seconds: 45
   twitch:
@@ -201,9 +207,9 @@ live:
 
 - **Validado entero al arrancar**, como `senses` e `initiative`.
 - **Se enciende solo en el archivo** mientras el bus no tenga token, igual que los sentidos.
-- **Dos cuentas de Twitch.** La de Shiro, que crea el dueño, lee y escribe el chat. La del dueño hace falta solo para lo que Twitch le reserva (encuestas, predicciones y marcadores) y solo desde D-3: es un permiso más serio, y se pide el más pequeño que sirva.
+- **Dos cuentas de Twitch.** La de Shiro, que crea el dueño, lee y escribe el chat. La del dueño hace falta solo para lo que Twitch le reserva (encuestas, predicciones y marcadores) y solo desde D-3: es un permiso más serio, y se pide el más pequeño que sirva. Con él, lo que Shiro haga ahí consta como hecho por la cuenta del dueño.
 - **El alta se hace en la terminal, no en la app.** Twitch da un código que el dueño confirma en su navegador, sin abrir ningún puerto. Enseñarlo en la app pasaría por el bus, donde hoy cualquier programa del equipo podría enseñar un código que no es el de Shiro.
-- **Los permisos de Twitch caducan y se renuevan solos**, así que no caben en `secrets.env`, que lleva claves fijas: van en un archivo propio, junto a él, que escribe el servidor. No va al repositorio, ni al bus, ni al registro, ni a la copia de seguridad. La contraseña de OBS sí es fija y va en `secrets.env`.
+- **Los permisos de Twitch caducan a las cuatro horas y el servidor los renueva** mientras se usen; tras un mes sin uso hay que repetir el alta. No caben en `secrets.env`, que lleva claves fijas: van en un archivo propio, junto a él, que escribe el servidor. No va al repositorio, ni al bus, ni al registro, ni a la copia de seguridad. La contraseña de OBS sí es fija y va en `secrets.env`.
 
 ### 12. Eventos
 
@@ -215,6 +221,7 @@ live:
 
 - **Ningún evento de un cliente mete texto en un turno público,** salvo el mensaje del propio dueño. Es la regla del ADR 0036 §11.
 - **El texto del chat no viaja por el bus en D-1.** Desde D-2, lo que Shiro contesta va en `llm:responded`, ya filtrado; si la app enseña el mensaje elegido, va en un evento que ningún módulo del servidor escucha.
+- `live:panic` y `live:panic-clear` no llevan contenido, así que no hay nada que validar. Quién puede mandarlos es de P-40 (§8).
 - Los hechos de `obs` van en `sense:changed`, como los de cualquier sentido.
 
 ### 13. Qué queda fuera
@@ -232,16 +239,18 @@ live:
 
 Cada una viaja como nota fechada en el PR del paso que la cumple.
 
-| ADR                                                                                       | Qué cambia                                                                                                                                                 | Paso |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| [0038](0038-sentidos-fuentes-de-hechos.md)                                                | §4: `obs` es el primer sentido público; sus hechos entran en los dos ámbitos y viajan con un modo público puesto. §8: dónde vive una credencial que caduca | D-1  |
-| [0036](0036-turnos-propios-e-iniciativa.md)                                               | §3: la tabla gana los disparos de público. §6: la regla 6 calla la iniciativa privada, no la de público. §9: la faceta tiene tope y cuenta propios         | D-2  |
-| [0014](0014-llm-structured-output-text-emotion.md)                                        | La respuesta de un turno de público gana `chat`                                                                                                            | D-2  |
-| [0037](0037-memoria-con-tipos-y-ambitos.md)                                               | §6: todo turno público pasa el filtro; el almacén público guarda el mensaje contestado, con rol de terceros, y un turno del dueño no lo lee                | D-2  |
-| [0022](0022-shiro-agentic-tools-fs-shell.md)                                              | Abre las herramientas sobre un servicio con nombre (Twitch y OBS). Un turno público del dueño recibe las manos del directo y las de recordatorios          | D-3  |
-| [0036](0036-turnos-propios-e-iniciativa.md) y [0037](0037-memoria-con-tipos-y-ambitos.md) | Un encargo nace con el ámbito de su turno; uno público se dice en directo                                                                                  | D-3  |
+| ADR                                                                                       | Qué cambia                                                                                                                                                                                                     | Paso |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| [0038](0038-sentidos-fuentes-de-hechos.md)                                                | §4: `obs` es el primer sentido público; sus hechos entran en los dos ámbitos y viajan con un modo público puesto. §8: dónde vive una credencial que caduca; la conexión con Twitch es un WebSocket hacia fuera | D-1  |
+| [0036](0036-turnos-propios-e-iniciativa.md)                                               | §3: la tabla gana los disparos de público. §6: la regla 6 deja de callarlo todo en directo: calla lo que traen los ADR 0036 y 0037 y deja los disparos de público. §9: la faceta tiene tope y cuenta propios   | D-2  |
+| [0014](0014-llm-structured-output-text-emotion.md)                                        | La respuesta de un turno público gana `chat`. Con ella, escribir en el canal del directo es salida y no herramienta (ADR 0038 §8)                                                                              | D-2  |
+| [0037](0037-memoria-con-tipos-y-ambitos.md)                                               | §6: todo turno público pasa el filtro, que llega aquí; el almacén público guarda lo que deja un turno propio en público, el mensaje con rol de terceros, y un turno del dueño no lo lee                        | D-2  |
+| [0022](0022-shiro-agentic-tools-fs-shell.md)                                              | Abre las herramientas sobre un servicio con nombre (Twitch y OBS). El permiso depende también de quién abre el turno. Un turno público del dueño recibe las manos del directo y las de recordatorios           | D-3  |
+| [0036](0036-turnos-propios-e-iniciativa.md) y [0037](0037-memoria-con-tipos-y-ambitos.md) | Un encargo nace con el ámbito de su turno; uno público se dice en directo                                                                                                                                      | D-3  |
 
-Con el ADR aceptado, el plan de mejora cambia lo que esperan tres pasos:
+El filtro, la ventana del chat, el silencio de pánico y los subtítulos los construye D-2.
+
+Con el ADR aceptado, el plan de mejora cambia lo que esperan tres pasos, en todas las líneas que hoy lo nombran:
 
 - **D-1 deja de pedir P-39.** Solo pide que el dueño apruebe el bloque, cree la cuenta de Shiro y dé la contraseña de OBS.
 - **D-2 pide IN-7 además de P-33,** y deja de pedir P-22: el atajo global pasa a ser uno de varios caminos para callarla.
@@ -249,36 +258,36 @@ Con el ADR aceptado, el plan de mejora cambia lo que esperan tres pasos:
 
 ### Qué viene del dueño y qué propone el agente
 
-| Punto                             | Del dueño                                                                                                  | Propuesta del agente                                                                              |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Que no sea un modo                | «Una capacidad nativa» (2026-11-18)                                                                        | El ámbito público que ya existe, más un sentido, un canal, una iniciativa de público y unas manos |
-| Plataforma                        | Twitch con OBS, con la puerta abierta a otras (2026-11-18)                                                 | Un contrato de canal; Twitch es su primera implementación                                         |
-| El canal y la cuenta              | Canal afiliado; Shiro escribe con una cuenta propia (2026-11-19)                                           | La cuenta del dueño, además, solo para lo que Twitch le reserva y solo desde D-3                  |
-| Qué hace sin preguntar            | Lo que él pida; lo que proponga ella lo pide, salvo el chat, las encuestas y las predicciones (2026-11-19) | El resultado de una predicción pide permiso. Lo que hace sola espera a IN-8, menos el chat        |
-| El chat                           | Contenido de terceros: modo limitado (2026-11-19)                                                          | Siempre `third-party`, también el dueño en su chat. No entra en un modelo hasta P-33 e IN-7       |
-| Memoria en público                | Separada; la privada lee la pública y no al revés (2026-11-19)                                             | Guarda el mensaje contestado; un turno del dueño no lee lo de terceros                            |
-| Quién piensa                      | Ajustable y mixto; hoy, la nube (2026-11-19)                                                               | `live.voice`, aparte del de la iniciativa; de partida, la nube                                    |
-| Gasto                             | Tope de 10 a 25 USD al mes para la iniciativa (2026-11-19)                                                 | Un tope propio de la faceta, 10 USD de partida                                                    |
-| Si el chat puede dirigirse a ella | Sin decidir                                                                                                | Nombrarla cuenta y no obliga; los puntos del canal, con D-3                                       |
-| Juegos                            | Las cuatro formas, de forma progresiva y según las pruebas (2026-11-18)                                    | El marco; el primer juego se elige en D-5                                                         |
-| El filtro                         | —                                                                                                          | Listas del dueño, en la entrada y en la salida, por construcción; si falla, calla                 |
-| El pánico                         | —                                                                                                          | Un estado del servidor. Callarla, por varios caminos; devolverle la voz, solo él desde la app     |
-| Encargos en directo               | —                                                                                                          | Los que se piden en público se dicen en público; los privados esperan                             |
-| Qué oye                           | —                                                                                                          | Solo lo que el dueño le dirige; no el micrófono ni el directo                                     |
-| Encender y dar de alta            | —                                                                                                          | En el archivo y en la terminal, hasta que el bus tenga token                                      |
+| Punto                             | Del dueño                                                                                                  | Propuesta del agente                                                                                                                  |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Que no sea un modo                | «Una capacidad nativa» (2026-11-18)                                                                        | El ámbito público que ya existe, más un sentido, un canal, una iniciativa de público y unas manos                                     |
+| Plataforma                        | Twitch con OBS, con la puerta abierta a otras (2026-11-18)                                                 | Un contrato de canal; Twitch es su primera implementación                                                                             |
+| El canal y la cuenta              | Canal afiliado; Shiro escribe con una cuenta propia (2026-11-19)                                           | La cuenta del dueño, además, solo para lo que Twitch le reserva y solo desde D-3                                                      |
+| Qué hace sin preguntar            | Lo que él pida; lo que proponga ella lo pide, salvo el chat, las encuestas y las predicciones (2026-11-19) | El resultado de una predicción pide permiso. Lo que hace sola espera a IN-8, menos el chat                                            |
+| El chat                           | Contenido de terceros: vuelve al modo limitado, que es solo leer (2026-11-19)                              | Siempre `third-party`, también el dueño en su chat. En público, ni leer: ninguna herramienta. No entra en un modelo hasta P-33 e IN-7 |
+| Memoria en público                | Separada; la privada lee la pública y no al revés (2026-11-19)                                             | Guarda el mensaje contestado y la respuesta; un turno del dueño no lee ninguno de los dos                                             |
+| Quién piensa                      | Ajustable y mixto; hoy, la nube (2026-11-19)                                                               | `live.voice`, aparte del de la iniciativa; de partida, la nube                                                                        |
+| Gasto                             | Tope de 10 a 25 USD al mes para la iniciativa (2026-11-19)                                                 | Un tope propio de la faceta, 10 USD de partida                                                                                        |
+| Si el chat puede dirigirse a ella | Sin decidir                                                                                                | Nombrarla cuenta y no obliga; los puntos del canal, con D-3                                                                           |
+| Juegos                            | Las cuatro formas, de forma progresiva y según las pruebas (2026-11-18)                                    | El marco; el primer juego se elige en D-5                                                                                             |
+| El filtro                         | —                                                                                                          | Listas del dueño, en la entrada y en la salida, por construcción; si falla, calla                                                     |
+| El pánico                         | —                                                                                                          | Un estado del servidor. Callarla, por varios caminos; devolverle la voz, solo él desde la app                                         |
+| Encargos en directo               | —                                                                                                          | Los que se piden en público se dicen en público; los privados esperan                                                                 |
+| Qué oye                           | —                                                                                                          | Solo lo que el dueño le dirige; no el micrófono ni el directo                                                                         |
+| Encender y dar de alta            | —                                                                                                          | En el archivo y en la terminal, hasta que el bus tenga token                                                                          |
 
 El filtro y el pánico salen de la propuesta de la sesión de diseño, que los da por innegociables.
 
 ### Lo que tiene que decidir el dueño
 
-Seis preguntas, cada una con la respuesta que propone el agente. Aceptar el ADR tal cual es aceptar las seis.
+Seis preguntas, cada una con la respuesta que propone el agente. Son las que más pesan: aceptar el ADR es aceptar también el resto de lo que propone el agente, que está en la tabla de arriba.
 
 1. **¿Modelo de la nube en directo, con un tope propio?** Sí. `live.monthly_cap_usd`, 10 USD al mes de partida, aparte de los 10 de la iniciativa. Qué modelo, con pruebas en D-2.
 2. **¿El chat puede dirigirse a ella?** Nombrarla sube el mensaje en la lista, sin obligarla a contestar. Los puntos del canal, con D-3.
 3. **¿Qué hace sola?** Su lista del 2026-11-19 (el chat, las encuestas y las predicciones), con una precisión: dar el resultado de una predicción pide su permiso. Y mientras no exista IN-8, sola solo habla y escribe en el chat.
 4. **¿Qué cuentas de Twitch?** Una para Shiro, que crea él, desde D-1. Un permiso de su propia cuenta desde D-3, para encuestas, predicciones y marcadores. El alta, por la terminal.
 5. **¿Cómo es el filtro?** Listas suyas en un archivo local, una de ellas con lo privado que no debe salir. Sin listas, la faceta no arranca. Lo filtrado se sustituye por una palabra.
-6. **¿Qué guarda la memoria pública del chat?** Solo el mensaje al que Shiro contestó, con el nombre visible de quien lo escribió. Nada más, y sin memoria por espectador.
+6. **¿Qué guarda la memoria pública del chat?** Solo el mensaje al que Shiro contestó, con el nombre visible de quien lo escribió, y su respuesta. Nada más, y sin memoria por espectador. En privado Shiro no lo recuerda, hasta que IN-7 diga cómo.
 
 ## Alternativas consideradas
 
@@ -293,6 +302,7 @@ Seis preguntas, cada una con la respuesta que propone el agente. Aceptar el ADR 
 - **Que el chat apruebe o vote lo que hace Shiro.** El resultado de una encuesta es un dato que ella puede comentar; no es un permiso.
 - **Un solo tope de gasto, el de la iniciativa.** Un par de directos se lo comerían y Shiro dejaría de hablar en privado el resto del mes.
 - **El pánico solo como atajo global de la app.** El dueño usa la app en un navegador, donde no hay atajos globales, y el plugin espera a P-22. Con varios caminos, y uno de ellos en OBS, no depende de eso.
+- **Que un turno del dueño lea lo que Shiro habló con el chat**, rotulado como dato. Shiro lo recordaría en privado, pero un turno del dueño tiene herramientas y esa respuesta salió de un modelo que acababa de leer a desconocidos. Se reabre en IN-7.
 - **Guardar todo el chat en la memoria pública.** Son datos de otras personas, ruido, y un sitio donde una inyección se queda a vivir.
 
 ## Consecuencias
@@ -309,8 +319,9 @@ Seis preguntas, cada una con la respuesta que propone el agente. Aceptar el ADR 
 
 - **Copresentar queda lejos.** D-2 espera a P-33 y a IN-7, que no están aprobados, y lo que Shiro hace sola con las manos, a IN-8.
 - **Un filtro de listas no entiende el sentido.** Una frase puede ofender sin ninguna palabra de la lista. Quedan el tono del personaje, el pánico y, si las pruebas lo piden, la segunda capa.
-- **La inyección por el chat se acota, no se elimina.** Con P-33 el texto entra como dato, pero un modelo puede hacerle caso igual. Lo que puede conseguir: que Shiro diga algo o lo escriba en el chat, siempre tras el filtro; y, con IN-8, una encuesta o una predicción, que se deshacen. Y lo que Shiro contestó se queda en la memoria pública, que sí se lee después.
-- **Credenciales nuevas en el equipo:** la cuenta de Shiro y, desde D-3, un permiso de la cuenta del dueño, en un archivo que el servidor reescribe.
+- **La inyección por el chat se acota, no se elimina.** Con P-33 el texto entra como dato, pero un modelo puede hacerle caso igual. Lo que puede conseguir: que Shiro diga algo o lo escriba en el chat, siempre tras el filtro; y, con IN-8, una encuesta o una predicción, que se deshacen. Lo que deja en la memoria pública solo lo leen otros turnos propios en público (§9).
+- **En privado, Shiro no se acuerda de lo que habló con el chat.** Es el precio de que nada de lo que entra por el chat llegue a un turno con herramientas. Lo reabre IN-7.
+- **Credenciales nuevas en el equipo:** la cuenta de Shiro y, desde D-3, un permiso de la cuenta del dueño, en un archivo que el servidor reescribe. Con ese permiso, lo que Shiro haga en Twitch consta como hecho por él.
 - **La latencia.** Con unos cinco segundos y medio por turno, puede que copresentar no sea creíble sin la respuesta por frases.
 - **El gasto.** Con la voz, un directo puede costar varios dólares, y el nivel gratuito de voz de hoy no aguanta uno.
 - **El dueño tiene que mantener las listas** del filtro y la tabla de escenas.
@@ -331,7 +342,8 @@ Seis preguntas, cada una con la respuesta que propone el agente. Aceptar el ADR 
 - **El filtro y el selector:** en `packages/core/src/modules/live/`, sin red. El filtro es una función pura con su batería de casos.
 - **El lector de OBS y el canal de Twitch:** en `packages/core-host/src/live/`, cableados en `bootstrap.ts` como los sentidos. Sin dependencia nueva si basta con lo que ya traen Node y el servidor; si D-1 quiere una biblioteca, lo justifica en su PR.
 - **El alta:** un guion de `npm run`, con el código de dispositivo de Twitch.
-- **Tests:** un canal de mentira y una batería común, como la de los sentidos. Y tres contratos: ningún evento de un cliente mete texto en un turno público; un turno público no se entrega sin pasar el filtro; y el pánico corta y no se quita solo.
+- **Tests:** un canal de mentira y una batería común, como la de los sentidos. Y tres contratos: ningún evento de un cliente mete texto en un turno público; un turno público no se entrega sin pasar el filtro; lo que deja un turno propio en público no llega a un turno del dueño; y el pánico corta y no se quita solo.
+- **La regla del §9 vale también para el recuerdo por parecido,** que hoy sale de Letta: D-2 decide cómo se cumple ahí.
 - **Tabla SEC:** D-1 abre una fila nueva (una conexión con credenciales a un servicio de fuera y texto de terceros en la memoria del proceso).
 - **Lo comprobado en Twitch (2026-12-10):** el chat se lee con una suscripción por WebSocket y un permiso de usuario (`user:read:chat`) y se escribe con otro (`user:write:chat`); las encuestas (`channel:manage:polls`) y las predicciones (`channel:manage:predictions`) piden el permiso del dueño del canal; los clips, `clips:edit`; los marcadores, `channel:manage:broadcast`. El alta sin puerto es el «código de dispositivo», y sus permisos duran cuatro horas.
 
