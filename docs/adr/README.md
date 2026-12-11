@@ -93,6 +93,7 @@ estructura de un test). Sí hace falta para cambios estructurales.
 | [0036](0036-turnos-propios-e-iniciativa.md)                              | Turnos propios e iniciativa — cola, `turnId` y hablar primero  | Accepted (implementado: IN-1 a IN-6; nota SE-2)  |
 | [0037](0037-memoria-con-tipos-y-ambitos.md)                              | Memoria con tipos y ámbitos — apuntes y memoria pública        | Accepted (implementado: ME-1 a ME-4)             |
 | [0038](0038-sentidos-fuentes-de-hechos.md)                               | Sentidos — fuentes de hechos de fuera de la app                | Accepted (SE-1, SE-3 hechos; faltan SE-4 y SE-5) |
+| [0039](0039-directos-shiro-en-publico.md)                                | Directos — Shiro en público: chat, manos, filtro y pánico      | Accepted (D-0; sin implementar)                  |
 
 «Sin implementar» = decisión vigente sin código todavía. El estado de los
 hitos vive en la tabla [Roadmap del README](../../README.md#roadmap).
