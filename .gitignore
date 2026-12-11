@@ -16,6 +16,8 @@ dist/
 # Plaintext en el dir de datos del usuario; nunca al repo.
 secrets.env
 **/secrets.env
+# Permisos de Twitch de la cuenta de Shiro (ADR 0039 §11): los escribe el servidor.
+twitch-tokens.json*
 *.log
 .DS_Store
 Thumbs.db
