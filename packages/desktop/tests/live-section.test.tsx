@@ -9,10 +9,16 @@ const obs = (streaming: boolean): SenseReport => ({
   status: 'ok',
   facts: { streaming, scene: 'la charla' },
 });
-const twitch = (state: string, messagesPerMinute = 0): LiveReport =>
-  readLiveReport({ enabled: true, channel: { id: 'twitch', state, messagesPerMinute } }) ?? {
+const twitch = (state: string, messagesPerMinute = 0): LiveReport => {
+  const report = readLiveReport({
     enabled: true,
-  };
+    channel: { id: 'twitch', state, messagesPerMinute },
+  });
+  if (report === undefined) throw new Error('el anuncio de la prueba no se entiende');
+  return report;
+};
+/** El aviso de que OBS emite sin un modo público puesto. */
+const notice = () => screen.queryByText(/OBS está emitiendo y no hay un modo público puesto/);
 
 function setup(props: Partial<LiveSectionProps> = {}) {
   render(<LiveSection connected live={null} senses={[]} isPublic={false} {...props} />);
@@ -24,7 +30,7 @@ describe('LiveSection', () => {
     const rows = setup({ connected: false, live: twitch('connected', 3), senses: [obs(true)] });
     expect(screen.getByRole('status').textContent).toBe('Esperando al core-host…');
     expect(rows).toStrictEqual([]);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notice()).toBeNull();
   });
 
   it('con todo apagado lo dice', () => {
@@ -51,7 +57,7 @@ describe('LiveSection', () => {
       'OBSEstás emitiendo. Se ve la charla.✓ en marcha',
       'El chat de Twitch42 mensajes en el último minuto.✓ conectado',
     ]);
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(notice()).toBeNull();
   });
 
   it('un solo mensaje se dice en singular', () => {
@@ -82,18 +88,28 @@ describe('LiveSection', () => {
 
   it('si OBS emite y el modo no es público, lo avisa', () => {
     setup({ senses: [obs(true)] });
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(screen.getByRole('status').textContent).toContain(
       'OBS está emitiendo y no hay un modo público puesto.',
     );
   });
 
-  it('si OBS no emite, o el modo ya es público, no avisa', () => {
-    setup({ senses: [obs(false)] });
-    expect(screen.queryByRole('alert')).toBeNull();
+  it.each([
+    ['OBS no emite', false, false],
+    ['el modo ya es público', true, true],
+  ])('si %s, no avisa', (_why, streaming, isPublic) => {
+    setup({ senses: [obs(streaming)], isPublic });
+    expect(notice()).toBeNull();
   });
 
-  it('con OBS sin datos o sin funcionar enseña su estado', () => {
-    expect(setup({ senses: [{ id: 'obs', status: 'unknown' }] })[0]).toBe('OBS… sin datos todavía');
+  it.each([
+    ['unknown', 'OBS… sin datos todavía'],
+    [
+      'failing',
+      'OBSNo se puede leer. Revisa el puerto y la contraseña del servidor WebSocket de OBS y, si le diste una fuente de audio, su nombre.✕ no funciona',
+    ],
+  ] as const)('con OBS en %s enseña su estado y no avisa', (status, text) => {
+    expect(setup({ senses: [{ id: 'obs', status }] })[0]).toBe(text);
+    expect(notice()).toBeNull();
   });
 });
 
@@ -107,6 +123,14 @@ describe('readLiveReport', () => {
     expect(readLiveReport({ enabled: true, userId: 'x' })).toStrictEqual({ enabled: true });
   });
 
+  it('acepta el nombre más largo y el recuento más alto que caben', () => {
+    const widest = { id: 'x'.repeat(40), state: 'idle', messagesPerMinute: 100_000 };
+    expect(readLiveReport({ enabled: true, channel: widest })).toStrictEqual({
+      enabled: true,
+      channel: widest,
+    });
+  });
+
   it('con la faceta apagada no hay canal, diga lo que diga el evento', () => {
     expect(readLiveReport({ enabled: false, channel })).toStrictEqual({ enabled: false });
   });
@@ -117,6 +141,7 @@ describe('readLiveReport', () => {
     ['un anuncio sin la faceta', { channel }],
     ['una faceta que no es sí o no', { enabled: 'true' }],
     ['un canal que no es un objeto', { enabled: true, channel: 'twitch' }],
+    ['un canal vacío', { enabled: true, channel: null }],
     ['un canal sin nombre', { enabled: true, channel: { ...channel, id: '' } }],
     ['un nombre demasiado largo', { enabled: true, channel: { ...channel, id: 'x'.repeat(41) } }],
     ['un estado que no conoce', { enabled: true, channel: { ...channel, state: 'asleep' } }],
@@ -126,6 +151,15 @@ describe('readLiveReport', () => {
       { enabled: true, channel: { ...channel, messagesPerMinute: 1.5 } },
     ],
     ['un recuento enorme', { enabled: true, channel: { ...channel, messagesPerMinute: 1e9 } }],
+    [
+      'un recuento justo por encima del tope',
+      { enabled: true, channel: { ...channel, messagesPerMinute: 100_001 } },
+    ],
+    [
+      'un recuento que no es finito',
+      { enabled: true, channel: { ...channel, messagesPerMinute: Infinity } },
+    ],
+    ['un recuento sin valor', { enabled: true, channel: { ...channel, messagesPerMinute: NaN } }],
     [
       'un recuento que no es número',
       { enabled: true, channel: { ...channel, messagesPerMinute: '7' } },

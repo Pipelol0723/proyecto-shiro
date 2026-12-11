@@ -90,7 +90,7 @@ export function LiveSection({ connected, live, senses, isPublic }: LiveSectionPr
         </p>
       )}
       {connected && !isPublic && obsIsStreaming(senses) && (
-        <p className={styles.notice} role="alert">
+        <p className={styles.notice} role="status">
           OBS está emitiendo y no hay un modo público puesto. Si estás en directo, pon «En directo»
           en Actividad.
         </p>
