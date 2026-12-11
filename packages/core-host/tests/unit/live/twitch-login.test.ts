@@ -3,7 +3,7 @@
  * esperas y con una carpeta temporal por prueba.
  */
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -171,6 +171,13 @@ describe('runTwitchLogin', () => {
     expect(both.calls[0]?.body.get('client_id')).toBe(CLIENT_ID);
   });
 
+  it('con --client-id sin valor dice cómo se usa y no llama a Twitch', async () => {
+    const { run, calls, printed } = setup({}, { argv: ['--client-id'] });
+    expect(await run()).toBe(1);
+    expect(printed()).toContain('npm run twitch:login');
+    expect(calls).toStrictEqual([]);
+  });
+
   it('con un argumento que no existe dice cómo se usa y no llama a Twitch', async () => {
     const { run, calls, printed } = setup({}, { argv: ['--cliente', CLIENT_ID] });
     expect(await run()).toBe(1);
@@ -197,11 +204,36 @@ describe('runTwitchLogin', () => {
   });
 
   it('si el nombre de la cuenta trae dentro un permiso, ni lo imprime ni guarda nada', async () => {
-    const identity = { ...identityResponse, login: `x${ACCESS}x` };
-    const { run, printed } = setup({ validate: () => json(identity) });
+    // Un permiso con forma de nombre de Twitch: solo lo para buscarlo dentro.
+    const access = 'accesoficticio';
+    const { run, printed } = setup({
+      token: [() => json({ ...grantResponse, access_token: access })],
+      validate: () => json({ ...identityResponse, login: `x${access}x` }),
+    });
     expect(await run()).toBe(1);
-    expect(printed()).not.toContain(ACCESS);
+    expect(printed()).not.toContain(access);
     expect(saved()).toBe(false);
+  });
+
+  it('si la dirección trae dentro el código de dispositivo, no la imprime', async () => {
+    const device = {
+      ...deviceResponse,
+      verification_uri: `https://www.twitch.tv/activate?c=${DEVICE_CODE}`,
+    };
+    const { run, printed, calls } = setup({ device: () => json(device) });
+    expect(await run()).toBe(1);
+    expect(printed()).not.toContain(DEVICE_CODE);
+    expect(calls.map(({ url }) => url)).toStrictEqual([TWITCH_DEVICE_URL]);
+  });
+
+  it('si no puede guardar el permiso, lo dice sin enseñarlo', async () => {
+    // Una carpeta que no puede existir: su ruta pasa por un archivo.
+    const file = join(dir, 'archivo');
+    writeFileSync(file, '');
+    const { run, printed } = setup({}, { dir: join(file, 'dentro') });
+    expect(await run()).toBe(1);
+    expect(printed()).toContain('no se pudo guardar');
+    for (const secret of SECRETS) expect(printed()).not.toContain(secret);
   });
 
   it('si el nombre de la cuenta no es un nombre de Twitch, ni lo imprime ni guarda nada', async () => {
@@ -254,6 +286,23 @@ describe('runTwitchLogin', () => {
     expect(await run()).toBe(130);
     expect(calls.map(({ url }) => url)).toStrictEqual([TWITCH_DEVICE_URL]);
     expect(saved()).toBe(false);
+  });
+
+  it('si se interrumpe mientras comprueba el permiso, sale con 130 y no guarda nada', async () => {
+    const controller = new AbortController();
+    const { run, printed } = setup(
+      {
+        validate: () => {
+          controller.abort();
+          return json(identityResponse);
+        },
+      },
+      { signal: controller.signal },
+    );
+    expect(await run()).toBe(130);
+    expect(printed()).toContain('Alta interrumpida');
+    expect(saved()).toBe(false);
+    for (const secret of SECRETS) expect(printed()).not.toContain(secret);
   });
 
   it('un alta nueva sustituye al permiso anterior', async () => {

@@ -70,15 +70,16 @@ export async function runTwitchLogin(options: TwitchLoginOptions): Promise<numbe
     const call = { fetch: options.fetch, signal, clientId, scopes: TWITCH_LOGIN_SCOPES };
     const device = await requestDeviceCode(call);
     const { userCode, verificationUri, deviceCode } = device;
-    if (verificationUri.includes(deviceCode) || userCode.includes(deviceCode)) {
+    // La dirección llega de fuera y va a la terminal: se imprime ya
+    // normalizada, sin caracteres de control.
+    const address = new URL(verificationUri).href;
+    // Nada de lo que se imprime puede traer dentro el código de dispositivo.
+    if ([verificationUri, address, userCode].some((text) => text.includes(deviceCode))) {
       throw new TwitchAuthError(
         'unavailable',
         'HTTP 200. Twitch envió un código de alta inválido.',
       );
     }
-    // La dirección llega de fuera y va a la terminal: se imprime ya
-    // normalizada, sin caracteres de control.
-    const address = new URL(verificationUri).href;
     print(`Abre ${address} y, si te lo pide, escribe el código ${userCode}.`);
     print('Confírmalo con la cuenta de Shiro, no con la tuya: mejor en una ventana privada.');
 
@@ -116,15 +117,22 @@ export async function runTwitchLogin(options: TwitchLoginOptions): Promise<numbe
       );
     }
     signal.throwIfAborted();
-    writeTwitchTokens(options.dir, {
-      clientId,
-      accessToken: granted.accessToken,
-      refreshToken: granted.refreshToken,
-      expiresAt,
-      scopes,
-      userId,
-      login,
-    });
+    try {
+      writeTwitchTokens(options.dir, {
+        clientId,
+        accessToken: granted.accessToken,
+        refreshToken: granted.refreshToken,
+        expiresAt,
+        scopes,
+        userId,
+        login,
+      });
+    } catch {
+      throw new TwitchAuthError(
+        'unavailable',
+        'Twitch dio el permiso, pero no se pudo guardar. Hay que repetir el alta.',
+      );
+    }
     const path = join(options.dir, TWITCH_TOKENS_FILENAME);
     print(`Alta hecha con la cuenta ${login}. El permiso queda en ${path}.`);
     print('Si esa no es la cuenta de Shiro, repite el alta: el permiso nuevo sustituye a este.');
@@ -133,7 +141,10 @@ export async function runTwitchLogin(options: TwitchLoginOptions): Promise<numbe
     );
     return 0;
   } catch (err) {
-    if (signal.aborted) return 130;
+    if (signal.aborted) {
+      print('Alta interrumpida.');
+      return 130;
+    }
     print(err instanceof TwitchAuthError ? err.message : 'No se pudo completar el alta de Twitch.');
     return 1;
   }
