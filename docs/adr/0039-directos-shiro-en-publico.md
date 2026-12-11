@@ -1,10 +1,10 @@
 # ADR 0039: Directos — Shiro en público: el chat, las manos, el filtro y el pánico
 
-- **Status**: Proposed
-- **Fecha**: 2026-12-10
-- **Decidido por**: Pipelol0723 (pendiente de aceptar)
+- **Status**: Accepted (sin implementar)
+- **Fecha**: 2026-12-11
+- **Decidido por**: Pipelol0723
 
-> **Estado (2026-12-10):** propuesta, **sin aceptar y sin implementar**. Es el paso D-0 de la [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos) del plan de mejora, cuyo bloque 6, «directos», sigue por aprobar. La escribió un agente a partir de la [propuesta de directos y juegos](../design/propuesta-directos-y-juegos.md), de lo que el dueño decidió el 2026-11-19 y de los ADR 0036, 0037 y 0038. La tabla «Qué viene del dueño y qué propone el agente» separa lo uno de lo otro, y «Lo que tiene que decidir el dueño» recoge seis preguntas, cada una con una respuesta propuesta.
+> **Estado (2026-12-11):** el dueño aceptó la decisión el 2026-12-11, con las seis propuestas que traía como preguntas tal como estaban: van en «Lo que decidió el dueño». **Sin implementar**: la cumplen los pasos D-1 a D-8 de la [vía de iniciativa](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos) del plan de mejora, cuyo bloque 6, «directos», sigue por aprobar. Es el paso D-0. La propuesta la escribió un agente el 2026-12-10 a partir de la [propuesta de directos y juegos](../design/propuesta-directos-y-juegos.md), de lo que el dueño decidió el 2026-11-19 y de los ADR 0036, 0037 y 0038. La tabla «Qué viene del dueño y qué propone el agente» separa lo uno de lo otro; lo que propuso el agente quedó aceptado con el ADR.
 
 ## Contexto
 
@@ -279,16 +279,18 @@ Con el ADR aceptado, el plan de mejora cambia lo que esperan tres pasos, en toda
 
 El filtro y el pánico salen de la propuesta de la sesión de diseño, que los da por innegociables.
 
-### Lo que tiene que decidir el dueño
+### Lo que decidió el dueño (2026-12-11)
 
-Seis preguntas, cada una con la respuesta que propone el agente. Son las que más pesan: aceptar el ADR es aceptar también el resto de lo que propone el agente, que está en la tabla de arriba.
+La propuesta traía seis preguntas, cada una con una respuesta propuesta. Al aceptar el ADR las dejó como estaban («Sí, acéptalo»), y con ellas el resto de lo que propone el agente, que está en la tabla de arriba:
 
-1. **¿Modelo de la nube en directo, con un tope propio?** Sí. `live.monthly_cap_usd`, 10 USD al mes de partida, aparte de los 10 de la iniciativa. Qué modelo, con pruebas en D-2.
-2. **¿El chat puede dirigirse a ella?** Nombrarla sube el mensaje en la lista, sin obligarla a contestar. Los puntos del canal, con D-3.
-3. **¿Qué hace sola?** Su lista del 2026-11-19 (el chat, las encuestas y las predicciones), con una precisión: dar el resultado de una predicción pide su permiso. Y mientras no exista IN-8, sola solo habla y escribe en el chat.
-4. **¿Qué cuentas de Twitch?** Una para Shiro, que crea él, desde D-1. Un permiso de su propia cuenta desde D-3, para encuestas, predicciones y marcadores. El alta, por la terminal.
-5. **¿Cómo es el filtro?** Listas suyas en un archivo local, una de ellas con lo privado que no debe salir. Sin listas, la faceta no habla. Lo filtrado se sustituye por una palabra.
-6. **¿Qué guarda la memoria pública del chat?** Solo el mensaje al que Shiro contestó, con el nombre visible de quien lo escribió, y su respuesta. Nada más, y sin memoria por espectador. No va a Letta. En privado Shiro no lo recuerda, y en un turno del dueño no puede leerle el chat. Su regla del 2026-11-19 admitía otra vía, leerlo en un turno sin herramientas: aquí se deja para IN-7, y si la prefiere desde ya, se cambia en este punto.
+1. **Modelo de la nube en directo, con un tope propio.** `live.monthly_cap_usd`, 10 USD al mes de partida, aparte de los 10 de la iniciativa. Qué modelo, con pruebas en D-2.
+2. **El chat puede nombrarla.** Eso sube el mensaje en la lista, sin obligarla a contestar. Los puntos del canal, con D-3.
+3. **Qué hace sola:** su lista del 2026-11-19 (el chat, las encuestas y las predicciones), con una precisión: dar el resultado de una predicción pide su permiso. Mientras no exista IN-8, sola solo habla y escribe en el chat.
+4. **Dos cuentas de Twitch.** Una para Shiro, que crea él, desde D-1. Un permiso de su propia cuenta desde D-3, para encuestas, predicciones y marcadores. El alta, por la terminal.
+5. **El filtro:** listas suyas en un archivo local, una de ellas con lo privado que no debe salir. Sin listas, la faceta no habla. Lo filtrado se sustituye por una palabra.
+6. **La memoria pública guarda del chat** solo el mensaje al que Shiro contestó, con el nombre visible de quien lo escribió, y su respuesta. Nada más, y sin memoria por espectador. No va a Letta. En privado Shiro no lo recuerda, y en un turno del dueño no puede leerle el chat. Su regla del 2026-11-19 admitía otra vía, leerlo en un turno sin herramientas: queda para IN-7.
+
+Aceptar el ADR no aprueba el bloque 6: D-1 no empieza hasta que el dueño lo diga.
 
 ## Alternativas consideradas
 
