@@ -354,3 +354,11 @@ El [ADR 0039](0039-directos-shiro-en-publico.md) (§2 y §14) trae el primer sen
 - **`sense:changed` lleva los datos de un sentido público también con un modo público puesto.** Los de un sentido privado siguen viajando solo sin él.
 - **`in_context: false` vale igual para un sentido público:** con él, sus hechos no llegan a ningún modelo.
 - **La otra enmienda que anuncia el ADR 0039,** la del §8 (dónde vive una credencial que caduca), llega con el canal de Twitch, en otro PR de D-1.
+
+## Nota 2026-12-11 — una credencial que caduca y un WebSocket hacia fuera (D-1)
+
+Es la enmienda del §8 que anunciaba el [ADR 0039](0039-directos-shiro-en-publico.md) (§14). La trae el canal de Twitch, que no es un sentido pero sale a la red con las mismas cuatro reglas.
+
+- **Una credencial que caduca vive en un archivo propio,** junto a `secrets.env`, que escribe el servidor: `twitch-tokens.json`. `secrets.env` sigue llevando solo claves fijas. El archivo no va al repositorio, al bus, al registro ni a la copia de seguridad.
+- **El alta no abre ningún puerto.** Se hace en la terminal, con un código que el dueño confirma en su navegador (ADR 0039 §11): la salvedad del puerto abierto «solo ese momento» no hace falta todavía.
+- **«Solo hacia fuera» incluye un WebSocket.** El chat de Twitch se lee por una conexión que abre el servidor y mantiene abierta, además de por peticiones HTTPS. Sigue sin abrirse ningún puerto para recibir avisos, y las direcciones son las que el código lleva escritas, salvo la que da Twitch cuando pide mudar la conexión, que solo vale si es `wss`, de `twitch.tv` y sin puerto ni credenciales.
