@@ -3,8 +3,9 @@
  * §5, uso 3): una línea por sentido, con lo que sabe en ese instante.
  *
  * Solo de los sentidos que contestan (`ok`) y que el dueño deja llegar a un
- * modelo (`in_context`). Son para turnos privados: quien monta un turno
- * público no las pide (§4).
+ * modelo (`in_context`). Las de un sentido privado son para turnos privados:
+ * quien monta un turno público no las pide (§4), y pide aparte las de los
+ * sentidos públicos, que hoy es solo el de OBS (ADR 0039 §2).
  *
  * Cada sentido tiene aquí quien lo cuenta. Uno sin entrada no llega a ningún
  * modelo: sus datos no se vuelcan tal cual.
@@ -16,7 +17,10 @@ import {
   musicSenseSpec,
   NO_PLAYER,
   NO_PROGRAM,
+  NO_SCENE,
+  obsSenseSpec,
   OTHER_PROGRAM,
+  OTHER_SCENE,
 } from '@proyecto-shiro/core/node';
 import { formatElapsed } from '../pipeline/moment-context.js';
 import { HANDS_OFF_KINDS } from './computer-signals.js';
@@ -63,16 +67,30 @@ export function describeDiscord(facts: SenseFacts): string | undefined {
   return facts.in_call === true ? 'El usuario está en una llamada de Discord.' : undefined;
 }
 
+/** La línea del sentido de OBS. Sin directo no hay línea. */
+export function describeObs(facts: SenseFacts): string | undefined {
+  const { streaming, scene } = facts;
+  if (streaming !== true || typeof scene !== 'string' || scene === '') return undefined;
+  if (scene === NO_SCENE) return 'El usuario está emitiendo en directo.';
+  const seen = scene === OTHER_SCENE ? 'otra escena' : scene;
+  return `El usuario está emitiendo en directo; en la emisión se ve ${seen}.`;
+}
+
 /** Cómo cuenta cada sentido lo que sabe. */
 const DESCRIBERS: ReadonlyMap<string, (facts: SenseFacts) => string | undefined> = new Map([
   [computerSenseSpec.id, describeComputer],
   [musicSenseSpec.id, describeMusic],
   [discordSenseSpec.id, describeDiscord],
+  [obsSenseSpec.id, describeObs],
 ]);
 
-/** Las líneas de los sentidos para un turno privado. */
-export function senseMomentLines(readings: readonly SenseReading[]): string[] {
+/**
+ * Las líneas de los sentidos para un turno. Con `only: 'public'`, solo las
+ * de los sentidos públicos: las que puede llevar un turno público.
+ */
+export function senseMomentLines(readings: readonly SenseReading[], only?: 'public'): string[] {
   return readings.flatMap((reading) => {
+    if (only === 'public' && reading.scope !== 'public') return [];
     if (reading.status !== 'ok' || reading.facts === undefined || !reading.inContext) return [];
     const line = DESCRIBERS.get(reading.id)?.(reading.facts);
     return line === undefined ? [] : [line];
@@ -99,6 +117,27 @@ export function createSenseLines({
     try {
       if (hidden?.() === true) return [];
       return senseMomentLines(hub.all());
+    } catch (err) {
+      logger.warn('no se pudieron preparar los datos de los sentidos del turno', { err });
+      return [];
+    }
+  };
+}
+
+/**
+ * Lo que el arranque da a quien monta un turno público: solo las líneas de
+ * los sentidos públicos. Tampoco lanza.
+ */
+export function createPublicSenseLines({
+  hub,
+  logger,
+}: {
+  hub: Pick<SenseHub, 'all'>;
+  logger: Logger;
+}): () => readonly string[] {
+  return () => {
+    try {
+      return senseMomentLines(hub.all(), 'public');
     } catch (err) {
       logger.warn('no se pudieron preparar los datos de los sentidos del turno', { err });
       return [];

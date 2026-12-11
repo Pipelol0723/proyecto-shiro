@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Logger, type SenseFacts } from '@proyecto-shiro/core';
 import {
+  createPublicSenseLines,
   createSenseLines,
   describeComputer,
   describeDiscord,
   describeMusic,
+  describeObs,
   senseMomentLines,
 } from '../../../src/senses/sense-context.js';
 import type { SenseReading } from '../../../src/senses/sense-hub.js';
@@ -241,6 +243,83 @@ describe('createSenseLines', () => {
     const logger = new Logger('error');
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const lines = createSenseLines({
+      hub: {
+        all: () => {
+          throw new Error('sin estado');
+        },
+      },
+      logger,
+    });
+    expect(lines()).toStrictEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe('el sentido de OBS, que es público', () => {
+  const live: SenseFacts = { streaming: true, scene: 'la escena del juego' };
+  const obs = (overrides: Partial<SenseReading> = {}): SenseReading =>
+    reading({ id: 'obs', scope: 'public', facts: live, ...overrides });
+  const obsLine = 'El usuario está emitiendo en directo; en la emisión se ve la escena del juego.';
+
+  it('dice que hay directo y qué escena se ve', () => {
+    expect(describeObs(live)).toBe(obsLine);
+    expect(describeObs({ streaming: true, scene: 'other' })).toBe(
+      'El usuario está emitiendo en directo; en la emisión se ve otra escena.',
+    );
+    expect(describeObs({ streaming: true, scene: 'none' })).toBe(
+      'El usuario está emitiendo en directo.',
+    );
+  });
+
+  it('sin directo, o con datos que no son los suyos, no dice nada', () => {
+    expect(describeObs({ streaming: false, scene: 'la escena del juego' })).toBeUndefined();
+    expect(describeObs({ streaming: false, scene: 'none' })).toBeUndefined();
+    expect(describeObs({ streaming: true })).toBeUndefined();
+    expect(describeObs({ streaming: 'sí', scene: 'x' })).toBeUndefined();
+    expect(describeObs({ streaming: true, scene: '' })).toBeUndefined();
+  });
+
+  it('que la voz esté silenciada no cambia la línea', () => {
+    expect(describeObs({ ...live, shiro_muted: true })).toBe(obsLine);
+  });
+
+  it('un turno privado lleva sus líneas junto a las de los demás', () => {
+    expect(senseMomentLines([reading(), obs()])).toStrictEqual([describeComputer(facts), obsLine]);
+  });
+
+  it('un turno público lleva solo las de los sentidos públicos', () => {
+    const lines = createPublicSenseLines({
+      hub: { all: () => [reading(), obs()] },
+      logger: new Logger('error'),
+    });
+    expect(lines()).toStrictEqual([obsLine]);
+    expect(senseMomentLines([reading(), obs()], 'public')).toStrictEqual([obsLine]);
+  });
+
+  it('tampoco en un turno público pasa lo que no contesta o lo que el dueño no deja llegar', () => {
+    const failing: SenseReading = {
+      id: 'obs',
+      source: 'local',
+      scope: 'public',
+      inContext: true,
+      status: 'failing',
+    };
+    expect(senseMomentLines([obs({ inContext: false }), failing], 'public')).toStrictEqual([]);
+  });
+
+  it('con un modo público puesto, quien no mira el ámbito de su turno sigue sin recibir ninguna', () => {
+    const lines = createSenseLines({
+      hub: { all: () => [reading(), obs()] },
+      hidden: () => true,
+      logger: new Logger('error'),
+    });
+    expect(lines()).toStrictEqual([]);
+  });
+
+  it('si algo falla, las de un turno público tampoco lanzan', () => {
+    const logger = new Logger('error');
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const lines = createPublicSenseLines({
       hub: {
         all: () => {
           throw new Error('sin estado');

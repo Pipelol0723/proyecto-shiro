@@ -30,6 +30,8 @@ import {
   type AudioSession,
   type ComputerReader,
   type ComputerReading,
+  type ObsReader,
+  type ObsReading,
 } from '@proyecto-shiro/core/node';
 import { WebSocket } from 'ws';
 import { parse as parseYaml } from 'yaml';
@@ -134,6 +136,17 @@ function fakeAudio(sessions: Partial<Record<AudioFlow, AudioSession[]>>) {
   } satisfies AudioReader;
 }
 
+/** Un OBS de mentira, con una lectura fija. */
+function fakeObs(reading: ObsReading) {
+  return {
+    start: vi.fn((_signal: AbortSignal) => Promise.resolve()),
+    read: vi.fn((_signal: AbortSignal) => Promise.resolve(reading)),
+    stop: vi.fn(() => Promise.resolve()),
+  } satisfies ObsReader;
+}
+
+const OBS_LINE = 'El usuario está emitiendo en directo; en la emisión se ve la escena del juego.';
+
 const IN_A_CALL: AudioSession[] = [{ executable: 'C:\\Apps\\Discord.exe' }];
 const SPOTIFY: AudioSession[] = [{ executable: 'C:\\Apps\\Spotify.exe', level: 0.4 }];
 const MUSIC_LINE = 'En el equipo del usuario suena música en Spotify.';
@@ -171,6 +184,7 @@ describe('arranque con el sentido del equipo', () => {
       local?: FakeLLM;
       cloud?: FakeLLM;
       audioReader?: AudioReader;
+      obsReader?: ObsReader;
     } = {},
   ): Promise<{ server: BootstrapResult; local: FakeLLM; cloud: FakeLLM }> {
     const local = fakes.local ?? makeFakeLLM('llm:local-fake', { response: { text: 'Vale.' } });
@@ -179,6 +193,8 @@ describe('arranque con el sentido del equipo', () => {
     const senses: BuildSensesOptions = {};
     if (computerReader !== undefined) senses.computerReader = computerReader;
     if (fakes.audioReader !== undefined) senses.audioReader = fakes.audioReader;
+    const { obsReader } = fakes;
+    if (obsReader !== undefined) senses.obsReader = () => obsReader;
     result = await bootstrap({
       port: 0,
       config,
@@ -656,6 +672,42 @@ describe('arranque con el sentido del equipo', () => {
     expect(client.accepted.at(-1)).toMatchObject({ scope: 'public' });
     expect(local.requests.at(-1)?.context).not.toContain(MUSIC_LINE);
     expect(local.requests.at(-1)?.context).not.toContain(CALL_LINE);
+  });
+
+  it('lo de OBS llega a la app y al turno también con un modo público, y lo del equipo no', async () => {
+    const scenes = { Juego: { name: 'la escena del juego' } };
+    const { server, local } = await start(
+      makeConfig({
+        senses: {
+          computer: { enabled: true, programs: PROGRAMS },
+          obs: { enabled: true, scenes },
+        },
+      }),
+      fakeReader({ executable: CODE, idleMs: 0 }),
+      { obsReader: fakeObs({ open: true, streaming: true, scene: 'Juego' }) },
+    );
+    const client = await connect(server);
+    const last = (id: string) => client.senses.filter((event) => event.id === id).at(-1);
+    await waitFor(() => last('obs')?.facts !== undefined && last('computer')?.facts !== undefined);
+    const shown = {
+      id: 'obs',
+      status: 'ok',
+      facts: { streaming: true, scene: 'la escena del juego' },
+      userId: 'default',
+    };
+    expect(last('obs')).toStrictEqual(shown);
+
+    await client.say('Hola');
+    expect(local.requests.at(-1)?.context).toContain(SENSE_LINE);
+    expect(local.requests.at(-1)?.context).toContain(OBS_LINE);
+
+    await client.setMode('streaming');
+    await waitFor(() => last('computer')?.facts === undefined);
+    expect(last('obs')).toStrictEqual(shown);
+    await client.say('Hola a todos');
+    expect(client.accepted.at(-1)).toMatchObject({ scope: 'public' });
+    expect(local.requests.at(-1)?.context).toContain(OBS_LINE);
+    expect(local.requests.at(-1)?.context).not.toContain(SENSE_LINE);
   });
 
   it('al apagar el servidor para el sentido', async () => {

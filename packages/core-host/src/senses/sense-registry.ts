@@ -12,11 +12,15 @@ import {
   discordSenseSpec,
   MusicSense,
   musicSenseSpec,
+  ObsSense,
+  obsSenseSpec,
   parseSensesConfig,
   type AudioReader,
   type ComputerReader,
+  type ObsReader,
   type SenseSettingsSpec,
 } from '@proyecto-shiro/core/node';
+import { createObsReader, type ObsReaderOptions } from '../live/obs-reader.js';
 import type { SenseEntry } from './sense-hub.js';
 import { createWindowsAudioReader } from './windows-audio-reader.js';
 import { createWindowsComputerReader } from './windows-computer-reader.js';
@@ -26,6 +30,7 @@ export const SENSE_SPECS: readonly SenseSettingsSpec[] = [
   computerSenseSpec,
   musicSenseSpec,
   discordSenseSpec,
+  obsSenseSpec,
 ];
 
 export interface BuildSensesOptions {
@@ -33,6 +38,8 @@ export interface BuildSensesOptions {
   computerReader?: ComputerReader;
   /** Para los tests. Sin él, cada sentido que mira el audio crea el suyo de Windows. */
   audioReader?: AudioReader;
+  /** Para los tests: quién crea el lector de OBS. Sin él, el que habla con OBS. */
+  obsReader?: (options: ObsReaderOptions) => ObsReader;
 }
 
 /**
@@ -72,6 +79,24 @@ export function buildSenses(raw: unknown, options: BuildSensesOptions = {}): Sen
       sense: new DiscordSense(reader),
       everyMs: discord.every_seconds * 1000,
       inContext: discord.in_context,
+    });
+  }
+
+  const obs = settings.get(obsSenseSpec);
+  if (obs.enabled) {
+    // La contraseña sale del entorno (del `.env` o de `secrets.env`), nunca de
+    // la configuración. Crear el lector no conecta con nadie.
+    const password = process.env.OBS_WEBSOCKET_PASSWORD ?? '';
+    const audioSource = obs.own.shiro_audio_source;
+    const reader = (options.obsReader ?? createObsReader)({
+      port: obs.own.port,
+      ...(password !== '' ? { password } : {}),
+      ...(audioSource !== undefined ? { audioSource } : {}),
+    });
+    entries.push({
+      sense: new ObsSense(obs.own, reader),
+      everyMs: obs.every_seconds * 1000,
+      inContext: obs.in_context,
     });
   }
 

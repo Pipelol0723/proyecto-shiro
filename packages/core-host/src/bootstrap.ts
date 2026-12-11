@@ -104,7 +104,7 @@ import { createTriggers, type Triggers } from './initiative/triggers.js';
 import { wireInitiative } from './initiative/wire-initiative.js';
 import { computerSignals } from './senses/computer-signals.js';
 import { discordSignals } from './senses/discord-signals.js';
-import { createSenseLines } from './senses/sense-context.js';
+import { createPublicSenseLines, createSenseLines } from './senses/sense-context.js';
 import { createSenseHub, type SenseHub } from './senses/sense-hub.js';
 import { buildSenses, type BuildSensesOptions } from './senses/sense-registry.js';
 import { wireSenses } from './senses/wire-senses.js';
@@ -511,8 +511,11 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
 
   // 4c ter. Los sentidos (ADR 0038 §5 y §10): las líneas que dan al contexto
   //     de un turno privado y el anuncio de su estado a la app. Con un modo
-  //     público puesto no dan ninguna línea y el anuncio va sin datos.
+  //     público puesto no dan ninguna línea y el anuncio va sin datos, salvo
+  //     los de un sentido público (ADR 0039 §2): un turno público pide sus
+  //     líneas aparte.
   const senseLines = createSenseLines({ hub: senseHub, hidden: publicMode, logger });
+  const publicSenseLines = createPublicSenseLines({ hub: senseHub, logger });
   const senses = wireSenses({
     bus,
     hub: senseHub,
@@ -743,6 +746,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     memoryFor,
     openNotes: () => notes.current(),
     senseLines,
+    publicSenseLines,
     turns,
     usage: usageMeter,
     ...(audioCache !== undefined ? { audioCache } : {}),

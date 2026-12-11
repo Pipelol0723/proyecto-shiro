@@ -364,3 +364,15 @@ Aceptar el ADR no aprueba el bloque 6: D-1 no empieza hasta que el dueño lo dig
 - [Revisión de seguridad](../security-review-2026-07.md): filas SEC-01, SEC-17, SEC-19 y SEC-21.
 - Twitch: [chat](https://dev.twitch.tv/docs/chat/), [permisos](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/) y [suscripciones por WebSocket](https://dev.twitch.tv/docs/eventsub/handling-websocket-events/).
 - [obs-websocket](https://github.com/obsproject/obs-websocket) y [SDK de juegos de Neuro-sama](https://github.com/VedalAI/neuro-sdk).
+
+## Nota 2026-12-11 — D-1: cómo lee el sentido de OBS
+
+Lo que el paso D-1 concretó del §2 y del §11 al escribir el sentido `obs`. Son decisiones del agente, a revisar por el dueño.
+
+- **Dos ajustes más que los del §11:** `port` (4455 de partida) y `shiro_audio_source`, el nombre que tiene en OBS la fuente por la que sale la voz de Shiro. Sin él, el sentido no dice si está silenciada.
+- **La contraseña va en `OBS_WEBSOCKET_PASSWORD`,** en el `.env` o en `secrets.env`. No se puede poner en la configuración ni por el bus: `secrets.env` gana una lista de claves que solo se escriben a mano, que el servidor carga y conserva y que el asistente de claves no toca.
+- **OBS cerrado no es un fallo:** el sentido dice que no hay directo. Sí son fallos una contraseña que no vale, otro programa en ese puerto, una respuesta que no se entiende y una fuente de audio que no existe con ese nombre.
+- **Solo pregunta tres cosas** (si emite, la escena y si esa fuente está silenciada), cada 5 segundos de partida, por una conexión que mantiene abierta y sin suscribirse a ningún evento. No hay dependencia nueva: usa el `ws` que ya trae el servidor.
+- **Lo que llega a un modelo** es que hay directo y la escena, con el nombre que le dio el dueño; una escena que no está en su tabla es «otra escena». Sin directo no hay línea. Que la voz esté silenciada viaja en `sense:changed` y no entra en el contexto.
+- **`switchable` existe ya** en la tabla de escenas y no hace nada hasta D-3.
+- **Sin probar con un OBS de verdad:** las pruebas hablan con uno de mentira que sigue el protocolo. Tampoco con el binario instalado.

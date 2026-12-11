@@ -12,8 +12,8 @@
  * prioridad). Como los módulos LLM/TTS leen las keys al construirse, los
  * cambios aplican en el **siguiente arranque**, no en caliente.
  *
- * Formato: líneas `KEY=VALUE`. Solo gestionamos las keys de `MANAGED_KEYS`;
- * el archivo es nuestro, no un `.env` genérico.
+ * Formato: líneas `KEY=VALUE`. Solo gestionamos las keys de `MANAGED_KEYS`
+ * y las de `FILE_ONLY_KEYS`; el archivo es nuestro, no un `.env` genérico.
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -21,9 +21,23 @@ import { dirname, join } from 'node:path';
 
 export const SECRETS_FILENAME = 'secrets.env';
 
-/** Las únicas keys que este módulo lee y escribe. */
+/** Las keys que el wizard escribe por el bus. */
 export const MANAGED_KEYS = ['ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY'] as const;
 export type ManagedKey = (typeof MANAGED_KEYS)[number];
+
+/**
+ * Las que el dueño escribe a mano en el archivo: se cargan y se conservan,
+ * pero el bus no puede ponerlas ni cambiarlas. La primera es la contraseña
+ * del servidor de control de OBS (ADR 0039 §11).
+ *
+ * Al guardar una clave desde la app el archivo se reescribe entero: estas se
+ * conservan, pero no los comentarios ni las líneas que no sean una clave
+ * conocida.
+ */
+export const FILE_ONLY_KEYS = ['OBS_WEBSOCKET_PASSWORD'] as const;
+export type SecretKey = ManagedKey | (typeof FILE_ONLY_KEYS)[number];
+
+const ALL_KEYS: readonly SecretKey[] = [...MANAGED_KEYS, ...FILE_ONLY_KEYS];
 
 /** Mapea el nombre corto del payload del bus a la env var real. */
 export const SECRET_FIELD_TO_ENV: Record<string, ManagedKey> = {
@@ -48,12 +62,12 @@ function parseEnvText(text: string): Map<string, string> {
 }
 
 /**
- * Lee `<dir>/secrets.env` y rellena `process.env` con las MANAGED_KEYS que
+ * Lee `<dir>/secrets.env` y rellena `process.env` con las keys conocidas que
  * tengan valor, **sin sobrescribir** las que ya estén definidas. No-op si
  * el archivo no existe. Devuelve los nombres de las keys que cargó (para
  * log/diagnóstico) — nunca los valores.
  */
-export function loadSecretsEnv(dir: string): ManagedKey[] {
+export function loadSecretsEnv(dir: string): SecretKey[] {
   const path = join(dir, SECRETS_FILENAME);
   if (!existsSync(path)) return [];
   let parsed: Map<string, string>;
@@ -62,8 +76,8 @@ export function loadSecretsEnv(dir: string): ManagedKey[] {
   } catch {
     return [];
   }
-  const loaded: ManagedKey[] = [];
-  for (const key of MANAGED_KEYS) {
+  const loaded: SecretKey[] = [];
+  for (const key of ALL_KEYS) {
     const value = parsed.get(key);
     if (value === undefined || value === '') continue;
     const existing = process.env[key];
@@ -116,7 +130,7 @@ export function saveSecretsEnv(dir: string, updates: Partial<Record<ManagedKey, 
 
 /** Serializa el mapa a texto `KEY=VALUE` ordenado y estable. */
 function serialize(map: Map<string, string>): string {
-  const lines = MANAGED_KEYS.filter((k) => {
+  const lines = ALL_KEYS.filter((k) => {
     const v = map.get(k);
     return v !== undefined && v !== '';
   }).map((k) => `${k}=${map.get(k) ?? ''}`);
