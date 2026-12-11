@@ -26,10 +26,14 @@ class FakeObs {
   /** El campo con que contesta la escena: los OBS viejos usan otro. */
   sceneField = 'sceneName';
   readonly inputs = new Map([['Voz de Shiro', false]]);
-  /** Si es `false`, acepta la conexión y no vuelve a decir nada. */
+  /** Si es `false`, acepta la conexión y no saluda. */
+  greets = true;
+  /** Si es `false`, no confirma la identificación hasta que se le pide con `confirm`. */
+  confirms = true;
+  /** Si es `false`, no contesta a las preguntas. */
   answers = true;
   /** Lo que contesta en vez de la respuesta normal, tal cual. */
-  rawReply: string | undefined;
+  rawReply: string | Buffer | undefined;
   identifies: Record<string, unknown>[] = [];
   readonly requests: string[] = [];
   readonly clients = new Set<WebSocket>();
@@ -41,6 +45,7 @@ class FakeObs {
       socket.on('message', (data) => {
         this.onMessage(socket, JSON.parse(rawDataToText(data)) as Message);
       });
+      if (!this.greets) return;
       const authentication =
         this.password === undefined ? {} : { authentication: { challenge: CHALLENGE, salt: SALT } };
       socket.send(JSON.stringify({ op: 0, d: { rpcVersion: 1, ...authentication } }));
@@ -68,7 +73,7 @@ class FakeObs {
       const expected =
         this.password === undefined ? undefined : obsAuthentication(this.password, SALT, CHALLENGE);
       if (d.authentication !== expected) socket.close(4009);
-      else socket.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
+      else if (this.confirms) this.confirm();
       return;
     }
     const type = String(d.requestType);
@@ -92,6 +97,13 @@ class FakeObs {
         : { result: true, code: 100 };
     const reply = { requestType: type, requestId: d.requestId, requestStatus, responseData };
     socket.send(JSON.stringify({ op: 7, d: reply }));
+  }
+
+  /** Confirma la identificación a quien esté conectado. */
+  confirm(): void {
+    for (const client of this.clients) {
+      client.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
+    }
   }
 
   /** Corta las conexiones abiertas, como al cerrar OBS, y deja de escuchar. */
@@ -136,7 +148,7 @@ afterEach(async () => {
 const live = (): AbortSignal => new AbortController().signal;
 
 async function until(condition: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 200 && !condition(); tries += 1) {
+  for (let tries = 0; tries < 1000 && !condition(); tries += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   expect(condition()).toBe(true);
@@ -261,6 +273,64 @@ describe('createObsReader', () => {
     await reader.stop();
   });
 
+  it('si OBS se cierra con una pregunta a medias, prueba otra vez y dice que no está abierto', async () => {
+    const obs = await fakeObs();
+    const reader = createObsReader({ port: obs.port, password: PASSWORD });
+    await reader.read(live());
+    obs.answers = false;
+    const reading = reader.read(live());
+    await until(() => obs.requests.length === 4);
+    await obs.stop();
+    expect(await reading).toStrictEqual({ open: false });
+    await reader.stop();
+  });
+
+  it('otro servicio en ese puerto es un fallo, no «OBS cerrado»', async () => {
+    const server = createServer((socket) => {
+      socket.on('error', () => undefined);
+      // Sin leer, el servidor no ve que el cliente cerró y no llega a cerrarse.
+      socket.resume();
+      socket.end('HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhola');
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+      const address = server.address();
+      const port = address !== null && typeof address !== 'string' ? address.port : 0;
+      const reader = createObsReader({ port, password: PASSWORD });
+      await expect(reader.read(live())).rejects.toThrow('no se pudo conectar con OBS');
+      expect(reader.connected).toBe(false);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it.each([
+    ['no saluda', { greets: false }],
+    ['no confirma la identificación', { confirms: false }],
+  ])('si OBS acepta la conexión y %s, falla al pasar el tope', async (_what, behaviour) => {
+    const obs = await fakeObs();
+    Object.assign(obs, behaviour);
+    const reader = createObsReader({ port: obs.port, password: PASSWORD, connectTimeoutMs: 80 });
+    await expect(reader.read(live())).rejects.toThrow('OBS no contestó al identificarse');
+    await until(() => obs.clients.size === 0);
+    expect(reader.connected).toBe(false);
+  });
+
+  it('pararlo mientras se conecta no deja esa conexión abierta', async () => {
+    const obs = await fakeObs();
+    obs.confirms = false;
+    const reader = createObsReader({ port: obs.port, password: PASSWORD });
+    const starting = reader.start(live());
+    await until(() => obs.identifies.length === 1);
+    await reader.stop();
+    obs.confirm();
+    await expect(starting).rejects.toThrow('se paró el lector de OBS');
+    await until(() => obs.clients.size === 0);
+    expect(reader.connected).toBe(false);
+  });
+
   it('si la conexión se corta y OBS sigue abierto, vuelve a conectarse', async () => {
     const obs = await fakeObs();
     const reader = createObsReader({ port: obs.port, password: PASSWORD });
@@ -283,6 +353,7 @@ describe('createObsReader', () => {
   it.each([
     ['algo que no es JSON', 'hola'],
     ['un mensaje sin datos', JSON.stringify({ op: 7 })],
+    ['un mensaje binario', Buffer.from('{"op":7,"d":{}}')],
   ])('falla y suelta la conexión si OBS contesta %s', async (_what, raw) => {
     const obs = await fakeObs();
     obs.rawReply = raw;
@@ -314,13 +385,15 @@ describe('createObsReader', () => {
 
   it('si se aborta mientras se identifica, falla y no deja la conexión abierta', async () => {
     const obs = await fakeObs();
-    obs.password = undefined;
-    const reader = createObsReader({ port: obs.port });
+    obs.confirms = false;
+    const reader = createObsReader({ port: obs.port, password: PASSWORD });
     const controller = new AbortController();
     const starting = reader.start(controller.signal);
+    await until(() => obs.identifies.length === 1);
     controller.abort(new Error('tarde'));
     await expect(starting).rejects.toThrow('tarde');
     await until(() => obs.clients.size === 0);
+    expect(reader.connected).toBe(false);
   });
 
   it('pararlo cierra la conexión, y dos veces no es un error', async () => {

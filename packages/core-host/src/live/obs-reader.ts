@@ -25,6 +25,8 @@ export interface ObsReaderOptions {
   password?: string;
   /** El nombre en OBS de la fuente de audio que mirar. Sin él no se mira ninguna. */
   audioSource?: string;
+  /** Para los tests: lo que se espera a OBS, como mucho, hasta estar identificado. */
+  connectTimeoutMs?: number;
 }
 
 /** El lector, y si ahora mismo tiene una conexión abierta con OBS. */
@@ -97,8 +99,11 @@ function abortError(signal: AbortSignal): Error {
 
 export function createObsReader(options: ObsReaderOptions): ObsConnection {
   const { port, password, audioSource } = options;
+  const connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
   let session: Session | undefined;
   let counter = 0;
+  /** Cuántas veces se ha parado: una conexión que se abría mientras tanto ya no se quiere. */
+  let stops = 0;
 
   /** Cierra una conexión y da por fallidas las preguntas que esperaban. */
   function drop(target: Session, error: Error): void {
@@ -112,12 +117,14 @@ export function createObsReader(options: ObsReaderOptions): ObsConnection {
   function connect(signal: AbortSignal): Promise<Session | undefined> {
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(`ws://${HOST}:${String(port)}`, {
-        handshakeTimeout: CONNECT_TIMEOUT_MS,
+        handshakeTimeout: connectTimeoutMs,
         maxPayload: MAX_MESSAGE_BYTES,
         perMessageDeflate: false,
         followRedirects: false,
       });
       const opened: Session = { socket, pending: new Map() };
+      const startedAfter = stops;
+      let greeted = false;
       let identified = false;
       let settled = false;
 
@@ -125,6 +132,7 @@ export function createObsReader(options: ObsReaderOptions): ObsConnection {
       const settle = (finish: () => void): void => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         signal.removeEventListener('abort', onAbort);
         finish();
       };
@@ -141,6 +149,11 @@ export function createObsReader(options: ObsReaderOptions): ObsConnection {
         });
       };
       signal.addEventListener('abort', onAbort, { once: true });
+      // El tope cubre todo hasta estar identificado, no solo abrir la conexión:
+      // algo que acepte la conexión y no diga nada no deja la lectura colgada.
+      const timer = setTimeout(() => {
+        fail('OBS no contestó al identificarse');
+      }, connectTimeoutMs);
 
       socket.on('error', (error: Error & { code?: string }) => {
         if (identified) {
@@ -168,6 +181,9 @@ export function createObsReader(options: ObsReaderOptions): ObsConnection {
         }
         const { op, d } = message;
         if (!identified && op === OP_HELLO) {
+          // Solo cuenta el primer saludo: no se identifica dos veces.
+          if (greeted) return;
+          greeted = true;
           let authentication: string | undefined;
           if (d.authentication !== undefined) {
             const { challenge, salt } = isRecord(d.authentication) ? d.authentication : {};
@@ -187,8 +203,14 @@ export function createObsReader(options: ObsReaderOptions): ObsConnection {
             eventSubscriptions: 0,
             ...(authentication !== undefined ? { authentication } : {}),
           };
-          socket.send(JSON.stringify({ op: OP_IDENTIFY, d: identify }));
+          socket.send(JSON.stringify({ op: OP_IDENTIFY, d: identify }), (error) => {
+            if (error != null) fail('no se pudo conectar con OBS');
+          });
         } else if (!identified && op === OP_IDENTIFIED) {
+          if (stops !== startedAfter) {
+            fail('se paró el lector de OBS');
+            return;
+          }
           settle(() => {
             identified = true;
             session = opened;
@@ -212,7 +234,10 @@ export function createObsReader(options: ObsReaderOptions): ObsConnection {
     });
   }
 
-  /** Una pregunta a OBS. Si se aborta, la conexión se suelta: su respuesta ya no interesa. */
+  /**
+   * Una pregunta a OBS. Si se aborta mientras espera la respuesta, la conexión
+   * se suelta: esa respuesta ya no interesa.
+   */
   function request(
     target: Session,
     requestType: string,
@@ -300,6 +325,7 @@ export function createObsReader(options: ObsReaderOptions): ObsConnection {
     },
     read,
     stop() {
+      stops += 1;
       if (session !== undefined) drop(session, new Error('se paró el lector de OBS'));
       return Promise.resolve();
     },
