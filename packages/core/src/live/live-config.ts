@@ -41,7 +41,10 @@ const TwitchSchema = z
 const emptyAsBlock = (value: unknown): unknown => value ?? {};
 
 export const LiveSettingsSchema = z.strictObject({
-  /** `false`: nada de la faceta se conecta, habla ni actúa. */
+  /**
+   * `false`: nada de la faceta se conecta, habla ni actúa, diga lo que diga
+   * el resto del bloque. Quien use un canal mira los dos: este y el suyo.
+   */
   enabled: z.boolean().default(false),
   twitch: z.preprocess(emptyAsBlock, TwitchSchema),
 });

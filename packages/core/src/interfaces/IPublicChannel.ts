@@ -15,13 +15,23 @@
 import type { ChannelStatus } from '../types/live.js';
 
 export interface IPublicChannel {
-  /** Su nombre en la configuración y en los eventos: `twitch`. */
+  /**
+   * Su nombre en la configuración y en los eventos: `twitch`. Minúsculas,
+   * cifras y guiones, empezando por una letra; 32 como mucho.
+   */
   readonly id: string;
   /**
    * Conecta y se mantiene conectado hasta `stop`: si la conexión se corta,
    * vuelve a intentarlo él. Se resuelve cuando acaba el primer intento, haya
-   * conectado o no: cómo va lo dice `status`. Si la señal se aborta antes,
-   * deshace lo que abrió y falla. Tras un fallo se le puede volver a llamar.
+   * conectado o no: cómo va lo dice `status`, también mientras dura.
+   *
+   * - Llamarlo otra vez sin haber parado no abre nada más.
+   * - Si la señal se aborta antes de que acabe ese primer intento, deshace lo
+   *   que abrió, queda parado y falla. Después la señal ya no cuenta: solo
+   *   `stop` lo para.
+   * - `stop` durante el primer intento lo deja parado, y `start` se resuelve
+   *   sin fallar.
+   * - Tras un fallo, o tras parar, se le puede volver a llamar.
    */
   start(signal: AbortSignal): Promise<void>;
   /** Cómo va ahora. No lanza y no espera a nadie. */

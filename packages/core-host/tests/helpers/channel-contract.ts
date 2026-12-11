@@ -2,6 +2,12 @@
  * La batería común de un canal público (ADR 0039 §2): lo que `IPublicChannel`
  * promete a quien lo usa, sea cual sea la plataforma. Cada canal la pasa en
  * su propio archivo de tests, con la red que necesite ya de mentira.
+ *
+ * Lo que pide tener un intento a medias o una conexión que se corta lo prueba
+ * cada canal en su archivo, con su red de mentira: que vuelve a conectar él
+ * tras un corte, y que abortar la señal durante el primer intento lo deja
+ * parado y hace fallar a `start`. Tampoco puede saber desde aquí si un canal
+ * parado tiene algo abierto.
  */
 
 import { CHANNEL_STATES, type IPublicChannel } from '@proyecto-shiro/core';
@@ -25,7 +31,7 @@ export function describeChannelContract(name: string, options: ChannelContractOp
       expect(channel.id).toMatch(/^[a-z][a-z0-9-]{0,31}$/);
     });
 
-    it('recién creado está parado y no ha abierto nada', async () => {
+    it('recién creado está parado', async () => {
       const channel = await options.make();
       expect(channel.status()).toStrictEqual(IDLE);
     });
@@ -67,12 +73,47 @@ export function describeChannelContract(name: string, options: ChannelContractOp
       expect(channel.status()).toStrictEqual(IDLE);
     });
 
-    it('con la señal ya abortada falla y se queda parado', async () => {
+    it('arrancarlo otra vez sin haber parado no es un error, y una parada basta', async () => {
       const channel = await options.make();
-      const reason = new Error('ya no hace falta');
       try {
-        await expect(channel.start(AbortSignal.abort(reason))).rejects.toBe(reason);
+        await channel.start(live());
+        await channel.start(live());
+        expect(channel.status().state).not.toBe('idle');
+      } finally {
+        await channel.stop();
+      }
+      expect(channel.status()).toStrictEqual(IDLE);
+    });
+
+    it('pararlo durante el primer intento lo deja parado y no hace fallar a start', async () => {
+      const channel = await options.make();
+      const starting = channel.start(live());
+      await channel.stop();
+      await expect(starting).resolves.toBeUndefined();
+      expect(channel.status()).toStrictEqual(IDLE);
+    });
+
+    it('abortar la señal después del primer intento no lo para', async () => {
+      const channel = await options.make();
+      const controller = new AbortController();
+      try {
+        await channel.start(controller.signal);
+        controller.abort(new Error('ya no cuenta'));
+        expect(channel.status().state).not.toBe('idle');
+      } finally {
+        await channel.stop();
+      }
+    });
+
+    it('con la señal ya abortada falla, se queda parado y se le puede volver a llamar', async () => {
+      const channel = await options.make();
+      try {
+        await expect(
+          channel.start(AbortSignal.abort(new Error('ya no hace falta'))),
+        ).rejects.toBeDefined();
         expect(channel.status()).toStrictEqual(IDLE);
+        await channel.start(live());
+        expect(channel.status().state).not.toBe('idle');
       } finally {
         await channel.stop();
       }

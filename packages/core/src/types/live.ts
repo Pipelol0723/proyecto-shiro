@@ -6,7 +6,7 @@
 /**
  * Cómo va un canal:
  *
- * - `idle`: parado. Sin un modo público puesto no se conecta.
+ * - `idle`: parado: nadie lo ha arrancado, o se le paró.
  * - `connecting`: conectando, o volviendo a conectar tras un corte.
  * - `connected`: le llega el chat.
  * - `needs-login`: falta el alta de la cuenta de Shiro, o hay que repetirla.
