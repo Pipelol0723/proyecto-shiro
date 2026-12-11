@@ -180,6 +180,25 @@ describe('arranque con los directos', () => {
     expect(liveChannel).not.toHaveBeenCalled();
   });
 
+  it('con la faceta apagada no crea el canal de Twitch aunque esté encendido', async () => {
+    const config = makeConfig({ enabled: false, twitch: { enabled: true, channel: 'alguien' } });
+    const server = await start(config, 'config');
+    const client = await connect(server);
+
+    await client.setMode('streaming');
+
+    expect(client.live).toStrictEqual([{ enabled: false, userId: 'default' }]);
+  });
+
+  it('con Twitch encendido crea su canal, que sin un modo público no se conecta', async () => {
+    // Sin modo público el canal no arranca: aquí no se llama a Twitch.
+    const config = makeConfig({ enabled: true, twitch: { enabled: true, channel: 'alguien' } });
+    const server = await start(config, 'config');
+    const client = await connect(server);
+
+    expect(client.live).toStrictEqual([{ enabled: true, channel: IDLE, userId: 'default' }]);
+  });
+
   it('encendida y sin ningún canal encendido, lo dice y no abre nada', async () => {
     // Twitch viene apagado: con la faceta encendida no hay canal que crear.
     const server = await start(makeConfig({ enabled: true }), 'config');

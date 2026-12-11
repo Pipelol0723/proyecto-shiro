@@ -25,6 +25,7 @@ beforeEach(() => {
 afterEach(async () => {
   await Promise.all(wirings.map((wiring) => wiring.dispose()));
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function wire(options: Partial<WireLiveOptions> = {}): LiveWiring {
@@ -156,8 +157,11 @@ describe('wireLive', () => {
   });
 
   it('si el canal no arranca, lo deja parado y lo vuelve a intentar con el siguiente cambio', async () => {
-    const logger = new Logger('error');
-    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    // El registro se mira donde se escribe: `wireLive` usa un Logger hijo.
+    const written = (['debug', 'info', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => undefined),
+    );
+    const logger = new Logger('debug');
     let fails = true;
     const fake = createFakeChannel({ id: 'twitch' });
     const flaky: IPublicChannel = {
@@ -173,13 +177,59 @@ describe('wireLive', () => {
     await vi.waitFor(() => {
       expect(fake.stops).toBe(1);
     });
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('TEXTO-QUE-NO-DEBE-SALIR');
+    const lines = JSON.stringify(written.map((spy) => spy.mock.calls));
+    expect(lines).toContain('no se pudo arrancar el canal del directo');
+    expect(lines).not.toContain('TEXTO-QUE-NO-DEBE-SALIR');
 
     fails = false;
     live.sync();
     await vi.waitFor(() => {
       expect(seen.at(-1)?.channel).toStrictEqual(connected());
     });
+  });
+
+  it('un canal que lanza al arrancar, en vez de rechazar, tampoco rompe nada', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let throws = true;
+    const fake = createFakeChannel({ id: 'twitch' });
+    const rude: IPublicChannel = {
+      id: fake.id,
+      start: (signal) => {
+        if (throws) throw new Error('sin arranque');
+        return fake.start(signal);
+      },
+      status: () => fake.status(),
+      stop: () => fake.stop(),
+    };
+    const live = wire({ createChannel: () => rude });
+    isPublic = true;
+    expect(() => {
+      live.sync();
+    }).not.toThrow();
+    await vi.waitFor(() => {
+      expect(fake.stops).toBe(1);
+    });
+
+    throws = false;
+    live.sync();
+    await vi.waitFor(() => {
+      expect(seen.at(-1)?.channel).toStrictEqual(connected());
+    });
+  });
+
+  it('poner y quitar el modo seguido no deja dos arranques a la vez', async () => {
+    const live = wire();
+    isPublic = true;
+    live.sync();
+    isPublic = false;
+    live.sync();
+    isPublic = true;
+    live.sync();
+    await vi.waitFor(() => {
+      expect(seen.at(-1)?.channel).toStrictEqual(connected());
+    });
+    expect(channel?.starts).toBe(2);
+    expect(channel?.stops).toBe(1);
   });
 
   it('un canal que lanza al preguntarle no rompe nada', async () => {
@@ -210,7 +260,7 @@ describe('wireLive', () => {
     expect(channel?.stops).toBe(1);
     channel?.set('connected', 3);
     live.sync();
-    await Promise.resolve();
+    await live.announce();
     expect(seen).toHaveLength(1);
     expect(channel?.starts).toBe(1);
   });

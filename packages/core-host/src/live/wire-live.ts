@@ -17,6 +17,14 @@ import type { EventMap, IEventBus, IPublicChannel, Logger } from '@proyecto-shir
 /** Cada cuánto se mira el recuento del canal mientras está arrancado. */
 const DEFAULT_POLL_MS = 5_000;
 
+/**
+ * Qué clase de error fue, sin su mensaje: lo que lanza un canal puede traer
+ * algo de fuera, y del chat no va nada al registro (ADR 0039 §2).
+ */
+function kind(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err;
+}
+
 export interface WireLiveOptions {
   bus: IEventBus<EventMap>;
   /** Si la faceta está encendida en la configuración. */
@@ -64,8 +72,7 @@ export function wireLive(options: WireLiveOptions): LiveWiring {
       lastSent = sent;
       await bus.emit('live:changed', { ...payload, userId });
     } catch (err) {
-      logger.warn('no se pudo anunciar cómo va el directo');
-      logger.debug('fallo al anunciar cómo va el directo', { err });
+      logger.warn('no se pudo anunciar cómo va el directo', { error: kind(err) });
     }
   };
 
@@ -85,8 +92,7 @@ export function wireLive(options: WireLiveOptions): LiveWiring {
     try {
       await channel.stop();
     } catch (err) {
-      logger.warn('no se pudo parar el canal del directo', { id: channel.id });
-      logger.debug('fallo al parar el canal del directo', { id: channel.id, err });
+      logger.warn('no se pudo parar el canal del directo', { id: channel.id, error: kind(err) });
     }
   };
 
@@ -96,17 +102,19 @@ export function wireLive(options: WireLiveOptions): LiveWiring {
     // El recuento cambia sin que el canal avise: se mira cada poco.
     poll = setInterval(changed, pollMs);
     poll.unref();
-    target.start(controller.signal).then(changed, (err: unknown) => {
+    // Un canal que lanza en vez de rechazar tampoco tumba a quien llama.
+    new Promise<void>((resolve) => {
+      resolve(target.start(controller.signal));
+    }).then(changed, (err: unknown) => {
       if (controller.signal.aborted) return;
-      logger.warn('no se pudo arrancar el canal del directo', { id: target.id });
-      logger.debug('fallo al arrancar el canal del directo', { id: target.id, err });
+      logger.warn('no se pudo arrancar el canal del directo', { id: target.id, error: kind(err) });
       // Se deja como parado: el próximo cambio de modo lo vuelve a intentar.
       if (running === controller) void stop().then(changed);
     });
   };
 
   return {
-    announce: () => report(true),
+    announce: () => (disposed ? Promise.resolve() : report(true)),
     sync() {
       if (disposed || channel === undefined) return;
       const wanted = publicMode();
