@@ -304,8 +304,27 @@ describe('canal de Twitch', () => {
     notification(server.socket(), '');
     notification(server.socket(), 'x'.repeat(129));
     notification(server.socket(), 'x'.repeat(128));
-    await until(() => f.channel.status().messagesPerMinute >= 1);
-    expect(f.channel.status().messagesPerMinute).toBe(1);
+    // Llegan en orden: con el último contado, los demás ya se miraron.
+    notification(server.socket(), 'último');
+    await until(() => f.channel.status().messagesPerMinute >= 2);
+    expect(f.channel.status().messagesPerMinute).toBe(2);
+  });
+
+  it('espacia también los reintentos si Twitch revoca nada más suscribirse', async () => {
+    const server = await eventSub();
+    const f = fixture({ url: server.url });
+    await f.start();
+    for (let round = 1; round <= 3; round++) {
+      await until(() => f.states.filter((state) => state === 'connected').length === round);
+      send(server.socket(round - 1), 'revocation', {
+        subscription: { status: 'version_removed' },
+      });
+    }
+    await until(() => f.subscriptionTimes.length === 4);
+    const [first = 0, second = 0, third = 0, fourth = 0] = f.subscriptionTimes;
+    expect(second - first).toBeGreaterThanOrEqual(35);
+    expect(third - second).toBeGreaterThanOrEqual(75);
+    expect(fourth - third).toBeGreaterThanOrEqual(155);
   });
 
   it('conserva hasta seis mil identificadores y admite nuevos cuando caducan', async () => {

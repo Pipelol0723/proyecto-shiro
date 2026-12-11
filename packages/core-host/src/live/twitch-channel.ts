@@ -31,7 +31,7 @@ export interface TwitchChannelDelays {
   keepaliveGraceMs: number;
   /** Lo que se espera, como mucho, a una llamada a Twitch. */
   requestMs: number;
-  /** Lo que tiene que aguantar una conexión para que su caída no cuente como seguida. */
+  /** Lo que tiene que aguantar una conexión para que la espera de reintento vuelva al mínimo. */
   settleMs: number;
 }
 
@@ -73,9 +73,8 @@ type Timer = ReturnType<typeof setTimeout>;
 interface Run {
   first: Promise<void>;
   finishFirst?: () => void;
+  /** La espera del próximo reintento: se dobla con cada fallo o caída. */
   retryMs: number;
-  /** La espera tras una conexión que cae: crece mientras caigan sin aguantar. */
-  dropMs: number;
   retry?: Timer;
   connection?: Connection;
 }
@@ -246,10 +245,8 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
       fail(owner, undefined);
       return;
     }
-    // Si Twitch acepta la suscripción y corta cada vez, no se le llama cada segundo.
-    const delay = owner.dropMs;
-    owner.dropMs = Math.min(delay * 2, delays.retryMaxMs);
-    owner.retryMs = Math.min(delays.retryMinMs * 2, delays.retryMaxMs);
+    const delay = owner.retryMs;
+    owner.retryMs = Math.min(delay * 2, delays.retryMaxMs);
     retry(owner, 'connecting', delay);
   }
 
@@ -371,9 +368,10 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
       if (!current(owner, connection)) return;
       connection.ready = true;
       connection.token = permission.token;
-      owner.retryMs = delays.retryMinMs;
+      // La espera vuelve al mínimo cuando la conexión aguanta, no al suscribirse:
+      // si Twitch acepta y enseguida corta o revoca, no se le llama cada segundo.
       connection.settled = setTimeout(() => {
-        owner.dropMs = delays.retryMinMs;
+        owner.retryMs = delays.retryMinMs;
       }, delays.settleMs).unref();
       scheduleValidation(owner, connection, permission.identity);
       publish('connected');
@@ -555,7 +553,6 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
       const owner: Run = {
         first,
         retryMs: delays.retryMinMs,
-        dropMs: delays.retryMinMs,
         finishFirst() {
           delete owner.finishFirst;
           signal.removeEventListener('abort', abort);
