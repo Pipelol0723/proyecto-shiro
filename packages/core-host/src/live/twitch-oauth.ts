@@ -88,7 +88,8 @@ function postForm(options: Call, url: string, fields: Record<string, string>): P
   });
 }
 
-async function readObject(
+/** Lee el cuerpo de una respuesta de Twitch como un objeto JSON, con un tope de tamaño. */
+export async function readJsonObject(
   response: Response,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
@@ -152,7 +153,7 @@ function isVerificationUri(value: unknown): value is string {
 }
 
 async function readGrantedTokens(response: Response, signal: AbortSignal): Promise<GrantedTokens> {
-  const data = await readObject(response, signal);
+  const data = await readJsonObject(response, signal);
   const {
     access_token: accessToken,
     refresh_token: refreshToken,
@@ -190,7 +191,7 @@ export async function requestDeviceCode(
     throw httpError(response.status);
   }
 
-  const data = await readObject(response, options.signal);
+  const data = await readJsonObject(response, options.signal);
   const {
     device_code: deviceCode,
     user_code: userCode,
@@ -262,7 +263,7 @@ export async function waitForDeviceTokens(
     if (response.status === 400) {
       let message: unknown;
       try {
-        ({ message } = await readObject(response, signal));
+        ({ message } = await readJsonObject(response, signal));
       } catch (error) {
         signal.throwIfAborted();
         // Una respuesta cortada o que no se entiende es otro fallo pasajero.
@@ -314,7 +315,7 @@ export async function validateToken(
     if (response.status === 401) return undefined;
     throw httpError(response.status);
   }
-  const data = await readObject(response, options.signal);
+  const data = await readJsonObject(response, options.signal);
   const {
     client_id: clientId,
     login,
