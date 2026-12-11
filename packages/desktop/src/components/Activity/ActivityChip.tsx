@@ -38,7 +38,8 @@ export function ActivityChip(): JSX.Element | null {
   if (mode !== null && isPublic) text = `${mode} · público`;
   if (unmarked) text = mode === null ? UNMARKED_TEXT : `${mode} · ${UNMARKED_TEXT}`;
   let detail = isPublic ? PUBLIC_DETAIL : QUIET_DETAIL;
-  if (unmarked) detail = UNMARKED_DETAIL;
+  // Con un modo privado puesto, el aviso se suma a su explicación.
+  if (unmarked) detail = mode === null ? UNMARKED_DETAIL : `${QUIET_DETAIL} ${UNMARKED_DETAIL}`;
   return (
     <span
       className={isPublic || unmarked ? `${styles.chip} ${styles.public}` : styles.chip}

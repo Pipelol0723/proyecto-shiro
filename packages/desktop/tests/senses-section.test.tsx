@@ -139,6 +139,13 @@ describe('el sentido de OBS en la sección', () => {
     expect(screen.getByText(/no se enseña lo que saben los sentidos privados/)).toBeDefined();
   });
 
+  it('un sentido que la app no conoce cuenta como privado', () => {
+    setup([{ id: 'olfato', status: 'ok', facts: { smell: 'café' } }, obs], { hidden: true });
+    const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
+    expect(rows[0]).not.toContain('café');
+    expect(screen.getByText(/no se enseña lo que saben los sentidos privados/)).toBeDefined();
+  });
+
   it('si es el único encendido, con un modo público no hay nada que avisar', () => {
     setup([obs], { hidden: true });
     expect(screen.queryByText(/no se enseña lo que saben/)).toBeNull();

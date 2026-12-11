@@ -80,6 +80,16 @@ it('si OBS emite y el modo no es público, lo avisa con un texto fijo', async ()
   expect(screen.getByRole('status').textContent).toBe('Jugando · OBS emite · modo privado');
 });
 
+it('con un modo privado puesto, el aviso de OBS no quita la explicación del modo', async () => {
+  const { announce, obs } = renderChip();
+  await announce('streaming', 'private');
+  await obs('ok', true);
+  const chip = screen.getByRole('status');
+  expect(chip.textContent).toBe('En directo · OBS emite · modo privado');
+  expect(chip.getAttribute('title')).toContain('no empieza a hablar por su cuenta');
+  expect(chip.getAttribute('title')).toContain('no hay un modo público puesto');
+});
+
 it('con un modo público puesto, que OBS emita no cambia la etiqueta', async () => {
   const { announce, obs } = renderChip();
   await announce('streaming', 'public');
