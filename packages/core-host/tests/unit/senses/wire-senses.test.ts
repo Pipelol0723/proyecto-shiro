@@ -21,6 +21,15 @@ const mail: SenseReading = {
   facts: { unread: 3 },
 };
 
+const obs: SenseReading = {
+  id: 'obs',
+  source: 'local',
+  scope: 'public',
+  inContext: true,
+  status: 'ok',
+  facts: { streaming: true, scene: 'la escena del juego' },
+};
+
 function fakeHub(readings: SenseReading[]) {
   const listeners = new Set<(reading: SenseReading) => void>();
   return {
@@ -106,6 +115,28 @@ describe('wireSenses', () => {
     expect(seen).toStrictEqual([
       { id: 'computer', status: 'ok', userId: 'me' },
       { id: 'computer', status: 'ok', userId: 'me' },
+    ]);
+  });
+
+  it('un sentido público lleva sus datos también con un modo público puesto', async () => {
+    const { senses } = wire([computer, obs]);
+    hidden = true;
+    await senses.announce();
+    expect(seen).toStrictEqual([
+      { id: 'computer', status: 'ok', userId: 'me' },
+      { id: 'obs', status: 'ok', facts: obs.facts, userId: 'me' },
+    ]);
+  });
+
+  it('un sentido público que no contesta, o de una cuenta de fuera, va sin datos', async () => {
+    const { senses } = wire([
+      { ...obs, status: 'failing' },
+      { ...obs, id: 'chat', source: 'network' },
+    ]);
+    await senses.announce();
+    expect(seen).toStrictEqual([
+      { id: 'obs', status: 'failing', userId: 'me' },
+      { id: 'chat', status: 'ok', userId: 'me' },
     ]);
   });
 

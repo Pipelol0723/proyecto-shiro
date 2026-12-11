@@ -115,10 +115,16 @@ export interface WireConversationFlowOptions {
   openNotes?: () => readonly Note[];
   /**
    * Lo que los sentidos saben ahora, para los datos del momento (ADR 0038
-   * §5). Sin ella, nada. Un turno público no las pide: los sentidos de hoy
-   * son privados (§4). No lanza: de los fallos se ocupa quien la crea.
+   * §5). Sin ella, nada. Un turno público no la pide: trae lo de todos los
+   * sentidos, también lo de los privados (§4). No lanza: de los fallos se
+   * ocupa quien la crea.
    */
   senseLines?: () => readonly string[];
+  /**
+   * Lo mismo, solo de los sentidos públicos (ADR 0039 §2): es la que pide un
+   * turno público. Sin ella, un turno público va sin nada de los sentidos.
+   */
+  publicSenseLines?: () => readonly string[];
   /**
    * Cache de buffers de audio TTS + origin HTTP del server. Cuando se
    * pasa, el pipeline sintetiza con `modules.tts`, cachea el buffer y
@@ -172,6 +178,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
     memoryReads = DEFAULT_MEMORY_READS,
     openNotes,
     senseLines,
+    publicSenseLines,
     audioCache,
   } = options;
   const child = logger.child({ module: 'ConversationFlow' });
@@ -350,7 +357,9 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       const moment = formatMoment({
         now: turnStartedAt,
         lastOwnerMessageAt: previousOwnerMessageAt ?? lastOwnerMessageAt,
-        senses: isPublic ? [] : (senseLines?.() ?? []),
+        // Por construcción y no por filtro: un turno público no llama a la
+        // función que trae lo de los sentidos privados.
+        senses: (isPublic ? publicSenseLines : senseLines)?.() ?? [],
       });
       const context = [memoryContext, notesBlock, moment]
         .filter((block) => block !== '')

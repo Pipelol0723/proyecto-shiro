@@ -344,3 +344,13 @@ El paso SE-3 trae dos sentidos más, el de la música y el de Discord. Vienen ap
 - **Con el binario instalado no funcionan todavía**, igual que el del equipo. Funcionan con `npm run dev`.
 - **Decisiones del agente, a revisar por el dueño.** Están en las dos notas anteriores, en la de hoy del [ADR 0036](0036-turnos-propios-e-iniciativa.md) y, reunidas, en el [plan de mejora](../plan-mejora-2026-11.md#vía-paralela-iniciativa-sentidos-vida-propia-y-directos).
 - **Sin probar con la app real, ni con música ni con una llamada de verdad.** El lector se probó suelto en el portátil de desarrollo, sin nada sonando.
+
+## Nota 2026-12-11 — el primer sentido público (D-1)
+
+El [ADR 0039](0039-directos-shiro-en-publico.md) (§2 y §14) trae el primer sentido con ámbito `public`, el de OBS. Con él cambia lo que el §4 y el §10 decían de los sentidos públicos.
+
+- **Los hechos de un sentido público entran en los turnos de los dos ámbitos,** igual que un turno privado lee la memoria pública. Lo de un sentido privado sigue sin entrar en un turno público.
+- **Sigue siendo por construcción y no por filtro.** Quien monta un turno público no llama a la función que trae lo de todos los sentidos: pide otra, que solo da lo de los públicos.
+- **`sense:changed` lleva los datos de un sentido público también con un modo público puesto.** Los de un sentido privado siguen viajando solo sin él.
+- **`in_context: false` vale igual para un sentido público:** con él, sus hechos no llegan a ningún modelo.
+- **La otra enmienda que anuncia el ADR 0039,** la del §8 (dónde vive una credencial que caduca), llega con el canal de Twitch, en otro PR de D-1.

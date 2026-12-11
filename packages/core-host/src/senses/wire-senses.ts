@@ -8,8 +8,10 @@
  *
  * Los datos viajan solo si el sentido es `local` (lo de una cuenta de fuera
  * espera al token del bus, P-40) y si no hay un modo público puesto: la
- * ventana puede estar saliendo en un directo. Cada evento sustituye al
- * anterior del mismo sentido: uno sin datos dice que no hay nada que enseñar.
+ * ventana puede estar saliendo en un directo. Los de un sentido público
+ * (hoy, el de OBS) viajan también con un modo público: lo que cuentan ya lo
+ * ve quien mira el directo (ADR 0039 §2). Cada evento sustituye al anterior
+ * del mismo sentido: uno sin datos dice que no hay nada que enseñar.
  */
 import type { EventMap, IEventBus, Logger } from '@proyecto-shiro/core';
 import type { SenseHub, SenseReading } from './sense-hub.js';
@@ -17,7 +19,7 @@ import type { SenseHub, SenseReading } from './sense-hub.js';
 export interface WireSensesOptions {
   bus: IEventBus<EventMap>;
   hub: Pick<SenseHub, 'all' | 'onChange'>;
-  /** Mientras devuelva `true` (hay un modo público puesto), ningún evento lleva datos. */
+  /** Mientras devuelva `true` (hay un modo público puesto), solo llevan datos los sentidos públicos. */
   hidden?: () => boolean;
   userId: string;
   logger: Logger;
@@ -33,12 +35,12 @@ export function wireSenses(options: WireSensesOptions): SensesWiring {
   const { bus, hub, userId } = options;
   const logger = options.logger.child({ module: 'Senses' });
 
-  const report = async ({ id, source, status, facts }: SenseReading): Promise<void> => {
+  const report = async ({ id, source, scope, status, facts }: SenseReading): Promise<void> => {
     try {
       // Solo hay datos con `ok`. Lo garantiza quien lee los sentidos; se mira
       // aquí también para que un cambio suyo no saque datos viejos.
-      const shown =
-        source === 'local' && status === 'ok' && options.hidden?.() !== true ? facts : undefined;
+      const visible = scope === 'public' || options.hidden?.() !== true;
+      const shown = source === 'local' && status === 'ok' && visible ? facts : undefined;
       await bus.emit('sense:changed', {
         id,
         status,

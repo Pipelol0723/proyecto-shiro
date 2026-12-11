@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  FILE_ONLY_KEYS,
   loadSecretsEnv,
   MANAGED_KEYS,
   SECRET_FIELD_TO_ENV,
@@ -25,6 +26,7 @@ beforeEach(() => {
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.ELEVENLABS_API_KEY;
   delete process.env.GEMINI_API_KEY;
+  delete process.env.OBS_WEBSOCKET_PASSWORD;
 });
 
 afterEach(() => {
@@ -32,6 +34,7 @@ afterEach(() => {
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.ELEVENLABS_API_KEY;
   delete process.env.GEMINI_API_KEY;
+  delete process.env.OBS_WEBSOCKET_PASSWORD;
 });
 
 describe('claves gestionadas', () => {
@@ -163,5 +166,37 @@ describe('loadSecretsEnv', () => {
     expect(loaded).toEqual(['ANTHROPIC_API_KEY']);
     expect(process.env.ANTHROPIC_API_KEY).toBe('a1');
     expect(process.env.OTHER_KEY).toBeUndefined();
+  });
+});
+
+describe('OBS_WEBSOCKET_PASSWORD — una clave que solo se escribe a mano', () => {
+  const file = (): string => join(dir, SECRETS_FILENAME);
+
+  it('el bus no puede ponerla: no es de MANAGED_KEYS ni tiene campo', () => {
+    expect(FILE_ONLY_KEYS).toStrictEqual(['OBS_WEBSOCKET_PASSWORD']);
+    expect(MANAGED_KEYS).not.toContain('OBS_WEBSOCKET_PASSWORD');
+    expect(Object.values(SECRET_FIELD_TO_ENV)).not.toContain('OBS_WEBSOCKET_PASSWORD');
+    saveSecretsEnv(dir, { OBS_WEBSOCKET_PASSWORD: 'por-el-bus' } as Record<string, string>);
+    expect(existsSync(file())).toBe(false);
+  });
+
+  it('se carga del archivo, sin pisar la del entorno', () => {
+    writeFileSync(file(), 'OBS_WEBSOCKET_PASSWORD=del-archivo\n', 'utf8');
+    expect(loadSecretsEnv(dir)).toEqual(['OBS_WEBSOCKET_PASSWORD']);
+    expect(process.env.OBS_WEBSOCKET_PASSWORD).toBe('del-archivo');
+
+    process.env.OBS_WEBSOCKET_PASSWORD = 'del-entorno';
+    expect(loadSecretsEnv(dir)).toEqual([]);
+    expect(process.env.OBS_WEBSOCKET_PASSWORD).toBe('del-entorno');
+  });
+
+  it('se conserva cuando el wizard guarda otra clave', () => {
+    writeFileSync(file(), 'OBS_WEBSOCKET_PASSWORD=del-archivo\n', 'utf8');
+    expect(saveSecretsEnv(dir, { GEMINI_API_KEY: 'g1' })).toBe(true);
+    expect(readFileSync(file(), 'utf8')).toBe(
+      'GEMINI_API_KEY=g1\nOBS_WEBSOCKET_PASSWORD=del-archivo\n',
+    );
+    saveSecretsEnv(dir, { GEMINI_API_KEY: '' });
+    expect(readFileSync(file(), 'utf8')).toBe('OBS_WEBSOCKET_PASSWORD=del-archivo\n');
   });
 });

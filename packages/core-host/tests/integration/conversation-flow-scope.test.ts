@@ -79,6 +79,7 @@ interface SetupOptions {
   modules?: Partial<LoadedModules>;
   openNotes?: () => readonly Note[];
   senseLines?: () => readonly string[];
+  publicSenseLines?: () => readonly string[];
   now?: () => Date;
   privateSeed?: readonly MemoryEntry[];
   publicSeed?: readonly MemoryEntry[];
@@ -126,6 +127,9 @@ function setup(options: SetupOptions = {}) {
       turns,
       ...(options.openNotes !== undefined ? { openNotes: options.openNotes } : {}),
       ...(options.senseLines !== undefined ? { senseLines: options.senseLines } : {}),
+      ...(options.publicSenseLines !== undefined
+        ? { publicSenseLines: options.publicSenseLines }
+        : {}),
       ...(options.withoutViews === true
         ? {}
         : {
@@ -183,6 +187,25 @@ describe('turno del dueño — ámbito público (ADR 0037 §6)', () => {
       expect(context.includes('Zoom')).toBe(carried);
       // A un turno público ni se le preguntan: por construcción, no por filtro.
       expect(senseLines).toHaveBeenCalledTimes(carried ? 1 : 0);
+    },
+  );
+
+  it.each(['private', 'public'] as const)(
+    'un turno %s lleva lo de los sentidos de su ámbito y no pide lo del otro (ADR 0039 §2)',
+    async (scope) => {
+      const privateLine = 'En el equipo del usuario: tiene delante Zoom (una llamada).';
+      const publicLine = 'El usuario está emitiendo en directo; en la emisión se ve otra escena.';
+      const senseLines = vi.fn(() => [privateLine, publicLine]);
+      const publicSenseLines = vi.fn(() => [publicLine]);
+      const { bus, llmLocal } = setup({ scope: () => scope, senseLines, publicSenseLines });
+
+      await bus.emit('user:message', { text: 'hola', userId: 'u1' });
+
+      const context = llmLocal.requests[0]?.context ?? '';
+      expect(context.endsWith(`\n- ${publicLine}`)).toBe(true);
+      expect(context.includes('Zoom')).toBe(scope === 'private');
+      expect(senseLines).toHaveBeenCalledTimes(scope === 'private' ? 1 : 0);
+      expect(publicSenseLines).toHaveBeenCalledTimes(scope === 'public' ? 1 : 0);
     },
   );
 

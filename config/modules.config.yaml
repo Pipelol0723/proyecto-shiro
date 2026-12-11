@@ -462,6 +462,36 @@ senses:
     # in_context: true
     # Cada cuántos segundos se le pregunta al sistema. Mínimo 5.
     # every_seconds: 10
+  obs:
+    # OBS (ADR 0039): si estás emitiendo y qué escena se ve. Lee del servidor
+    # de control que OBS trae de serie (en OBS: Tools → WebSocket Server
+    # Settings), solo en este equipo y con su contraseña. La contraseña no va
+    # aquí: va en OBS_WEBSOCKET_PASSWORD, en el `.env` o en `secrets.env`.
+    # Solo pregunta: no le manda ninguna orden a OBS ni lee nada más de él.
+    # Es el único sentido público: lo que cuenta ya lo ve quien mira el
+    # directo. Con él encendido, que emites y la escena entran en lo que
+    # Shiro sabe del momento en todos los turnos, también en los públicos, y
+    # la app lo enseña también con un modo público puesto. Si contesta el
+    # modelo de la nube, sale hacia su proveedor.
+    # Con OBS cerrado no falla: dice que no emites.
+    # Sin probar con el binario instalado: usa `npm run dev`.
+    enabled: false
+    # false: no llega a ningún modelo; solo se ve en la app.
+    # in_context: true
+    # Cada cuántos segundos se le pregunta a OBS. Mínimo 5.
+    # every_seconds: 5
+    # El puerto del servidor de control de OBS.
+    # port: 4455
+    # Tus escenas: el nombre exacto que tienen en OBS y cómo las dice Shiro.
+    # La que no esté aquí es «otra escena», sin nombre. `switchable` no hace
+    # nada todavía: dirá a cuáles puede cambiar Shiro cuando tenga manos.
+    # scenes:
+    #   Juego: { name: 'la escena del juego' }
+    #   Charla: { name: 'la charla' }
+    # La fuente de audio por la que sale la voz de Shiro en OBS, con su nombre
+    # exacto. Con ella, el sentido sabe también si está silenciada. Si no
+    # existe con ese nombre, el sentido entero falla.
+    # shiro_audio_source: 'Voz de Shiro'
 
 notices:
   # Avisos (ADR 0036, nota de SE-2): por qué vías de fuera del chat sale un

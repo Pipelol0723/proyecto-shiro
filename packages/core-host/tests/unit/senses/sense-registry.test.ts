@@ -9,6 +9,8 @@ import {
   type AudioSession,
   type ComputerReader,
   type ComputerReading,
+  type ObsReader,
+  type ObsReading,
 } from '@proyecto-shiro/core/node';
 import { createSenseHub, type SenseHub } from '../../../src/senses/sense-hub.js';
 import { buildSenses, SENSE_SPECS } from '../../../src/senses/sense-registry.js';
@@ -34,9 +36,18 @@ function fakeAudioReader() {
   } satisfies AudioReader;
 }
 
+/** Un lector de OBS de mentira: emite, con la escena «Juego». */
+function fakeObsReader(reading: ObsReading = { open: true, streaming: true, scene: 'Juego' }) {
+  return {
+    start: vi.fn((_signal: AbortSignal) => Promise.resolve()),
+    read: vi.fn((_signal: AbortSignal) => Promise.resolve(reading)),
+    stop: vi.fn(() => Promise.resolve()),
+  } satisfies ObsReader;
+}
+
 describe('buildSenses', () => {
-  it('los sentidos registrados son el del equipo, la música y Discord', () => {
-    expect(SENSE_SPECS.map(({ id }) => id)).toStrictEqual(['computer', 'music', 'discord']);
+  it('los sentidos registrados son el del equipo, la música, Discord y OBS', () => {
+    expect(SENSE_SPECS.map(({ id }) => id)).toStrictEqual(['computer', 'music', 'discord', 'obs']);
   });
 
   it.each(SENSE_SPECS.map(({ id }) => id))(
@@ -45,7 +56,11 @@ describe('buildSenses', () => {
       // Uno registrado que nadie crea se aceptaría en la configuración sin existir.
       const senses = buildSenses(
         { [id]: { enabled: true } },
-        { computerReader: fakeReader(), audioReader: fakeAudioReader() },
+        {
+          computerReader: fakeReader(),
+          audioReader: fakeAudioReader(),
+          obsReader: () => fakeObsReader(),
+        },
       );
       expect(senses.map(({ sense }) => sense.id)).toStrictEqual([id]);
     },
@@ -246,5 +261,83 @@ describe('lo que crea, en el objeto de estado', () => {
       'input',
       'output',
     ]);
+  });
+});
+
+describe('el sentido de OBS', () => {
+  afterEach(() => {
+    delete process.env.OBS_WEBSOCKET_PASSWORD;
+  });
+
+  it('se crea con la cadencia de partida, público y sin arrancar', () => {
+    const reader = fakeObsReader();
+    const obsReader = vi.fn(() => reader);
+    const [entry] = buildSenses({ obs: { enabled: true } }, { obsReader });
+    expect(entry).toMatchObject({ everyMs: 5_000, inContext: true });
+    expect(entry?.sense).toMatchObject({ id: 'obs', source: 'local', scope: 'public' });
+    expect(obsReader).toHaveBeenCalledOnce();
+    expect(obsReader).toHaveBeenLastCalledWith({ port: 4455 });
+    expect(reader.start).not.toHaveBeenCalled();
+  });
+
+  it('da al lector el puerto, la fuente de audio y la contraseña del entorno', () => {
+    process.env.OBS_WEBSOCKET_PASSWORD = 'del-entorno';
+    const obsReader = vi.fn(() => fakeObsReader());
+    buildSenses(
+      { obs: { enabled: true, port: 4460, shiro_audio_source: 'Voz de Shiro' } },
+      { obsReader },
+    );
+    expect(obsReader).toHaveBeenLastCalledWith({
+      port: 4460,
+      password: 'del-entorno',
+      audioSource: 'Voz de Shiro',
+    });
+  });
+
+  it('la contraseña no se puede poner en la configuración', () => {
+    const obsReader = vi.fn(() => fakeObsReader());
+    expect(() => buildSenses({ obs: { enabled: true, password: 'x' } }, { obsReader })).toThrow(
+      SensesConfigError,
+    );
+    expect(obsReader).not.toHaveBeenCalled();
+  });
+
+  it('apagado no crea ningún lector', () => {
+    const obsReader = vi.fn(() => fakeObsReader());
+    expect(buildSenses({ obs: { enabled: false, port: 4460 } }, { obsReader })).toStrictEqual([]);
+    expect(obsReader).not.toHaveBeenCalled();
+  });
+
+  it('sin lector de mentira crea el de verdad, que no conecta con nadie hasta arrancar', () => {
+    const [entry] = buildSenses({ obs: { enabled: true } });
+    expect(entry?.sense.id).toBe('obs');
+  });
+
+  it('en el objeto de estado da la escena con el nombre del dueño', async () => {
+    const reader = fakeObsReader();
+    const hub = createSenseHub({
+      senses: buildSenses(
+        { obs: { enabled: true, scenes: { Juego: { name: 'la escena del juego' } } } },
+        { obsReader: () => reader },
+      ),
+      logger: new Logger('error'),
+    });
+    try {
+      hub.start();
+      await vi.waitFor(() => {
+        expect(hub.get('obs')?.status).toBe('ok');
+      });
+      expect(hub.get('obs')).toStrictEqual({
+        id: 'obs',
+        source: 'local',
+        scope: 'public',
+        inContext: true,
+        status: 'ok',
+        facts: { streaming: true, scene: 'la escena del juego' },
+      });
+    } finally {
+      await hub.dispose();
+    }
+    expect(reader.stop).toHaveBeenCalled();
   });
 });
