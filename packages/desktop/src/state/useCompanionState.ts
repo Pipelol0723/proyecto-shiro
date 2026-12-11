@@ -21,6 +21,7 @@
  *   initiative:changed → INITIATIVE_CHANGED (nivel y tope del servidor)
  *   notes:reported   → NOTES_REPORTED (apuntes abiertos del servidor)
  *   sense:changed    → SENSE_CHANGED (estado y datos de un sentido encendido)
+ *   live:changed     → LIVE_CHANGED (cómo van los directos: la faceta y el canal del chat)
  *   presence:changed → ACTIVITY_CHANGED (modo de actividad y ámbito del servidor)
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar y al
@@ -70,6 +71,7 @@ import {
 } from './companion-reducer';
 import { newMessageId } from './message-id';
 import { readOpenNotes } from './open-notes';
+import { readLiveReport } from './live-report';
 import { readSenseReport } from './sense-report';
 
 export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAction>] {
@@ -147,6 +149,12 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
     // Llega de un bus sin token: se comprueba antes de guardarlo.
     const report = readSenseReport(p);
     if (report !== undefined) dispatch({ type: 'SENSE_CHANGED', report });
+  });
+
+  useBusEvent('live:changed', (p) => {
+    // Llega de un bus sin token: se comprueba antes de guardarlo.
+    const report = readLiveReport(p);
+    if (report !== undefined) dispatch({ type: 'LIVE_CHANGED', report });
   });
 
   useBusEvent('presence:changed', (p) => {

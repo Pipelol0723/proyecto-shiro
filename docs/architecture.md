@@ -229,6 +229,7 @@ acciones cuando el usuario actúa:
 | `NOTES_REPORTED`        | `bus.on('notes:reported')` — los apuntes abiertos, al conectar y cuando cambian                                                           | `notes:reported`        |
 | (cliente origina)       | `bus.emit('notes:delete')` al borrar un apunte en Setup → Apuntes                                                                         | `notes:delete`          |
 | `SENSE_CHANGED`         | `bus.on('sense:changed')` — el estado de un sentido encendido y lo que sabe, al conectar y cuando cambia                                  | `sense:changed`         |
+| `LIVE_CHANGED`          | `bus.on('live:changed')` — si los directos están encendidos y cómo va el canal del chat, con sus mensajes por minuto                      | `live:changed`          |
 | (sin acción)            | `bus.on('notice:raised')` → `<SystemNotices>` lo saca como notificación del sistema, si se activó en Setup → Avisos                       | `notice:raised`         |
 
 > **Wiring voz → texto unificado**: `useCompanionState` re-emite

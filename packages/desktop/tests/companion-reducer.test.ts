@@ -892,6 +892,26 @@ describe('companionReducer — turnos y voz (ADR 0036)', () => {
   });
 });
 
+describe('LIVE_CHANGED', () => {
+  const report = {
+    enabled: true,
+    channel: { id: 'twitch', state: 'connected' as const, messagesPerMinute: 3 },
+  };
+  const state = companionReducer(baseState, { type: 'LIVE_CHANGED', report });
+
+  it('guarda lo último que anunció el servidor, y cada anuncio sustituye al anterior', () => {
+    expect(baseState.live).toBeNull();
+    expect(state.live).toEqual(report);
+    const off = companionReducer(state, { type: 'LIVE_CHANGED', report: { enabled: false } });
+    expect(off.live).toEqual({ enabled: false });
+  });
+
+  it('al caerse la conexión lo olvida, y al reiniciar la conversación lo conserva', () => {
+    expect(companionReducer(state, { type: 'CONNECTION_LOST' }).live).toBeNull();
+    expect(companionReducer(state, { type: 'RESET' }).live).toEqual(report);
+  });
+});
+
 describe('SENSE_CHANGED', () => {
   const facts = { active: true, idle_minutes: 0, program: 'Visual Studio Code', kind: 'work' };
   const computer = { id: 'computer', status: 'ok' as const, facts };

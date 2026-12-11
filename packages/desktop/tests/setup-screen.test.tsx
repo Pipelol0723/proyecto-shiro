@@ -26,6 +26,7 @@ vi.mock('../src/state/use-companion', () => ({
     {
       activity: { mode: 'gaming', scope: activityState.scope },
       initiative: { level: 'normal', capReached: false },
+      live: null,
       notes: [],
       senses: [
         {
@@ -82,7 +83,7 @@ function cardOf(name: string): HTMLElement {
 }
 
 describe('SetupScreen', () => {
-  it('muestra el modo, la iniciativa confirmada, los apuntes y los sentidos antes de Memoria', () => {
+  it('muestra el modo, la iniciativa confirmada, los apuntes, los sentidos y el directo antes de Memoria', () => {
     render(<SetupScreen />);
     const activity = screen.getByRole('heading', { name: 'Modo de actividad' });
     const initiative = screen.getByRole('heading', { name: 'Iniciativa' });
@@ -97,7 +98,9 @@ describe('SetupScreen', () => {
     ).toBeTruthy();
     const senses = screen.getByRole('heading', { name: 'Sentidos' });
     expect(notes.compareDocumentPosition(senses) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(senses.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const live = screen.getByRole('heading', { name: 'Directo' });
+    expect(senses.compareDocumentPosition(live) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(live.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       screen.getByText('Tienes delante Visual Studio Code (trabajo)', { exact: false }),
     ).toBeDefined();
