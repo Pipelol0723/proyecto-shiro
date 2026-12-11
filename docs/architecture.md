@@ -469,7 +469,8 @@ Un **sentido** es una fuente de fuera de la app de la que el servidor lee
 hechos ([ADR 0038](adr/0038-sentidos-fuentes-de-hechos.md)). Vienen apagados
 y se encienden en el bloque `senses:` de la configuración, que se valida
 entero al arrancar. El primero es el del equipo (paso SE-1); los de la
-música y de Discord llegan con SE-3.
+música y de Discord llegan con SE-3, y el de OBS, el primero público, con
+D-1.
 
 - **El contrato** es `ISense` (`packages/core/src/interfaces/ISense.ts`): un
   nombre, de dónde lee (`local` o `network`), su ámbito, qué hechos da y cómo
@@ -497,6 +498,14 @@ música y de Discord llegan con SE-3.
   segundo, si el dueño está en una llamada. De la salida miran solo el
   nivel de cada programa, y de la entrada, solo quién la tiene abierta. No
   salen a la red y, de partida, preguntan cada diez segundos.
+- **El sentido de OBS** (`obs-sense.ts`, en la misma carpeta) es el primero
+  de ámbito público ([ADR 0039](adr/0039-directos-shiro-en-publico.md) §2):
+  dice si el dueño emite, qué escena se ve, con el nombre de su tabla
+  `scenes`, y si la fuente de la voz de Shiro está silenciada. Le pregunta
+  al servidor WebSocket que OBS trae de serie, solo en el equipo del dueño
+  (`packages/core-host/src/live/obs-reader.ts`, con el `ws` del servidor),
+  cada cinco segundos de partida y sin mandarle órdenes. OBS cerrado no es
+  un fallo: es «no emite».
 - **Lo que hace el servidor con ello** (`bootstrap.ts`):
   - la presencia lo lee (`computer-signals.ts`): un rato sin tocar el equipo
     quita el «delante», salvo con un mensaje reciente del dueño o con un
@@ -512,9 +521,11 @@ música y de Discord llegan con SE-3.
     Discord, salvo con `in_context: false`;
   - y `wire-senses.ts` cuenta el estado a los clientes con `sense:changed`:
     al cambiar, al conectarse uno y al poner o quitar un modo público.
-- **Nunca en público.** Con un modo público puesto, ningún turno lleva esa
-  línea y `sense:changed` viaja sin datos. Al ponerlo se anuncia lo primero,
-  antes de cortar los turnos privados.
+- **Lo privado, nunca en público.** Con un modo público puesto, ningún turno
+  lleva la línea de un sentido privado y su `sense:changed` viaja sin datos.
+  Al ponerlo se anuncia lo primero, antes de cortar los turnos privados. Lo
+  de un sentido público sí entra en los turnos públicos, por un camino
+  aparte (`createPublicSenseLines`), y viaja con sus datos.
 - **La app solo enseña** (Setup → Sentidos): no enciende ni apaga nada
   mientras el bus no tenga token.
 - **No añade disparos.** Cambia cuándo calla Shiro, cuándo da al dueño por
@@ -522,8 +533,47 @@ música y de Discord llegan con SE-3.
   modelo; la tabla de disparos no gana filas.
 
 Fuera de Windows, o con el binario instalado, que todavía no lleva la
-librería nativa, un sentido queda en `failing` y todo sigue como sin él. SE-1
-y SE-3 están sin probar con la app real.
+librería nativa, un sentido de los que leen de Windows queda en `failing` y
+todo sigue como sin él. SE-1 y SE-3 están sin probar con la app real, y el
+sentido de OBS, con un OBS de verdad.
+
+### Directos: Shiro en público
+
+Los directos ([ADR 0039](adr/0039-directos-shiro-en-publico.md)) son el
+ámbito público de la memoria más lo que Shiro sabe y hace de un directo. Con
+el paso D-1 solo mira: sabe por el sentido de OBS si el dueño emite y cuenta
+los mensajes del chat. Todo viene apagado y se enciende en el archivo.
+
+- **El contrato del canal** es `IPublicChannel`
+  (`packages/core/src/interfaces/IPublicChannel.ts`): por donde entra y
+  sale el chat. En D-1 solo tiene `start`, `status` y `stop`, y su estado
+  dice cómo va y cuántos mensajes llegaron en el último minuto. Corre en el
+  servidor, como los sentidos, y no conoce el bus, el modelo ni la memoria.
+  Una batería común (`tests/helpers/channel-contract.ts`, en
+  `packages/core-host`) comprueba el contrato en cada implementación.
+- **El canal de Twitch** (`packages/core-host/src/live/twitch-channel.ts`)
+  se suscribe por EventSub, con un WebSocket hacia Twitch, a los mensajes
+  del chat del canal del dueño. De cada mensaje guarda durante un minuto su
+  identificador y la hora de llegada, para contarlos; no guarda su texto
+  ni quién lo escribe. Si la conexión se corta, vuelve a conectar él.
+- **Los permisos de Twitch** son de una cuenta propia de Shiro. El alta va
+  por terminal (`twitch-login.ts`, con `npm run twitch:login`), por el flujo
+  de dispositivo de Twitch y pidiendo solo leer el chat. El permiso queda en
+  `twitch-tokens.json`, junto a `secrets.env`, y `twitch-auth.ts` lo
+  renueva antes de que caduque. No viaja por el bus ni va a la copia de
+  seguridad.
+- **El arranque** (`wire-live.ts`) crea el canal si `live.enabled` y
+  `live.twitch.enabled` están encendidos (`live-config.ts`, en el núcleo),
+  lo arranca solo mientras hay un modo público puesto y cuenta a los
+  clientes cómo va con `live:changed`: al cambiar y al conectarse uno. El
+  servidor no escucha ese evento.
+- **La app solo enseña**: Setup → Directo, y un aviso en la cabecera si OBS
+  emite sin un modo público puesto.
+
+En D-1 ningún texto del chat se guarda ni llega a un modelo, al bus, a la
+memoria o al registro. Está sin probar con un OBS ni con un Twitch de
+verdad. La ventana del chat, el filtro, la voz en público y las manos llegan
+de D-2 en adelante.
 
 ## TTS: cadena configurable (Gemini, ElevenLabs, SystemTTS), audio HTTP efímero
 

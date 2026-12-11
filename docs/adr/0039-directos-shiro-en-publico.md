@@ -1,6 +1,6 @@
 # ADR 0039: Directos — Shiro en público: el chat, las manos, el filtro y el pánico
 
-- **Status**: Accepted (sin implementar)
+- **Status**: Accepted (D-1 implementado; faltan D-2 a D-8)
 - **Fecha**: 2026-12-11
 - **Decidido por**: Pipelol0723
 
@@ -410,3 +410,18 @@ Lo que el paso D-1 concretó del §11 y del §12 al montar el canal en el arranq
 - **El canal se conecta solo mientras hay un modo público puesto** y se desconecta al quitarlo: sin directo no hay nada que contar.
 - **`live:changed` lleva, en D-1,** si la faceta está encendida y, del canal, cómo va y cuántos mensajes llegaron en el último minuto. El pánico y lo gastado llegan con D-2.
 - **El recuento se mira cada 5 segundos** y el evento solo viaja cuando algo cambia, además de cuando un cliente se conecta.
+
+## Nota 2026-12-11 — D-1 queda hecho
+
+El paso D-1 está implementado. Es el primer paso del ADR y solo mira: Shiro no dice ni hace nada en público.
+
+- **El sentido `obs`** (§2): si el dueño emite, qué escena se ve y, si se le da el nombre de la fuente, si la voz de Shiro está silenciada. Es el primer sentido público. Se enciende en `senses.obs`.
+- **El canal del chat de Twitch** (§2): se conecta con la cuenta de Shiro mientras hay un modo público puesto y cuenta los mensajes del último minuto. No guarda su texto ni quién los escribe, y nada de ello llega a un modelo, al bus, a la memoria o al registro. Se enciende en `live:`.
+- **El alta de la cuenta de Shiro** (§11): una vez, por terminal, con `npm run twitch:login`. El servidor renueva el permiso solo.
+- **La app** enseña en Setup → Directo lo que dice OBS, cómo va el canal y sus mensajes por minuto, y la cabecera avisa si OBS emite sin un modo público puesto (§1). No cambia el modo: lo sigue poniendo el dueño.
+
+Todo viene apagado. Lo que D-1 concretó está en las notas de arriba y en las del 2026-12-11 del [ADR 0038](0038-sentidos-fuentes-de-hechos.md), con las decisiones del agente que el dueño tiene por revisar.
+
+**Sin probar con un OBS ni con un Twitch de verdad**, ni con la app real del dueño ni con el binario instalado: las pruebas usan un OBS y un Twitch de mentira. Para probarlo, el dueño crea la cuenta de Twitch de Shiro, registra la aplicación en Twitch, hace el alta y activa el servidor WebSocket de OBS. La guía está en el [README](../../README.md#configuración).
+
+Queda el resto del ADR: D-2 a D-8. D-2 no se arranca sin que el dueño apruebe lo que pide (P-33, IN-7 y la latencia medida).
