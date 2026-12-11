@@ -376,3 +376,15 @@ Lo que el paso D-1 concretó del §2 y del §11 al escribir el sentido `obs`. So
 - **Lo que llega a un modelo** es que hay directo y la escena, con el nombre que le dio el dueño; una escena que no está en su tabla es «otra escena». Sin directo no hay línea. Que la voz esté silenciada viaja en `sense:changed` y no entra en el contexto.
 - **`switchable` existe ya** en la tabla de escenas y no hace nada hasta D-3.
 - **Sin probar con un OBS de verdad:** las pruebas hablan con uno de mentira que sigue el protocolo. Tampoco con el binario instalado.
+
+## Nota 2026-12-11 — D-1: el alta de la cuenta de Shiro y sus permisos
+
+Lo que el paso D-1 concretó del §11 al escribir el alta por terminal y la renovación de los permisos. Son decisiones del agente, a revisar por el dueño.
+
+- **El alta es `npm run twitch:login`.** Le hace falta el identificador de una aplicación de Twitch, que registra el dueño en la consola de Twitch como cliente público: no tiene secreto que guardar. Se le pasa con `--client-id` o en `TWITCH_CLIENT_ID`.
+- **Pide un solo permiso: leer el chat** (`user:read:chat`). Escribir en él es de D-2 y pedirá repetir el alta.
+- **El archivo es `twitch-tokens.json`,** en la carpeta desde la que arranca el servidor. Va sin cifrar, como `secrets.env`, y guarda también el identificador de la aplicación: el servidor no necesita más configuración que el alta. En Windows lo protegen solo los permisos de su carpeta.
+- **El permiso de renovación vale una sola vez:** cada renovación trae otro. Si el par nuevo no se puede guardar, el servidor lo conserva en memoria y lo vuelve a intentar; si se reinicia antes de conseguirlo, hay que repetir el alta.
+- **Si el dueño borra o repite el alta con el servidor en marcha, manda lo que hizo él.**
+- **En la terminal salen** la dirección donde confirmar, el código corto y el nombre de la cuenta con la que quedó hecha. El código de dispositivo y los permisos no se escriben nunca, tampoco en un error.
+- **Sin probar con Twitch de verdad:** las pruebas hablan con uno de mentira. La cuenta de Shiro y la aplicación las crea el dueño.

@@ -27,6 +27,7 @@
     "bench:eval": "node scripts/bench-eval.mjs",
     "bench:judge": "node --env-file-if-exists=.env scripts/bench-judge.mjs",
     "reindex-memory": "npm run reindex-memory -w @proyecto-shiro/core-host --",
+    "twitch:login": "npm run twitch:login -w @proyecto-shiro/core-host --",
     "backup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-homelab.ps1",
     "backup:check": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restore-check.ps1",
     "backup:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/restore-backup.ps1",

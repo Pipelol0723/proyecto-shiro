@@ -538,6 +538,7 @@ cp -r docs/design/chibi-prototype/test-model/assets \
 | `npm run backup:check`                          | Ensayo de restauración de una copia                         |
 | `npm run backup:restore`                        | Restaura una copia (sin `-Yes` solo dice lo que haría)      |
 | `npm run reindex-memory`                        | Prepara la memoria local para volver a llenar Letta         |
+| `npm run twitch:login`                          | Da de alta la cuenta de Shiro para leer el chat de Twitch   |
 | `npm run agents:sync`                           | Regenera AGENTS.md desde los bloques de CLAUDE.md           |
 | `npm run agents:check`                          | Falla si AGENTS.md no coincide con CLAUDE.md                |
 
