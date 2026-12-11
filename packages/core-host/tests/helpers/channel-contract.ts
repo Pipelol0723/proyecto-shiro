@@ -1,0 +1,81 @@
+/**
+ * La batería común de un canal público (ADR 0039 §2): lo que `IPublicChannel`
+ * promete a quien lo usa, sea cual sea la plataforma. Cada canal la pasa en
+ * su propio archivo de tests, con la red que necesite ya de mentira.
+ */
+
+import { CHANNEL_STATES, type IPublicChannel } from '@proyecto-shiro/core';
+import { describe, expect, it } from 'vitest';
+
+export interface ChannelContractOptions {
+  /** Un canal nuevo, parado, con lo de fuera preparado para que conecte. */
+  make: () => IPublicChannel | Promise<IPublicChannel>;
+  /** Cómo debe quedar tras el primer intento. Sin él, vale cualquiera menos parado. */
+  outcome?: Exclude<(typeof CHANNEL_STATES)[number], 'idle'>;
+}
+
+const IDLE = { state: 'idle', messagesPerMinute: 0 } as const;
+
+export function describeChannelContract(name: string, options: ChannelContractOptions): void {
+  const live = (): AbortSignal => new AbortController().signal;
+
+  describe(`contrato de un canal público — ${name}`, () => {
+    it('su nombre sirve para la configuración y para los eventos', async () => {
+      const channel = await options.make();
+      expect(channel.id).toMatch(/^[a-z][a-z0-9-]{0,31}$/);
+    });
+
+    it('recién creado está parado y no ha abierto nada', async () => {
+      const channel = await options.make();
+      expect(channel.status()).toStrictEqual(IDLE);
+    });
+
+    it('pararlo sin haber arrancado, y dos veces, no es un error', async () => {
+      const channel = await options.make();
+      await channel.stop();
+      await channel.stop();
+      expect(channel.status()).toStrictEqual(IDLE);
+    });
+
+    it('arrancar se resuelve al acabar el primer intento y deja dicho cómo va', async () => {
+      const channel = await options.make();
+      try {
+        await channel.start(live());
+        const { state, messagesPerMinute } = channel.status();
+        expect(CHANNEL_STATES).toContain(state);
+        expect(state).not.toBe('idle');
+        if (options.outcome !== undefined) expect(state).toBe(options.outcome);
+        expect(Number.isSafeInteger(messagesPerMinute)).toBe(true);
+        expect(messagesPerMinute).toBeGreaterThanOrEqual(0);
+        if (state !== 'connected') expect(messagesPerMinute).toBe(0);
+      } finally {
+        await channel.stop();
+      }
+    });
+
+    it('pararlo lo deja parado, y se le puede volver a arrancar', async () => {
+      const channel = await options.make();
+      try {
+        await channel.start(live());
+        await channel.stop();
+        expect(channel.status()).toStrictEqual(IDLE);
+        await channel.start(live());
+        expect(channel.status().state).not.toBe('idle');
+      } finally {
+        await channel.stop();
+      }
+      expect(channel.status()).toStrictEqual(IDLE);
+    });
+
+    it('con la señal ya abortada falla y se queda parado', async () => {
+      const channel = await options.make();
+      const reason = new Error('ya no hace falta');
+      try {
+        await expect(channel.start(AbortSignal.abort(reason))).rejects.toBe(reason);
+        expect(channel.status()).toStrictEqual(IDLE);
+      } finally {
+        await channel.stop();
+      }
+    });
+  });
+}

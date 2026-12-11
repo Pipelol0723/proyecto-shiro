@@ -96,3 +96,16 @@ describe('ModulesConfigSchema · avisos', () => {
     expect(ModulesConfigSchema.safeParse({ ...base, notices }).success).toBe(true);
   });
 });
+
+describe('ModulesConfigSchema · directos', () => {
+  const base = baseConfig({ active: 'SystemTTS' });
+
+  it('deja pasar el bloque live tal cual: lo valida parseLiveConfig', () => {
+    const live = { enabled: true, twitch: { enabled: true, channel: 'un_canal' } };
+    expect(ModulesConfigSchema.parse({ ...base, live }).live).toEqual(live);
+  });
+
+  it.each([undefined, null])('acepta el bloque live en %j', (live) => {
+    expect(ModulesConfigSchema.safeParse({ ...base, live }).success).toBe(true);
+  });
+});

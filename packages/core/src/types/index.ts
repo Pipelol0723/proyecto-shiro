@@ -57,6 +57,9 @@ export {
   noteDay,
 } from './notes.js';
 
+export type { ChannelState, ChannelStatus } from './live.js';
+export { CHANNEL_STATES } from './live.js';
+
 export type { NoticeChannel, NoticeImportance } from './notices.js';
 export {
   NOTICE_CHANNELS,

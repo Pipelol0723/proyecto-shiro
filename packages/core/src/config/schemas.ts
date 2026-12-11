@@ -83,6 +83,8 @@ export const ModulesConfigSchema = z.object({
   senses: z.record(z.string(), z.unknown()).nullish(),
   // Igual: lo valida `parseNoticesConfig`.
   notices: z.record(z.string(), z.unknown()).nullish(),
+  // Igual: lo valida `parseLiveConfig`.
+  live: z.record(z.string(), z.unknown()).nullish(),
 });
 
 export type ModuleSlot = z.infer<typeof ModuleSlotSchema>;

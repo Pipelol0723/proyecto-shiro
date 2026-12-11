@@ -42,6 +42,8 @@ export {
 export type { NoticesSettings } from './notices/notices-config.js';
 export { SensesConfigError, parseSensesConfig } from './senses/senses-config.js';
 export type { SenseSettings, SenseSettingsSpec, SensesSettings } from './senses/senses-config.js';
+export { LiveConfigError, LiveSettingsSchema, parseLiveConfig } from './live/live-config.js';
+export type { LiveSettings } from './live/live-config.js';
 export {
   ComputerSense,
   ComputerSenseSettingsSchema,
