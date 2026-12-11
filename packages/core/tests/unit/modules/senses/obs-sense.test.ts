@@ -72,6 +72,17 @@ describe('ObsSenseSettingsSchema', () => {
     ['una clave que no existe', { host: '10.0.0.2' }],
     ['un puerto que no es un puerto', { port: 0 }],
     ['un puerto con decimales', { port: 4455.5 }],
+    ['un puerto demasiado alto', { port: 65_536 }],
+    ['un puerto escrito como texto', { port: '4455' }],
+    [
+      'una escena con un nombre en OBS demasiado largo',
+      { scenes: { ['a'.repeat(201)]: { name: 'x' } } },
+    ],
+    [
+      'una escena con un nombre que decir demasiado largo',
+      { scenes: { Juego: { name: 'a'.repeat(41) } } },
+    ],
+    ['una fuente de audio demasiado larga', { shiro_audio_source: 'a'.repeat(201) }],
     ['una escena sin nombre en OBS', { scenes: { ' ': { name: 'la charla' } } }],
     ['una escena con un salto de línea', { scenes: { 'a\nb': { name: 'la charla' } } }],
     ['una escena sin nombre que decir', { scenes: { Juego: { name: ' ' } } }],
@@ -82,6 +93,15 @@ describe('ObsSenseSettingsSchema', () => {
     ['una fuente de audio con un carácter de control', { shiro_audio_source: 'Voz\u0007' }],
   ])('rechaza %s', (_what, raw) => {
     expect(ObsSenseSettingsSchema.safeParse(raw).success).toBe(false);
+  });
+
+  it('admite los nombres de OBS con emojis compuestos y recorta el nombre que se dice', () => {
+    const parsed = ObsSenseSettingsSchema.parse({
+      scenes: { '👨‍💻 Código': { name: ' el código ' } },
+      shiro_audio_source: '🎙️ Shiro',
+    });
+    expect(parsed.scenes['👨‍💻 Código']?.name).toBe('el código');
+    expect(parsed.shiro_audio_source).toBe('🎙️ Shiro');
   });
 
   it(`admite ${String(MAX_SCENES)} escenas y ni una más`, () => {
@@ -181,6 +201,17 @@ describe('ObsSense', () => {
     if (scene !== undefined) scene.name = 'otra cosa';
     reader.next = { open: true, streaming: true, scene: 'Juego' };
     expect(await sense.read(signal)).toStrictEqual({ streaming: true, scene: 'el juego' });
+    expect(sense.facts.scene).toStrictEqual({
+      type: 'enum',
+      values: ['el juego', 'other', 'none'],
+    });
+  });
+
+  it('si quien lee falla, la lectura falla con su mismo error', async () => {
+    const reader = new FakeReader();
+    const failure = new Error('OBS rechazó la contraseña');
+    reader.read = () => Promise.reject(failure);
+    await expect(new ObsSense(withSource, reader).read(signal)).rejects.toBe(failure);
   });
 
   it('pasa la señal a quien lee, al arrancar y al leer', async () => {

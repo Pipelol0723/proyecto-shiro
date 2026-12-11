@@ -25,7 +25,11 @@ export const OTHER_SCENE = 'other';
 /** OBS no está abierto, o su servidor de control está apagado. */
 export const NO_SCENE = 'none';
 
-/** Lo que se lee de OBS. */
+/**
+ * Lo que se lee de OBS. Que nadie escuche en su puerto es `open: false`. Todo
+ * lo demás que impida leer (una contraseña que no vale, una respuesta que no
+ * se entiende) no es una lectura: quien lee lanza un error.
+ */
 export type ObsReading =
   | {
       /** OBS no está abierto, o su servidor de control está apagado. */
@@ -55,13 +59,17 @@ export interface ObsReader {
 /** Cuántas escenas caben en la tabla: sus nombres van al contexto del modelo. */
 export const MAX_SCENES = 100;
 
-/** El nombre que algo tiene en OBS: una línea, tal cual se escribió allí. */
+/**
+ * El nombre que algo tiene en OBS: una línea, tal cual se escribió allí. Solo
+ * se compara, nunca se dice ni se enseña, así que admite lo que OBS admite,
+ * emojis compuestos incluidos.
+ */
 const obsNameSchema = z
   .string()
   .max(200)
   .refine((name) => name.trim() !== '', 'falta el nombre')
   .refine(
-    (name) => !/[\p{C}\p{Zl}\p{Zp}]/u.test(name),
+    (name) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name),
     'el nombre va en una sola línea y sin caracteres de control',
   );
 
@@ -164,7 +172,8 @@ export class ObsSense implements ISense {
     if (!this.watchesSource) {
       return { streaming, scene: this.scenes.get(scene) ?? OTHER_SCENE };
     }
-    // Sin saber si está silenciada no hay lectura: es por donde el dueño la calla.
+    // Sin saber si está silenciada no hay lectura, tampoco de lo demás: es por
+    // donde el dueño la calla. Pasa si la fuente no existe en OBS con ese nombre.
     if (typeof sourceMuted !== 'boolean') {
       throw new Error('OBS no dijo si la fuente de audio de Shiro está silenciada');
     }
