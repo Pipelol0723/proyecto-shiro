@@ -77,6 +77,15 @@ export {
 export type { DiscordSenseSettings } from './modules/senses/discord-sense.js';
 export type { AudioFlow, AudioReader, AudioSession } from './modules/senses/audio-reader.js';
 export {
+  MAX_SCENES,
+  NO_SCENE,
+  OTHER_SCENE,
+  ObsSense,
+  ObsSenseSettingsSchema,
+  obsSenseSpec,
+} from './modules/senses/obs-sense.js';
+export type { ObsReader, ObsReading, ObsSenseSettings } from './modules/senses/obs-sense.js';
+export {
   NotesConfigError,
   NotesSettingsSchema,
   parseNotesConfig,
