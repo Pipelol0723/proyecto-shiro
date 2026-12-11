@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readSenseReport } from '../src/state/sense-report';
+import { obsIsStreaming, readSenseReport } from '../src/state/sense-report';
 
 const facts = { active: true, idle_minutes: 0, program: 'Visual Studio Code', kind: 'work' };
 
@@ -63,5 +63,38 @@ describe('readSenseReport', () => {
     ['un anuncio sin estado', { id: 'computer' }],
   ])('no entiende %s', (_what, value) => {
     expect(readSenseReport(value)).toBeUndefined();
+  });
+});
+
+describe('obsIsStreaming', () => {
+  const streaming = { streaming: true, scene: 'none' };
+
+  it('dice que sí solo con el sentido de OBS en marcha y emitiendo', () => {
+    expect(obsIsStreaming([{ id: 'obs', status: 'ok', facts: streaming }])).toBe(true);
+    expect(
+      obsIsStreaming([
+        { id: 'computer', status: 'ok', facts: {} },
+        { id: 'obs', status: 'ok', facts: streaming },
+      ]),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['sin sentidos', []],
+    [
+      'sin emitir',
+      [{ id: 'obs', status: 'ok' as const, facts: { ...streaming, streaming: false } }],
+    ],
+    ['sin datos', [{ id: 'obs', status: 'ok' as const }]],
+    [
+      'con un dato que no es un sí',
+      [{ id: 'obs', status: 'ok' as const, facts: { streaming: 'true' } }],
+    ],
+    [
+      'con otro sentido que diga lo mismo',
+      [{ id: 'mail', status: 'ok' as const, facts: streaming }],
+    ],
+  ])('dice que no %s', (_what, senses) => {
+    expect(obsIsStreaming(senses)).toBe(false);
   });
 });

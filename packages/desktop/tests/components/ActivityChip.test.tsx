@@ -29,6 +29,15 @@ function renderChip() {
           userId: 'me',
         });
       }),
+    obs: (status: EventMap['sense:changed']['status'], streaming?: boolean) =>
+      act(async () => {
+        await bus.emit('sense:changed', {
+          id: 'obs',
+          status,
+          ...(streaming === undefined ? {} : { facts: { streaming, scene: 'none' } }),
+          userId: 'me',
+        });
+      }),
   };
 }
 
@@ -57,4 +66,37 @@ it('un modo público que este cliente no conoce se anuncia igual', async () => {
   const { announce } = renderChip();
   await announce('nadando', 'public');
   expect(screen.getByRole('status').textContent).toBe('Modo público');
+});
+
+it('si OBS emite y el modo no es público, lo avisa con un texto fijo', async () => {
+  const { announce, obs } = renderChip();
+  await announce('none', 'private');
+  await obs('ok', true);
+  const chip = screen.getByRole('status');
+  expect(chip.textContent).toBe('OBS emite · modo privado');
+  expect(chip.getAttribute('title')).toContain('no hay un modo público puesto');
+
+  await announce('gaming', 'private');
+  expect(screen.getByRole('status').textContent).toBe('Jugando · OBS emite · modo privado');
+});
+
+it('con un modo público puesto, que OBS emita no cambia la etiqueta', async () => {
+  const { announce, obs } = renderChip();
+  await announce('streaming', 'public');
+  await obs('ok', true);
+  const chip = screen.getByRole('status');
+  expect(chip.textContent).toBe('En directo · público');
+  expect(chip.getAttribute('title')).toContain('memoria aparte');
+});
+
+it('si OBS deja de emitir, o deja de leerse, el aviso se quita', async () => {
+  const { container, announce, obs } = renderChip();
+  await announce('none', 'private');
+  await obs('ok', true);
+  await obs('ok', false);
+  expect(container.textContent).toBe('');
+
+  await obs('ok', true);
+  await obs('failing');
+  expect(container.textContent).toBe('');
 });

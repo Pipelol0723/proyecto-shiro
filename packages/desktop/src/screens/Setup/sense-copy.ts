@@ -79,6 +79,29 @@ export function describeDiscord(facts: SenseFacts): string | undefined {
   return inCall ? 'Estás en una llamada de Discord.' : 'No estás en ninguna llamada de Discord.';
 }
 
+// Los valores del sentido de OBS para «ninguna escena» y «una escena que no
+// está en la tabla».
+const NO_SCENE = 'none';
+const OTHER_SCENE = 'other';
+
+/** Lo que sabe el sentido de OBS, dicho al dueño. `undefined` si los datos no se entienden. */
+export function describeObs(facts: SenseFacts): string | undefined {
+  const { streaming, scene, shiro_muted: muted } = facts;
+  if (typeof streaming !== 'boolean' || typeof scene !== 'string' || scene === '') return undefined;
+  if (muted !== undefined && typeof muted !== 'boolean') return undefined;
+
+  let text = streaming ? 'Estás emitiendo.' : 'No estás emitiendo.';
+  if (scene !== NO_SCENE) {
+    const shown = scene === OTHER_SCENE ? 'una escena que no está en tu tabla' : scene;
+    text += streaming ? ` Se ve ${shown}.` : ` En OBS está puesta ${shown}.`;
+  }
+  if (muted === true) text += ' La voz de Shiro está silenciada en OBS.';
+  return text;
+}
+
+const OBS_FAILING =
+  'No se puede leer. Revisa el puerto y la contraseña del servidor WebSocket de OBS y, si le diste una fuente de audio, su nombre.';
+
 // Los tres leen de Windows con una librería que el binario instalado no lleva.
 const WINDOWS_ONLY =
   'No se puede leer. Solo funciona en Windows, y todavía no con el binario instalado.';
@@ -88,6 +111,11 @@ interface SenseCopy {
   describe: (facts: SenseFacts) => string | undefined;
   /** Qué mirar si no funciona. */
   failing: string;
+  /**
+   * Un sentido público: lo que sabe ya lo ve quien mira un directo, así que
+   * se enseña también con un modo público puesto (ADR 0039 §2).
+   */
+  public?: boolean;
 }
 
 const SENSES: ReadonlyMap<string, SenseCopy> = new Map([
@@ -101,6 +129,7 @@ const SENSES: ReadonlyMap<string, SenseCopy> = new Map([
   ],
   ['music', { name: 'La música', describe: describeMusic, failing: WINDOWS_ONLY }],
   ['discord', { name: 'Discord', describe: describeDiscord, failing: WINDOWS_ONLY }],
+  ['obs', { name: 'OBS', describe: describeObs, failing: OBS_FAILING, public: true }],
 ]);
 
 export function senseDetail(
@@ -109,8 +138,14 @@ export function senseDetail(
 ): string | undefined {
   const copy = SENSES.get(id);
   if (status === 'failing') return copy?.failing ?? 'No se puede leer ahora mismo.';
-  if (status !== 'ok' || hidden || facts === undefined) return undefined;
+  if (status !== 'ok' || facts === undefined) return undefined;
+  if (hidden && copy?.public !== true) return undefined;
   return copy?.describe(facts);
+}
+
+/** Si lo que sabe un sentido se calla con un modo público puesto. */
+export function isPrivateSense(id: string): boolean {
+  return SENSES.get(id)?.public !== true;
 }
 
 /** El nombre que la app da a un sentido. `undefined` si no lo conoce. */

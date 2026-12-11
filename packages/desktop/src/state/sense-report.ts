@@ -55,3 +55,10 @@ export function readSenseReport(value: unknown): SenseReport | undefined {
   const read = status === 'ok' && facts !== undefined ? readFacts(facts) : undefined;
   return read === undefined ? { id, status } : { id, status, facts: read };
 }
+
+/** Si el sentido de OBS dice ahora mismo que el dueño está emitiendo. */
+export function obsIsStreaming(senses: readonly SenseReport[]): boolean {
+  return senses.some(
+    ({ id, status, facts }) => id === 'obs' && status === 'ok' && facts?.streaming === true,
+  );
+}

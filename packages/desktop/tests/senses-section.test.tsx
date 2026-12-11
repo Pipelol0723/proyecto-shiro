@@ -1,6 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { describeComputer, describeDiscord, describeMusic } from '../src/screens/Setup/sense-copy';
+import {
+  describeComputer,
+  describeDiscord,
+  describeMusic,
+  describeObs,
+} from '../src/screens/Setup/sense-copy';
 import { SensesSection, type SensesSectionProps } from '../src/screens/Setup/SensesSection';
 import type { SenseReport } from '../src/state/sense-report';
 
@@ -109,6 +114,73 @@ describe('los sentidos de la música y de Discord en la sección', () => {
     );
     expect(document.body.textContent).not.toContain('Spotify');
     expect(document.body.textContent).not.toContain('llamada');
+  });
+});
+
+describe('el sentido de OBS en la sección', () => {
+  const obs: SenseReport = {
+    id: 'obs',
+    status: 'ok',
+    facts: { streaming: true, scene: 'la escena del juego' },
+  };
+
+  it('enseña si emites y qué escena se ve', () => {
+    setup([obs]);
+    expect(screen.getByRole('listitem').textContent).toBe(
+      'OBSEstás emitiendo. Se ve la escena del juego.✓ en marcha',
+    );
+  });
+
+  it('con un modo público puesto lo sigue enseñando, y lo del equipo no', () => {
+    setup([computer, obs], { hidden: true });
+    const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
+    expect(rows[0]).toBe('El equipo✓ en marcha');
+    expect(rows[1]).toContain('Estás emitiendo. Se ve la escena del juego.');
+    expect(screen.getByText(/no se enseña lo que saben los sentidos privados/)).toBeDefined();
+  });
+
+  it('si es el único encendido, con un modo público no hay nada que avisar', () => {
+    setup([obs], { hidden: true });
+    expect(screen.queryByText(/no se enseña lo que saben/)).toBeNull();
+  });
+
+  it('si no funciona dice qué mirar en OBS', () => {
+    setup([{ id: 'obs', status: 'failing' }]);
+    const row = screen.getByRole('listitem').textContent;
+    expect(row).toContain('la contraseña del servidor WebSocket de OBS');
+    expect(row).not.toContain('Solo funciona en Windows');
+  });
+});
+
+describe('describeObs', () => {
+  it.each([
+    [{ streaming: true, scene: 'la charla' }, 'Estás emitiendo. Se ve la charla.'],
+    [
+      { streaming: true, scene: 'other' },
+      'Estás emitiendo. Se ve una escena que no está en tu tabla.',
+    ],
+    [{ streaming: true, scene: 'none' }, 'Estás emitiendo.'],
+    [{ streaming: false, scene: 'la charla' }, 'No estás emitiendo. En OBS está puesta la charla.'],
+    // OBS cerrado: ni directo ni escena.
+    [{ streaming: false, scene: 'none' }, 'No estás emitiendo.'],
+    [{ streaming: false, scene: 'none', shiro_muted: false }, 'No estás emitiendo.'],
+    [
+      { streaming: true, scene: 'la charla', shiro_muted: true },
+      'Estás emitiendo. Se ve la charla. La voz de Shiro está silenciada en OBS.',
+    ],
+  ])('con %j dice «%s»', (facts, text) => {
+    expect(describeObs(facts)).toBe(text);
+  });
+
+  it.each<Record<string, boolean | number | string>>([
+    {},
+    { streaming: 'true', scene: 'la charla' },
+    { streaming: true },
+    { streaming: true, scene: '' },
+    { streaming: true, scene: 3 },
+    { streaming: true, scene: 'la charla', shiro_muted: 'no' },
+  ])('con %j no dice nada', (facts) => {
+    expect(describeObs(facts)).toBeUndefined();
   });
 });
 
