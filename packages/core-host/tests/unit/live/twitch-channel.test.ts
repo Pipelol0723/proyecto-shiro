@@ -6,6 +6,7 @@ import type { TwitchAuth, TwitchIdentity } from '../../../src/live/twitch-auth.j
 import {
   createTwitchChannel,
   TWITCH_API_URL,
+  twitchReconnectUrl,
   type TwitchChannelOptions,
 } from '../../../src/live/twitch-channel.js';
 import {
@@ -296,6 +297,17 @@ describe('canal de Twitch', () => {
     expect(f.channel.status()).toEqual({ state: 'idle', messagesPerMinute: 0 });
   });
 
+  it('no cuenta un aviso con un identificador vacío o demasiado largo', async () => {
+    const server = await eventSub();
+    const f = fixture({ url: server.url });
+    await f.start();
+    notification(server.socket(), '');
+    notification(server.socket(), 'x'.repeat(129));
+    notification(server.socket(), 'x'.repeat(128));
+    await until(() => f.channel.status().messagesPerMinute >= 1);
+    expect(f.channel.status().messagesPerMinute).toBe(1);
+  });
+
   it('conserva hasta seis mil identificadores y admite nuevos cuando caducan', async () => {
     const server = await eventSub();
     let time = 100_000;
@@ -329,8 +341,8 @@ describe('canal de Twitch', () => {
     const connected = f.channel.status();
     f.statuses.push(500);
     server.socket().send(`${CHAT_TEXT} ${CHAT_AUTHOR} ${ACCESS} ${REFRESH}`);
-    await until(() => f.channel.status().state === 'failing');
-    expect(f.states).toEqual(['connecting', 'connected', 'connecting', 'failing']);
+    await until(() => f.states.includes('failing'));
+    expect(f.states.slice(0, 4)).toEqual(['connecting', 'connected', 'connecting', 'failing']);
     expect(f.logs[2]).toHaveBeenCalledWith('Llegó una trama inválida de EventSub.');
     expect(f.logs[2]).toHaveBeenCalledWith('Falló una llamada a la API de Twitch.', {
       status: 500,
@@ -351,12 +363,11 @@ describe('canal de Twitch', () => {
     const server = await eventSub({ keepaliveSeconds: 0.08 });
     const f = fixture({ url: server.url });
     await f.start();
-    await until(
-      () => f.requests(SUBSCRIPTIONS_URL).length === 2 && f.channel.status().state === 'connected',
-    );
-    expect(server.sockets).toHaveLength(2);
+    // Con un plazo tan corto la conexión cae una y otra vez: se mira el historial.
+    await until(() => f.states.length >= 4);
+    expect(server.sockets.length).toBeGreaterThanOrEqual(2);
     expect(f.requests(USERS_URL)).toHaveLength(1);
-    expect(f.states).toEqual(['connecting', 'connected', 'connecting', 'connected']);
+    expect(f.states.slice(0, 4)).toEqual(['connecting', 'connected', 'connecting', 'connected']);
   });
 
   it('cierra una conexión que no envía la bienvenida a tiempo', async () => {
@@ -408,7 +419,7 @@ describe('canal de Twitch', () => {
     ['version_removed', 'failing'],
   ])('cierra la sesión revocada con %s y pasa a %s', async (status, next) => {
     const server = await eventSub();
-    const f = fixture({ url: server.url, delays: { retryMinMs: 200, needsLoginMs: 200 } });
+    const f = fixture({ url: server.url, delays: { retryMinMs: 5_000, needsLoginMs: 5_000 } });
     await f.start();
     notification(server.socket(), 'uno');
     await until(() => f.channel.status().messagesPerMinute === 1);
@@ -469,6 +480,44 @@ describe('canal de Twitch', () => {
     expect(f.requests(USERS_URL)).toHaveLength(1);
   });
 
+  it('espacia los reintentos si la conexión cae una y otra vez nada más suscribirse', async () => {
+    const server = await eventSub();
+    const f = fixture({ url: server.url });
+    await f.start();
+    for (let drop = 1; drop <= 3; drop++) {
+      await until(() => f.states.filter((state) => state === 'connected').length === drop);
+      server.socket(drop - 1).terminate();
+    }
+    await until(() => f.subscriptionTimes.length === 4);
+    const [first = 0, second = 0, third = 0, fourth = 0] = f.subscriptionTimes;
+    expect(second - first).toBeGreaterThanOrEqual(35);
+    expect(third - second).toBeGreaterThanOrEqual(75);
+    expect(fourth - third).toBeGreaterThanOrEqual(155);
+    expect(f.requests(USERS_URL)).toHaveLength(1);
+  });
+
+  it('reconecta desde cero si la conexión del traslado no llega a servir', async () => {
+    const server = await eventSub({ welcome: false });
+    const f = fixture({ url: server.url, delays: { welcomeMs: 600 } });
+    const welcome = (index: number) => {
+      send(server.socket(index), 'session_welcome', {
+        session: { id: `sesion-${String(index)}`, keepalive_timeout_seconds: 30 },
+      });
+    };
+    const started = f.start();
+    await until(() => server.sockets.length === 1);
+    welcome(0);
+    await started;
+    send(server.socket(), 'session_reconnect', { session: { reconnect_url: server.url } });
+    // La segunda conexión no saluda: pasado el plazo se deja todo y se empieza de nuevo.
+    await until(() => server.sockets.length === 3);
+    welcome(2);
+    await until(() => f.channel.status().state === 'connected');
+    expect(f.requests(SUBSCRIPTIONS_URL)).toHaveLength(2);
+    expect(f.states).toEqual(['connecting', 'connected', 'connecting', 'connected']);
+    await until(() => server.server.clients.size === 1);
+  });
+
   it('deja el canal en fallo cuando Twitch no encuentra al dueño', async () => {
     const server = await eventSub();
     const f = fixture({ url: server.url });
@@ -485,8 +534,8 @@ describe('canal de Twitch', () => {
     const f = fixture({ url: server.url });
     await f.start();
     await closeServer(server.server);
-    await until(() => f.channel.status().state === 'connecting');
-    await until(() => f.channel.status().state === 'failing');
+    await until(() => f.states.includes('failing'));
+    expect(f.states.slice(0, 4)).toEqual(['connecting', 'connected', 'connecting', 'failing']);
     const restarted = await eventSub({ port: server.port });
     await until(() => f.channel.status().state === 'connected');
     expect(restarted.sockets).toHaveLength(1);
@@ -494,7 +543,7 @@ describe('canal de Twitch', () => {
 
   it('aborta un arranque en curso y comparte el primer intento entre llamadas a start', async () => {
     const server = await eventSub({ welcome: false });
-    const f = fixture({ url: server.url });
+    const f = fixture({ url: server.url, delays: { welcomeMs: 5_000 } });
     const controller = new AbortController();
     const first = f.start(controller.signal);
     const second = f.start();
@@ -532,11 +581,16 @@ describe('canal de Twitch', () => {
 
   it('valida periódicamente, tolera fallos transitorios y pide el alta si se rechaza la renovación', async () => {
     const server = await eventSub();
-    const f = fixture({ url: server.url, delays: { validateEveryMs: 25 } });
+    const f = fixture({
+      url: server.url,
+      delays: { validateEveryMs: 25, needsLoginMs: 5_000 },
+    });
     await f.start();
     f.setValidation(() => new Response(null, { status: 503 }));
-    await until(() => f.requests(TWITCH_VALIDATE_URL).length >= 2);
+    // La del arranque y dos más: la segunda solo sale si la primera se toleró.
+    await until(() => f.requests(TWITCH_VALIDATE_URL).length >= 3);
     expect(f.channel.status().state).toBe('connected');
+    expect(f.states).toEqual(['connecting', 'connected']);
     f.setValidation(() => new Response(null, { status: 401 }));
     f.auth.renew.mockRejectedValueOnce(
       new TwitchAuthError('needs-login', `Alta rechazada ${REFRESH}`),
@@ -561,7 +615,8 @@ describe('canal de Twitch', () => {
           }),
     );
     await f.start();
-    await until(() => f.auth.identity.mock.calls.length >= 2);
+    // Varios reintentos enteros: el permiso rechazado no se vuelve a probar.
+    await until(() => f.auth.identity.mock.calls.length >= 4);
     expect(f.channel.status().state).toBe('needs-login');
     expect(f.auth.renew).toHaveBeenCalledTimes(1);
     expect(f.requests(TWITCH_VALIDATE_URL)).toHaveLength(2);
@@ -594,4 +649,30 @@ describeChannelContract('Twitch, con un EventSub de mentira', {
     return fixture({ url: server.url }).channel;
   },
   outcome: 'connected',
+});
+
+// Sin red: la función solo mira la dirección.
+describe('twitchReconnectUrl', () => {
+  it('acepta una dirección wss de twitch.tv', () => {
+    const address = twitchReconnectUrl('wss://cell-a.eventsub.wss.twitch.tv/ws?id=1');
+    expect(address?.href).toBe('wss://cell-a.eventsub.wss.twitch.tv/ws?id=1');
+    // El puerto de siempre, escrito, es el mismo.
+    expect(twitchReconnectUrl('wss://eventsub.wss.twitch.tv:443/ws')).toBeDefined();
+  });
+
+  it.each([
+    ['no es un texto', 42],
+    ['no es una dirección', 'ni una dirección'],
+    ['no es un WebSocket', 'https://eventsub.wss.twitch.tv/ws'],
+    ['va sin cifrar', 'ws://eventsub.wss.twitch.tv/ws'],
+    ['es de un dominio que solo empieza igual', 'wss://eventsub.wss.twitch.tv.example.com/ws'],
+    ['es de un dominio que solo acaba parecido', 'wss://eviltwitch.tv/ws'],
+    ['es el dominio pelado', 'wss://twitch.tv/ws'],
+    ['acaba en punto', 'wss://eventsub.wss.twitch.tv./ws'],
+    ['lleva otro puerto', 'wss://eventsub.wss.twitch.tv:8443/ws'],
+    ['lleva credenciales', 'wss://usuario:clave@eventsub.wss.twitch.tv/ws'],
+    ['es de este equipo', 'wss://127.0.0.1/ws'],
+  ])('rechaza la que %s', (_name, value) => {
+    expect(twitchReconnectUrl(value)).toBeUndefined();
+  });
 });

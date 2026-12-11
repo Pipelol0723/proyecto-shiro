@@ -15,6 +15,7 @@ export interface TwitchChannelOptions {
   logger: Logger;
   /** Avisa de los cambios de estado. */
   onChange?: () => void;
+  /** El reloj del recuento, en milisegundos. Por defecto, uno que no retrocede. */
   now?: () => number;
   /** Dirección alternativa para las pruebas. */
   url?: string;
@@ -30,6 +31,8 @@ export interface TwitchChannelDelays {
   keepaliveGraceMs: number;
   /** Lo que se espera, como mucho, a una llamada a Twitch. */
   requestMs: number;
+  /** Lo que tiene que aguantar una conexión para que su caída no cuente como seguida. */
+  settleMs: number;
 }
 
 const DEFAULT_DELAYS: TwitchChannelDelays = {
@@ -40,12 +43,30 @@ const DEFAULT_DELAYS: TwitchChannelDelays = {
   welcomeMs: 10_000,
   keepaliveGraceMs: 5_000,
   requestMs: 15_000,
+  settleMs: 60_000,
 };
 const CHAT_TYPE = 'channel.chat.message';
 const CHAT_SCOPE = 'user:read:chat';
 const MINUTE_MS = 60_000;
 const MAX_MESSAGES = 6_000;
-const MAX_TIMER_MS = 2 ** 31 - 1;
+/** Un identificador de Twitch mide unas decenas de caracteres; más no se guarda. */
+const MAX_ID_LENGTH = 128;
+/** Twitch anuncia un plazo de silencio de 10 a 600 segundos; más no se le cree. */
+const MAX_KEEPALIVE_SECONDS = 600;
+
+/**
+ * La dirección a la que Twitch pide mudar la conexión, si es suya: `wss`, de
+ * `twitch.tv`, en el puerto de siempre y sin credenciales. Llega por la
+ * conexión, así que no se le cree sin mirarla.
+ */
+export function twitchReconnectUrl(value: unknown): URL | undefined {
+  if (typeof value !== 'string') return undefined;
+  const address = URL.parse(value);
+  if (address?.username !== '' || address.password !== '') return undefined;
+  const ours =
+    address.protocol === 'wss:' && address.port === '' && address.hostname.endsWith('.twitch.tv');
+  return ours ? address : undefined;
+}
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -53,6 +74,8 @@ interface Run {
   first: Promise<void>;
   finishFirst?: () => void;
   retryMs: number;
+  /** La espera tras una conexión que cae: crece mientras caigan sin aguantar. */
+  dropMs: number;
   retry?: Timer;
   connection?: Connection;
 }
@@ -64,6 +87,7 @@ interface Connection {
   primary?: Session;
   replacement?: Session;
   validation?: Timer;
+  settled?: Timer;
 }
 
 interface Session {
@@ -126,7 +150,7 @@ function discardBody(response: Response): void {
 
 export function createTwitchChannel(options: TwitchChannelOptions): IPublicChannel {
   const { auth, fetch, logger, onChange } = options;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? (() => performance.now());
   const url = options.url ?? TWITCH_EVENTSUB_URL;
   const testUrl = options.url === undefined ? null : URL.parse(options.url);
   const delays = { ...DEFAULT_DELAYS, ...options.delays };
@@ -178,6 +202,7 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
     if (connection === undefined) return;
     delete owner.connection;
     clearTimeout(connection.validation);
+    clearTimeout(connection.settled);
     closeSession(connection.primary);
     closeSession(connection.replacement);
     connection.controller.abort();
@@ -217,12 +242,15 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
   }
 
   function socketLost(owner: Run, connection: Connection): void {
-    if (connection.ready) {
-      owner.retryMs = Math.min(delays.retryMinMs * 2, delays.retryMaxMs);
-      retry(owner, 'connecting', delays.retryMinMs);
-    } else {
+    if (!connection.ready) {
       fail(owner, undefined);
+      return;
     }
+    // Si Twitch acepta la suscripción y corta cada vez, no se le llama cada segundo.
+    const delay = owner.dropMs;
+    owner.dropMs = Math.min(delay * 2, delays.retryMaxMs);
+    owner.retryMs = Math.min(delays.retryMinMs * 2, delays.retryMaxMs);
+    retry(owner, 'connecting', delay);
   }
 
   async function checkPermission(permission: Permission, signal: AbortSignal): Promise<void> {
@@ -344,6 +372,9 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
       connection.ready = true;
       connection.token = permission.token;
       owner.retryMs = delays.retryMinMs;
+      connection.settled = setTimeout(() => {
+        owner.dropMs = delays.retryMinMs;
+      }, delays.settleMs).unref();
       scheduleValidation(owner, connection, permission.identity);
       publish('connected');
       owner.finishFirst?.();
@@ -353,18 +384,14 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
   }
 
   function reconnectUrl(value: unknown): URL | undefined {
-    if (typeof value !== 'string') return undefined;
-    const address = URL.parse(value);
-    if (address?.username !== '' || address.password !== '') return undefined;
-    if (address.protocol === 'wss:' && address.hostname.endsWith('.twitch.tv')) return address;
-    if (
-      testUrl !== null &&
-      (address.protocol === 'ws:' || address.protocol === 'wss:') &&
-      address.host === testUrl.host
-    ) {
-      return address;
-    }
-    return undefined;
+    const address = twitchReconnectUrl(value);
+    if (address !== undefined || testUrl === null || typeof value !== 'string') return address;
+    // Solo con la opción `url`, que es de pruebas: el mismo servidor de mentira.
+    const test = URL.parse(value);
+    if (test?.username !== '' || test.password !== '') return undefined;
+    const same =
+      (test.protocol === 'ws:' || test.protocol === 'wss:') && test.host === testUrl.host;
+    return same ? test : undefined;
   }
 
   function openSession(
@@ -426,7 +453,8 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
           invalid();
           return;
         }
-        session.silenceMs = Math.min(seconds * 1000 + delays.keepaliveGraceMs, MAX_TIMER_MS);
+        session.silenceMs =
+          Math.min(seconds, MAX_KEEPALIVE_SECONDS) * 1000 + delays.keepaliveGraceMs;
         resetDeadline(session.silenceMs);
         const handler = welcomeHandler;
         welcomeHandler = undefined;
@@ -436,7 +464,8 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
 
       resetDeadline(session.silenceMs);
       if (type === 'notification' && metadata?.subscription_type === CHAT_TYPE) {
-        if (typeof metadata.message_id === 'string') count(metadata.message_id);
+        const id = metadata.message_id;
+        if (typeof id === 'string' && id !== '' && id.length <= MAX_ID_LENGTH) count(id);
       } else if (type === 'revocation') {
         const status = object(object(frame?.payload)?.subscription)?.status;
         if (status === 'authorization_revoked' || status === 'user_removed') {
@@ -526,6 +555,7 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
       const owner: Run = {
         first,
         retryMs: delays.retryMinMs,
+        dropMs: delays.retryMinMs,
         finishFirst() {
           delete owner.finishFirst;
           signal.removeEventListener('abort', abort);
@@ -538,8 +568,9 @@ export function createTwitchChannel(options: TwitchChannelOptions): IPublicChann
       return first;
     },
     status(): ChannelStatus {
-      if (state !== 'connected') return { state, messagesPerMinute: 0 };
+      // Lo caducado se olvida también sin conexión: no se guarda de más.
       prune(now());
+      if (state !== 'connected') return { state, messagesPerMinute: 0 };
       return { state, messagesPerMinute: messages.size };
     },
     stop(): Promise<void> {
