@@ -6,9 +6,9 @@
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
-  existsSync,
   fstatSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readSync,
@@ -64,9 +64,19 @@ function parseTokens(value: unknown): TwitchTokens | undefined {
   return { clientId, accessToken, refreshToken, expiresAt, scopes, userId, login };
 }
 
-/** Si hay algo con el nombre del archivo, se pueda leer o no. */
+/**
+ * Si hay algo con el nombre del archivo, se pueda leer o no. Solo dice que no
+ * cuando el sistema confirma que no existe: ante cualquier otro fallo (una
+ * carpeta que no se deja ver un momento) da por que sigue ahí.
+ */
 export function hasTwitchTokensFile(dir: string): boolean {
-  return existsSync(join(dir, TWITCH_TOKENS_FILENAME));
+  try {
+    lstatSync(join(dir, TWITCH_TOKENS_FILENAME));
+    return true;
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
 }
 
 /** Lee el archivo si existe, se puede leer y contiene un par válido. */
