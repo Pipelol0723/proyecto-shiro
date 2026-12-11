@@ -470,9 +470,9 @@ senses:
     # Solo pregunta: no le manda ninguna orden a OBS ni lee nada más de él.
     # Es el único sentido público: lo que cuenta ya lo ve quien mira el
     # directo. Con él encendido, que emites y la escena entran en lo que
-    # Shiro sabe del momento en todos los turnos, también en los públicos, y
-    # la app lo enseña también con un modo público puesto. Si contesta el
-    # modelo de la nube, sale hacia su proveedor.
+    # Shiro sabe del momento también cuando le hablas con un modo público
+    # puesto, y la app lo enseña también entonces. Si contesta el modelo de
+    # la nube, sale hacia su proveedor.
     # Con OBS cerrado no falla: dice que no emites.
     # Sin probar con el binario instalado: usa `npm run dev`.
     enabled: false

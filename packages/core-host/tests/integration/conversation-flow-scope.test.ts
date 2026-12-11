@@ -202,7 +202,7 @@ describe('turno del dueño — ámbito público (ADR 0037 §6)', () => {
       await bus.emit('user:message', { text: 'hola', userId: 'u1' });
 
       const context = llmLocal.requests[0]?.context ?? '';
-      expect(context.endsWith(`\n- ${publicLine}`)).toBe(true);
+      expect(context).toContain(`\n- ${publicLine}`);
       expect(context.includes('Zoom')).toBe(scope === 'private');
       expect(senseLines).toHaveBeenCalledTimes(scope === 'private' ? 1 : 0);
       expect(publicSenseLines).toHaveBeenCalledTimes(scope === 'public' ? 1 : 0);

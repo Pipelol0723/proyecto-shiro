@@ -29,6 +29,10 @@ export type ManagedKey = (typeof MANAGED_KEYS)[number];
  * Las que el dueño escribe a mano en el archivo: se cargan y se conservan,
  * pero el bus no puede ponerlas ni cambiarlas. La primera es la contraseña
  * del servidor de control de OBS (ADR 0039 §11).
+ *
+ * Al guardar una clave desde la app el archivo se reescribe entero: estas se
+ * conservan, pero no los comentarios ni las líneas que no sean una clave
+ * conocida.
  */
 export const FILE_ONLY_KEYS = ['OBS_WEBSOCKET_PASSWORD'] as const;
 export type SecretKey = ManagedKey | (typeof FILE_ONLY_KEYS)[number];
