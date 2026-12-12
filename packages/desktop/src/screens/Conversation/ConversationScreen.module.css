@@ -100,31 +100,30 @@
 
 .send {
   background: var(--accent);
-  color: var(--surface-solid);
+  color: var(--on-accent);
 }
 
 .send:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--surface-solid);
-  filter: brightness(1.05);
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 /* Botón micro mientras el PTT está activo: rellena con acento y pulsa */
 .micRecording {
   background: var(--accent);
-  color: var(--surface-solid);
+  color: var(--on-accent);
   animation: micPulse 1s var(--ease-out) infinite;
 }
 
 .micRecording:hover {
   background: var(--accent);
-  color: var(--surface-solid);
+  color: var(--on-accent);
 }
 
 @keyframes micPulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 var(--accent-soft);
+    box-shadow: 0 0 0 0 var(--halo);
   }
   50% {
     box-shadow: 0 0 0 6px transparent;
@@ -139,7 +138,7 @@
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--surface-solid);
-  border: 1px solid #d65a30;
+  border: 1px solid var(--warn);
   max-width: 640px;
   text-align: center;
 }
@@ -181,6 +180,7 @@
 
 .input {
   flex: 1;
+  border: none;
   background: transparent;
   font-family: var(--font-body);
   font-size: 14px;

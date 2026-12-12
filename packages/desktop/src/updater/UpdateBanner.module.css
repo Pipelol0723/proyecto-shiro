@@ -18,7 +18,7 @@
 }
 
 .bannerError {
-  border-color: #d65a30;
+  border-color: var(--error);
 }
 
 .text {
@@ -50,7 +50,8 @@
 }
 
 .primary:hover {
-  filter: brightness(1.08);
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .secondary {

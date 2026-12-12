@@ -1,7 +1,7 @@
 /**
  * Orb — barrido de las 9 emociones + estados (speaking / thinking / listening).
- * Cada export = una card. El color sale del gradiente por emoción definido en
- * el tema (.theme-kawaii) que aplica <Stage>.
+ * Cada export = una card. El color sale de las variables de emoción del tema
+ * «Shiro», que hoy valen todas el blanco firma (la emoción será intensidad).
  */
 import * as React from 'react';
 import { Orb } from '@proyecto-shiro/desktop';
