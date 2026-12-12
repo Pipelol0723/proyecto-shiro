@@ -56,6 +56,17 @@
   }
 }
 
+/* Sin latido, «en curso» no se confunde con «listo»: tres cuadrados que se apagan. */
+@media (prefers-reduced-motion: reduce) {
+  .busy .mark:nth-child(2) {
+    opacity: 0.6;
+  }
+
+  .busy .mark:nth-child(3) {
+    opacity: 0.3;
+  }
+}
+
 /* El blanco firma: es un adorno, no un fondo con texto encima. */
 .brand .mark {
   background: var(--glow);

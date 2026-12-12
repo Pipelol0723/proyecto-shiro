@@ -32,11 +32,12 @@ body {
   outline-offset: 2px;
 }
 
-/* Con «reducir movimiento» no se anima nada. */
+/* Con «reducir movimiento» las hojas de estilo no animan ni hacen transiciones. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
+    transition: none !important;
   }
 }

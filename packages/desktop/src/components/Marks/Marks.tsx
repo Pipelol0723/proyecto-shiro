@@ -14,9 +14,22 @@ import styles from './Marks.module.css';
 
 export type MarkState = 'ok' | 'partial' | 'down' | 'unknown';
 
+/** La clase que da su forma a cada estado; «listo» es el cuadrado sin más. */
+const SHAPES: Record<MarkState, string | undefined> = {
+  ok: undefined,
+  partial: styles.partial,
+  down: styles.down,
+  unknown: styles.unknown,
+};
+
 export function StatusMark({ state }: { state: MarkState }): JSX.Element {
+  const shape = SHAPES[state];
   return (
-    <span className={`${styles.mark} ${styles[state]}`} data-mark={state} aria-hidden="true" />
+    <span
+      className={shape === undefined ? styles.mark : `${styles.mark} ${shape}`}
+      data-mark={state}
+      aria-hidden="true"
+    />
   );
 }
 

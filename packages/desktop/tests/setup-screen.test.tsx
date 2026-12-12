@@ -16,8 +16,12 @@ const secretsState: { status: 'idle' | 'saving' | 'saved' | 'error'; error: stri
 };
 /** El ámbito del modo de actividad puesto; los tests lo mueven a mano. */
 const activityState: { scope: 'private' | 'public' } = { scope: 'private' };
+/** Cómo va la comprobación de salud; los tests lo mueven a mano. */
+const healthState = { checking: false, timedOut: false };
 beforeEach(() => {
   activityState.scope = 'private';
+  healthState.checking = false;
+  healthState.timedOut = false;
 });
 
 vi.mock('../src/use-bus', () => ({ useBus: () => ({}) }));
@@ -43,8 +47,8 @@ vi.mock('../src/connection/use-disconnected-for', () => ({ useDisconnectedFor: (
 vi.mock('../src/health/useSystemHealth', () => ({
   useSystemHealth: () => ({
     report: state.report,
-    checking: false,
-    timedOut: false,
+    checking: healthState.checking,
+    timedOut: healthState.timedOut,
     refresh: () => undefined,
   }),
 }));
@@ -259,7 +263,7 @@ describe('SetupScreen — clave de la nube', () => {
     };
     render(<SetupScreen />);
     const card = cardOf('Anthropic (Claude)');
-    expect(within(card).getByText(/no detectado/)).toBeDefined();
+    expect(within(card).getByText(/no detectado/).dataset.state).toBe('down');
     expect(within(card).queryByText('clave rechazada')).toBeNull();
   });
 
@@ -267,6 +271,26 @@ describe('SetupScreen — clave de la nube', () => {
     state.report = { ...makeReport(allKeys), readiness: { cloud: 'auth' } };
     render(<SetupScreen />);
     expect(within(cardOf('ElevenLabs')).getByText('activo')).toBeDefined();
+  });
+
+  it('mientras llega el primer informe, cada servicio dice «comprobando» con los tres cuadrados', () => {
+    state.report = null;
+    healthState.checking = true;
+    render(<SetupScreen />);
+    const badge = within(cardOf('Ollama')).getByText('comprobando');
+    expect(badge.dataset.state).toBe('busy');
+    expect(badge.querySelector('[data-mark="busy"]')).not.toBeNull();
+  });
+
+  it('si el informe no llega, dice «sin datos» con su cuadrado, no «no detectado»', () => {
+    state.report = null;
+    healthState.timedOut = true;
+    render(<SetupScreen />);
+    const card = cardOf('Ollama');
+    const badge = within(card).getByText('sin datos');
+    expect(badge.dataset.state).toBe('unknown');
+    expect(badge.querySelector('[data-mark="unknown"]')).not.toBeNull();
+    expect(within(card).queryByText(/no detectado/)).toBeNull();
   });
 });
 

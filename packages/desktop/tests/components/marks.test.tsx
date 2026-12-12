@@ -11,6 +11,7 @@ describe('los cuadrados', () => {
       expect(mark?.getAttribute('data-mark')).toBe(state);
       expect(mark?.getAttribute('aria-hidden')).toBe('true');
       expect(mark?.textContent).toBe('');
+      expect(mark?.className).not.toContain('undefined');
     },
   );
 
@@ -33,6 +34,7 @@ describe('MarkBadge', () => {
       const badge = render(<MarkBadge state={state}>en marcha</MarkBadge>).container
         .firstElementChild;
       expect(badge?.getAttribute('data-state')).toBe(state);
+      expect(badge?.className).not.toContain('undefined');
       expect(badge?.textContent).toBe('en marcha');
       expect(badge?.querySelector('[data-mark]')?.getAttribute('data-mark')).toBe(state);
     },

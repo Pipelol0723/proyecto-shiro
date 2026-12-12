@@ -119,7 +119,7 @@ function AppCrashFallback({ error }: { error: Error }): JSX.Element {
           maxWidth: 560,
           overflow: 'auto',
           padding: 12,
-          borderRadius: 4,
+          borderRadius: 'var(--radius-sm)',
           background: 'rgba(0,0,0,0.06)',
           fontSize: 12,
         }}
@@ -131,7 +131,7 @@ function AppCrashFallback({ error }: { error: Error }): JSX.Element {
         onClick={() => {
           window.location.reload();
         }}
-        style={{ padding: '8px 16px', borderRadius: 4, cursor: 'pointer' }}
+        style={{ padding: '8px 16px', borderRadius: 'var(--radius-sm)', cursor: 'pointer' }}
       >
         Recargar
       </button>
