@@ -177,3 +177,10 @@
     opacity: 0;
   }
 }
+
+/* Sin animación las partículas se quedarían amontonadas en el centro. */
+@media (prefers-reduced-motion: reduce) {
+  .particle {
+    display: none;
+  }
+}

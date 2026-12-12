@@ -172,7 +172,7 @@ describe('SetupScreen — vivo frente a listo', () => {
     state.report = { ...makeReport(secrets), readiness: { ollamaMissingModels: ['qwen2.5:3b'] } };
     render(<SetupScreen />);
     const card = cardOf('Ollama');
-    expect(within(card).queryByText(/✓ activo/)).toBeNull();
+    expect(within(card).queryByText('activo')).toBeNull();
     expect(within(card).getByText(/falta un modelo/)).toBeDefined();
     expect(within(card).getByText('ollama pull qwen2.5:3b')).toBeDefined();
   });
@@ -192,15 +192,15 @@ describe('SetupScreen — vivo frente a listo', () => {
     state.report = { ...makeReport(secrets), readiness: { whisper: 'loading' } };
     render(<SetupScreen />);
     const card = cardOf('Whisper (STT)');
-    expect(within(card).queryByText(/✓ activo/)).toBeNull();
-    expect(within(card).getByText(/cargando/)).toBeDefined();
+    expect(within(card).queryByText('activo')).toBeNull();
+    expect(within(card).getByText(/cargando/).dataset.state).toBe('partial');
   });
 
   it('Whisper en CPU sale activo, con el aviso de que irá lento', () => {
     state.report = { ...makeReport(secrets), readiness: { whisper: 'cpu' } };
     render(<SetupScreen />);
     const card = cardOf('Whisper (STT)');
-    expect(within(card).getByText(/✓ activo/)).toBeDefined();
+    expect(within(card).getByText('activo').dataset.state).toBe('ok');
     expect(within(card).getByText(/CPU/)).toBeDefined();
   });
 
@@ -216,8 +216,8 @@ describe('SetupScreen — vivo frente a listo', () => {
   it('sin readiness todo sigue como antes', () => {
     state.report = makeReport(secrets);
     render(<SetupScreen />);
-    expect(within(cardOf('Ollama')).getByText(/✓ activo/)).toBeDefined();
-    expect(within(cardOf('Whisper (STT)')).getByText(/✓ activo/)).toBeDefined();
+    expect(within(cardOf('Ollama')).getByText('activo')).toBeDefined();
+    expect(within(cardOf('Whisper (STT)')).getByText('activo')).toBeDefined();
   });
 });
 
@@ -239,8 +239,8 @@ describe('SetupScreen — clave de la nube', () => {
     state.report = { ...makeReport(allKeys), readiness: { cloud: 'auth' } };
     render(<SetupScreen />);
     const card = cardOf('Anthropic (Claude)');
-    expect(within(card).queryByText(/✓ activo/)).toBeNull();
-    expect(within(card).getByText('clave rechazada')).toBeDefined();
+    expect(within(card).queryByText('activo')).toBeNull();
+    expect(within(card).getByText('clave rechazada').dataset.state).toBe('down');
     expect(within(card).getByText(/mal escrita o caducada/)).toBeDefined();
   });
 
@@ -248,7 +248,7 @@ describe('SetupScreen — clave de la nube', () => {
     state.report = { ...makeReport(allKeys), readiness: { cloud: 'quota' } };
     render(<SetupScreen />);
     const card = cardOf('Anthropic (Claude)');
-    expect(within(card).queryByText(/✓ activo/)).toBeNull();
+    expect(within(card).queryByText('activo')).toBeNull();
     expect(within(card).getByText('sin cuota o saldo')).toBeDefined();
   });
 
@@ -266,7 +266,7 @@ describe('SetupScreen — clave de la nube', () => {
   it('el problema de la nube no toca las otras claves', () => {
     state.report = { ...makeReport(allKeys), readiness: { cloud: 'auth' } };
     render(<SetupScreen />);
-    expect(within(cardOf('ElevenLabs')).getByText(/✓ activo/)).toBeDefined();
+    expect(within(cardOf('ElevenLabs')).getByText('activo')).toBeDefined();
   });
 });
 

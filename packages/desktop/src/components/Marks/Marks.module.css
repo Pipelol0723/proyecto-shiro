@@ -1,0 +1,63 @@
+/* Un cuadrado de 8 px. Sin más clase, lleno: listo. */
+.mark {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--ok);
+}
+
+/* A medias: la mitad llena, en diagonal. */
+.partial {
+  background: linear-gradient(135deg, var(--warn) 50%, transparent 50%);
+  box-shadow: inset 0 0 0 1px var(--warn);
+}
+
+/* Caído: hueco, de trazo grueso. */
+.down {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--error);
+}
+
+/* Sin datos: hueco, de trazo fino y apagado. */
+.unknown {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ink-faint);
+  opacity: 0.7;
+}
+
+.busy,
+.brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.busy .mark {
+  animation: mark-beat 1.2s ease-in-out infinite;
+}
+
+.busy .mark:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.busy .mark:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes mark-beat {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* El blanco firma: es un adorno, no un fondo con texto encima. */
+.brand .mark {
+  background: var(--glow);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--halo) 70%, transparent);
+}

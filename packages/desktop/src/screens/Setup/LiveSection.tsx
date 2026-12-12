@@ -12,7 +12,8 @@
 import type { ChannelState } from '@proyecto-shiro/core';
 import type { LiveChannel, LiveReport } from '../../state/live-report';
 import { obsIsStreaming, type SenseReport } from '../../state/sense-report';
-import { senseDetail, STATUS_LABELS } from './sense-copy';
+import { senseDetail, STATUS_LABELS, STATUS_MARKS } from './sense-copy';
+import { MarkBadge, type BadgeState } from './MarkBadge';
 import styles from './SetupScreen.module.css';
 
 export interface LiveSectionProps {
@@ -27,11 +28,19 @@ export interface LiveSectionProps {
 const CHANNEL_NAMES: ReadonlyMap<string, string> = new Map([['twitch', 'El chat de Twitch']]);
 
 const STATE_LABELS: Record<ChannelState, string> = {
-  idle: '○ desconectado',
-  connecting: '… conectando',
-  connected: '✓ conectado',
-  'needs-login': '✕ falta el alta',
-  failing: '✕ no conecta',
+  idle: 'desconectado',
+  connecting: 'conectando',
+  connected: 'conectado',
+  'needs-login': 'falta el alta',
+  failing: 'no conecta',
+};
+
+const STATE_MARKS: Record<ChannelState, BadgeState> = {
+  idle: 'unknown',
+  connecting: 'busy',
+  connected: 'ok',
+  'needs-login': 'down',
+  failing: 'down',
 };
 
 function channelDetail({ state, messagesPerMinute }: LiveChannel, isPublic: boolean): string {
@@ -54,22 +63,6 @@ function channelDetail({ state, messagesPerMinute }: LiveChannel, isPublic: bool
 export function LiveSection({ connected, live, senses, isPublic }: LiveSectionProps): JSX.Element {
   const obs = senses.find(({ id }) => id === 'obs');
   const channel = live?.channel;
-  const channelBadge =
-    channel === undefined
-      ? undefined
-      : {
-          idle: styles.badgeChecking,
-          connecting: styles.badgeChecking,
-          connected: styles.badgeOk,
-          'needs-login': styles.badgeDown,
-          failing: styles.badgeDown,
-        }[channel.state];
-  const obsBadge =
-    obs === undefined
-      ? undefined
-      : { ok: styles.badgeOk, unknown: styles.badgeChecking, failing: styles.badgeDown }[
-          obs.status
-        ];
 
   let chat = 'El servidor todavía no ha dicho nada.';
   if (live !== null) {
@@ -107,7 +100,7 @@ export function LiveSection({ connected, live, senses, isPublic }: LiveSectionPr
               </span>
             </div>
             {obs !== undefined && (
-              <span className={`${styles.badge} ${obsBadge}`}>{STATUS_LABELS[obs.status]}</span>
+              <MarkBadge state={STATUS_MARKS[obs.status]}>{STATUS_LABELS[obs.status]}</MarkBadge>
             )}
           </li>
           <li className={styles.noteRow}>
@@ -120,9 +113,9 @@ export function LiveSection({ connected, live, senses, isPublic }: LiveSectionPr
               </span>
             </div>
             {channel !== undefined && (
-              <span className={`${styles.badge} ${channelBadge}`}>
+              <MarkBadge state={STATE_MARKS[channel.state]}>
                 {STATE_LABELS[channel.state]}
-              </span>
+              </MarkBadge>
             )}
           </li>
         </ul>

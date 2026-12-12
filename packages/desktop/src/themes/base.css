@@ -9,11 +9,10 @@
   --diag-w: 320px;
   --header-h: 56px;
 
-  /* Radios */
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 22px;
-  --radius-xl: 32px;
+  /* Radios: 2 px las etiquetas, 4 px los controles y 6 px los paneles. Sin píldoras. */
+  --radius-mark: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
 
   /* Curvas de easing */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -25,4 +24,19 @@ body {
   color: var(--ink);
   font-family: var(--font-body);
   min-height: 100vh;
+}
+
+/* El foco de teclado se ve igual en toda la app: 2 px en el azul del pelo. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Con «reducir movimiento» no se anima nada. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+  }
 }

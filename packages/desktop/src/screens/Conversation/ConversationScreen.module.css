@@ -27,7 +27,7 @@
   font-size: 12px;
   color: var(--ink-mute);
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-mark);
   background: var(--surface);
   border: 1px solid var(--surface-border);
 }
@@ -67,7 +67,7 @@
   width: 100%;
   max-width: 640px;
   padding: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   backdrop-filter: var(--backdrop-blur);
@@ -75,12 +75,17 @@
   box-shadow: var(--shadow-md);
 }
 
+/* El campo no lleva marco propio: su foco lo enseña el muelle entero. */
+.inputDock:focus-within {
+  border-color: var(--focus);
+}
+
 .iconBtn {
   width: 40px;
   height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-mute);
   transition:
@@ -136,7 +141,7 @@
   color: var(--ink);
   margin: 0;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--surface-solid);
   border: 1px solid var(--warn);
   max-width: 640px;
@@ -149,7 +154,7 @@
   color: var(--ink-mute);
   margin: 0;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   max-width: 640px;
@@ -161,7 +166,7 @@
   font-size: 11px;
   color: var(--ink-mute);
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   transition:

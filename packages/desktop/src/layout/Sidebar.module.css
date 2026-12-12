@@ -6,18 +6,18 @@
   padding: 14px 0;
   gap: 4px;
   background: var(--surface);
-  border-right: 1px solid var(--surface-border);
+  border-right: 1px solid var(--border-soft);
   backdrop-filter: var(--backdrop-blur);
   -webkit-backdrop-filter: var(--backdrop-blur);
 }
 
 .logo {
-  width: 36px;
-  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 40px;
   margin-bottom: 12px;
-  border-radius: 12px;
-  background: radial-gradient(circle at 35% 35%, var(--accent-2) 0%, var(--accent) 70%);
-  box-shadow: var(--shadow-md);
 }
 
 .item {
@@ -28,7 +28,7 @@
   width: 56px;
   padding: 10px 4px;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   color: var(--ink-mute);
   gap: 4px;
   transition:
