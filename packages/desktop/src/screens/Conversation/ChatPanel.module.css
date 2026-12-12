@@ -77,7 +77,7 @@
 
 .user {
   background: var(--accent-soft);
-  border-color: transparent;
+  border-color: var(--border-strong);
 }
 
 .shiro {

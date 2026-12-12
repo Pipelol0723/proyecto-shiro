@@ -10,7 +10,7 @@
 
 /* Público, o que OBS emite sin un modo público: tiene que verse antes de escribir. */
 .public {
-  border-color: var(--molesta-color);
-  color: var(--molesta-color);
+  border-color: var(--warn);
+  color: var(--warn);
   font-weight: 600;
 }

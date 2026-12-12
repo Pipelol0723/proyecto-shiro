@@ -27,6 +27,7 @@
   justify-content: center;
   width: 56px;
   padding: 10px 4px;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--ink-mute);
   gap: 4px;
@@ -42,6 +43,7 @@
 
 .item.active {
   background: var(--accent-soft);
+  border-color: var(--surface-border);
   color: var(--accent);
 }
 
