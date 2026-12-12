@@ -33,7 +33,7 @@ describe('SensesSection', () => {
     setup([computer]);
     const row = screen.getByRole('listitem');
     expect(row.textContent).toContain('El equipo');
-    expect(row.textContent).toContain('✓ en marcha');
+    expect(row.textContent).toContain('en marcha');
     expect(row.textContent).toContain(
       'Tienes delante Visual Studio Code (trabajo). Estás tocando el teclado o el ratón.',
     );
@@ -42,13 +42,13 @@ describe('SensesSection', () => {
   it('un sentido sin datos todavía enseña solo el estado', () => {
     setup([{ id: 'computer', status: 'unknown' }]);
     const row = screen.getByRole('listitem');
-    expect(row.textContent).toBe('El equipo… sin datos todavía');
+    expect(row.textContent).toBe('El equiposin datos todavía');
   });
 
   it('uno que no funciona dice qué mirar', () => {
     setup([{ id: 'computer', status: 'failing' }]);
     const row = screen.getByRole('listitem');
-    expect(row.textContent).toContain('✕ no funciona');
+    expect(row.textContent).toContain('no funciona');
     expect(row.textContent).toContain('Solo funciona en Windows');
   });
 
@@ -56,7 +56,7 @@ describe('SensesSection', () => {
     setup([computer], { hidden: true });
     expect(screen.getByText(/Con un modo público puesto no se enseña lo que saben/)).toBeDefined();
     const row = screen.getByRole('listitem');
-    expect(row.textContent).toBe('El equipo✓ en marcha');
+    expect(row.textContent).toBe('El equipoen marcha');
     expect(document.body.textContent).not.toContain('Visual Studio Code');
   });
 
@@ -66,13 +66,13 @@ describe('SensesSection', () => {
       { id: 'lights', status: 'failing' },
     ]);
     const [mail, lights] = screen.getAllByRole('listitem');
-    expect(mail?.textContent).toBe('mail✓ en marcha');
-    expect(lights?.textContent).toBe('lightsNo se puede leer ahora mismo.✕ no funciona');
+    expect(mail?.textContent).toBe('mailen marcha');
+    expect(lights?.textContent).toBe('lightsNo se puede leer ahora mismo.no funciona');
   });
 
   it('unos datos del equipo que no entiende no se pintan', () => {
     setup([{ id: 'computer', status: 'ok', facts: { program: 7 } }]);
-    expect(screen.getByRole('listitem').textContent).toBe('El equipo✓ en marcha');
+    expect(screen.getByRole('listitem').textContent).toBe('El equipoen marcha');
   });
 });
 
@@ -85,8 +85,8 @@ describe('los sentidos de la música y de Discord en la sección', () => {
     ]);
     const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
     expect(rows).toHaveLength(3);
-    expect(rows[1]).toBe('La músicaSuena música en Spotify.✓ en marcha');
-    expect(rows[2]).toBe('DiscordEstás en una llamada de Discord.✓ en marcha');
+    expect(rows[1]).toBe('La músicaSuena música en Spotify.en marcha');
+    expect(rows[2]).toBe('DiscordEstás en una llamada de Discord.en marcha');
   });
 
   it('sin música y sin llamada lo dice, en vez de callar', () => {
@@ -127,14 +127,14 @@ describe('el sentido de OBS en la sección', () => {
   it('enseña si emites y qué escena se ve', () => {
     setup([obs]);
     expect(screen.getByRole('listitem').textContent).toBe(
-      'OBSEstás emitiendo. Se ve la escena del juego.✓ en marcha',
+      'OBSEstás emitiendo. Se ve la escena del juego.en marcha',
     );
   });
 
   it('con un modo público puesto lo sigue enseñando, y lo del equipo no', () => {
     setup([computer, obs], { hidden: true });
     const rows = screen.getAllByRole('listitem').map((row) => row.textContent);
-    expect(rows[0]).toBe('El equipo✓ en marcha');
+    expect(rows[0]).toBe('El equipoen marcha');
     expect(rows[1]).toContain('Estás emitiendo. Se ve la escena del juego.');
     expect(screen.getByText(/no se enseña lo que saben los sentidos privados/)).toBeDefined();
   });
@@ -278,5 +278,13 @@ describe('describeComputer', () => {
     {},
   ])('con unos datos que no valen no dice nada: %j', (value) => {
     expect(describeComputer(value)).toBeUndefined();
+  });
+  it.each([
+    ['ok', 'ok'],
+    ['unknown', 'unknown'],
+    ['failing', 'down'],
+  ] as const)('con el sentido en %s el cuadrado es el de «%s»', (status, mark) => {
+    setup([{ id: 'computer', status }]);
+    expect(document.querySelector('[data-state]')?.getAttribute('data-state')).toBe(mark);
   });
 });

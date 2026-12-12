@@ -263,12 +263,14 @@ en los extremos (`vulnerable`, `sorprendida`).
 
 ---
 
-## 7. Coherencia con los temas del desktop
+## 7. Coherencia con el tema del desktop
 
-El cliente tiene 3 temas (`kawaii`, `cyber`, `editorial`). La paleta oscura +
-glow encaja de forma natural con **cyber**; el wolfcut moe y el rubor guiñan a
-**kawaii**. Mantener a Shiro legible y agradable bajo los tres temas (no atar
-su diseño a uno solo).
+El cliente tiene un solo tema, «Shiro», y sale de ella: el fondo, el uniforme,
+el azul del pelo, el blanco firma, el halo y el rubor de la app son los de
+[`palette.json`](shiro-design-master/palette.json). Si cambia un color del
+canon, hay que cambiar el de la app: una prueba compara los dos. Los tres temas del
+primer cliente (`kawaii`, `cyber` y `editorial`) se retiraron el 2026-12-11
+([ADR 0008](../adr/0008-cliente-desktop-vite-react.md), nota de esa fecha).
 
 ---
 

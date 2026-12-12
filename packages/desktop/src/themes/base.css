@@ -1,9 +1,6 @@
 /**
- * Variables compartidas por todos los temas.
- *
- * Cada tema (kawaii.css / cyber.css / editorial.css) define un set
- * paralelo de --bg, --ink, --accent, --orb-*, etc. Esto vive aparte
- * porque son dimensiones y curvas — no cambian entre temas.
+ * Medidas y curvas de la app. Los colores y las tipografías están en
+ * `shiro.css`, el único tema.
  */
 
 :root {
@@ -12,11 +9,10 @@
   --diag-w: 320px;
   --header-h: 56px;
 
-  /* Radios */
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 22px;
-  --radius-xl: 32px;
+  /* Radios: 2 px las etiquetas, 4 px los controles y 6 px los paneles. Sin píldoras. */
+  --radius-mark: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
 
   /* Curvas de easing */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -24,12 +20,24 @@
 }
 
 body {
-  background: var(--bg, #fbf3f7);
-  background-image: var(--bg-grad, none);
-  color: var(--ink, #2a1530);
-  font-family: var(--font-body, system-ui, sans-serif);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
   min-height: 100vh;
-  transition:
-    background 240ms var(--ease-out),
-    color 240ms var(--ease-out);
+}
+
+/* El foco de teclado se ve igual en toda la app: 2 px en el azul del pelo. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Con «reducir movimiento» las hojas de estilo no animan ni hacen transiciones. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

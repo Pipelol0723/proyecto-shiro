@@ -12,7 +12,7 @@
 .title {
   font-family: var(--font-display);
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0 0 8px;
   color: var(--ink);
 }
@@ -57,7 +57,7 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   color: var(--ink-mute);
@@ -87,7 +87,7 @@
   padding: 16px;
   border-radius: var(--radius-md);
   background: var(--surface);
-  border: 1px solid var(--surface-border);
+  border: 1px solid var(--border-soft);
 }
 
 .cardHead {
@@ -111,28 +111,33 @@
   margin: 4px 0 0;
 }
 
+/* Etiqueta de estado: un cuadrado y dos o tres palabras, con ribete fino. */
 .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--font-mono);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 3px 8px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-mark);
+  color: var(--ink-mute);
   white-space: nowrap;
 }
 
-.badgeOk {
-  background: color-mix(in srgb, #3ecf8e 18%, transparent);
-  color: #2faf76;
+.badgePartial {
+  border-color: var(--warn);
+  color: var(--warn);
 }
 
 .badgeDown {
-  background: color-mix(in srgb, #f5774a 18%, transparent);
-  color: #d65a30;
+  border-color: var(--error);
+  color: var(--error);
 }
 
 .badgeChecking {
-  background: var(--surface-solid);
   color: var(--ink-faint);
 }
 
@@ -141,8 +146,8 @@
   font-family: var(--font-mono);
   font-size: 12px;
   background: var(--surface-solid);
-  border: 1px solid var(--surface-border);
-  border-radius: 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
   margin: 12px 0 0;
   color: var(--accent);
@@ -178,22 +183,17 @@
   font-family: var(--font-mono);
   font-size: 12px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-solid);
   border: 1px solid var(--surface-border);
   color: var(--ink);
-}
-
-.secretInput:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .secretSave {
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 0 14px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--on-accent);
   border: none;
@@ -209,14 +209,14 @@
 .secretNote {
   font-family: var(--font-body);
   font-size: 13px;
-  color: #2faf76;
+  color: var(--ok);
   margin: 12px 0 0;
 }
 
 .secretError {
   font-family: var(--font-body);
   font-size: 13px;
-  color: #d65a30;
+  color: var(--error);
   margin: 12px 0 0;
 }
 
@@ -240,7 +240,7 @@
   margin: 0;
   border-radius: var(--radius-md);
   background: var(--surface);
-  border: 1px solid var(--surface-border);
+  border: 1px solid var(--border-soft);
   overflow: hidden;
 }
 
@@ -249,7 +249,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--surface-border);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .shortcut:last-child {
@@ -271,7 +271,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-mark);
   background: var(--surface-solid);
   border: 1px solid var(--surface-border);
   border-bottom-width: 2px;
@@ -292,12 +292,14 @@
   font-size: 12px;
   background: var(--surface);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--accent);
 }
 
 /* Opciones de iniciativa confirmadas por el core-host. */
 .initiativeOptions {
+  /* Ancla la leyenda oculta: sin esto se sale del scroll y alarga la página. */
+  position: relative;
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -321,7 +323,7 @@
   gap: 8px;
   padding: 8px 14px;
   border: 1px solid var(--surface-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
   font-family: var(--font-body);
@@ -335,11 +337,6 @@
 
 .initiativeOption input {
   accent-color: var(--accent);
-}
-
-.initiativeOption input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .initiativeDescription {
@@ -362,7 +359,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 8px 14px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   color: var(--ink);
@@ -379,18 +376,12 @@
   cursor: default;
 }
 
-.memoryButton:focus-visible,
-.memoryDanger:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .memoryConfirm {
   margin-top: 12px;
   padding: 14px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  border: 1px solid #d65a30;
+  border: 1px solid var(--error);
 }
 
 .memoryConfirmTitle {
@@ -400,15 +391,15 @@
   margin: 0;
 }
 
-/* Lo que borra: rojo oscuro con texto blanco (contraste 5,9:1). */
+/* Lo que borra: ribete y texto en rubor, sin relleno (contraste 9,4:1 sobre el panel). */
 .memoryDanger {
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 8px 14px;
-  border-radius: 6px;
-  background: #b3401c;
-  color: #fff;
-  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--error);
+  border: 1px solid var(--error);
   cursor: pointer;
 }
 
@@ -426,8 +417,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 14px;
-  border: 1px solid var(--surface-border);
-  border-radius: 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 

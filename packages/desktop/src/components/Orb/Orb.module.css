@@ -4,7 +4,7 @@
  *
  * Variable `--orb-primary` inyectada por React desde el componente
  * según `emotion`. El resto de colores (`--accent-2`, halo, etc.)
- * vienen del tema activo.
+ * vienen del tema.
  */
 
 .wrap {
@@ -178,16 +178,9 @@
   }
 }
 
-/* Tweaks específicos por tema */
-:global(.theme-cyber) .halo {
-  filter: blur(60px);
-  opacity: 0.6;
-}
-
-:global(.theme-editorial) .halo {
-  opacity: 0.35;
-}
-
-:global(.theme-editorial) .rings {
-  display: none;
+/* Sin animación las partículas se quedarían amontonadas en el centro. */
+@media (prefers-reduced-motion: reduce) {
+  .particle {
+    display: none;
+  }
 }

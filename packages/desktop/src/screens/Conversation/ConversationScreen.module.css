@@ -27,7 +27,7 @@
   font-size: 12px;
   color: var(--ink-mute);
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-mark);
   background: var(--surface);
   border: 1px solid var(--surface-border);
 }
@@ -67,7 +67,7 @@
   width: 100%;
   max-width: 640px;
   padding: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   backdrop-filter: var(--backdrop-blur);
@@ -75,12 +75,17 @@
   box-shadow: var(--shadow-md);
 }
 
+/* El campo no lleva marco propio: su foco lo enseña el muelle entero. */
+.inputDock:focus-within {
+  border-color: var(--focus);
+}
+
 .iconBtn {
   width: 40px;
   height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-mute);
   transition:
@@ -100,31 +105,30 @@
 
 .send {
   background: var(--accent);
-  color: var(--surface-solid);
+  color: var(--on-accent);
 }
 
 .send:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--surface-solid);
-  filter: brightness(1.05);
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 /* Botón micro mientras el PTT está activo: rellena con acento y pulsa */
 .micRecording {
   background: var(--accent);
-  color: var(--surface-solid);
+  color: var(--on-accent);
   animation: micPulse 1s var(--ease-out) infinite;
 }
 
 .micRecording:hover {
   background: var(--accent);
-  color: var(--surface-solid);
+  color: var(--on-accent);
 }
 
 @keyframes micPulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 var(--accent-soft);
+    box-shadow: 0 0 0 0 var(--halo);
   }
   50% {
     box-shadow: 0 0 0 6px transparent;
@@ -137,9 +141,9 @@
   color: var(--ink);
   margin: 0;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--surface-solid);
-  border: 1px solid #d65a30;
+  border: 1px solid var(--warn);
   max-width: 640px;
   text-align: center;
 }
@@ -150,7 +154,7 @@
   color: var(--ink-mute);
   margin: 0;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   max-width: 640px;
@@ -162,7 +166,7 @@
   font-size: 11px;
   color: var(--ink-mute);
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--surface-border);
   transition:
@@ -181,6 +185,7 @@
 
 .input {
   flex: 1;
+  border: none;
   background: transparent;
   font-family: var(--font-body);
   font-size: 14px;

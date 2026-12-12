@@ -31,7 +31,7 @@
 .title {
   font-family: var(--font-display);
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0 0 8px;
   color: var(--ink);
 }
@@ -46,9 +46,9 @@
 
 .card {
   padding: 24px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--surface);
-  border: 1px solid var(--surface-border);
+  border: 1px solid var(--border-soft);
   backdrop-filter: var(--backdrop-blur);
   -webkit-backdrop-filter: var(--backdrop-blur);
   display: flex;
@@ -85,7 +85,7 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-mark);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -110,8 +110,13 @@
   color: var(--ink);
 }
 
+/* La viñeta es un cuadrado, la única marca de la interfaz. */
 .checks li::before {
-  content: '✓ ';
-  color: var(--accent);
-  margin-right: 6px;
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 10px;
+  background: var(--ok);
+  vertical-align: middle;
 }

@@ -4,12 +4,20 @@
  */
 
 import type { SenseFacts, SenseStatus } from '@proyecto-shiro/core';
+import type { MarkState } from '../../components/Marks';
 import type { SenseReport } from '../../state/sense-report';
 
 export const STATUS_LABELS: Record<SenseStatus, string> = {
-  ok: '✓ en marcha',
-  unknown: '… sin datos todavía',
-  failing: '✕ no funciona',
+  ok: 'en marcha',
+  unknown: 'sin datos todavía',
+  failing: 'no funciona',
+};
+
+/** El cuadrado que acompaña a cada estado. */
+export const STATUS_MARKS: Record<SenseStatus, MarkState> = {
+  ok: 'ok',
+  unknown: 'unknown',
+  failing: 'down',
 };
 
 // Los valores del sentido del equipo para «ninguna ventana» y «un programa

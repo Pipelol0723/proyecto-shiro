@@ -18,7 +18,7 @@
 }
 
 .bannerError {
-  border-color: #d65a30;
+  border-color: var(--error);
 }
 
 .text {
@@ -38,7 +38,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   border: 1px solid transparent;
   white-space: nowrap;
@@ -50,7 +50,8 @@
 }
 
 .primary:hover {
-  filter: brightness(1.08);
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .secondary {

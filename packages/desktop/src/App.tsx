@@ -36,7 +36,6 @@ import {
   AvatarScreen,
   SetupScreen,
 } from './screens';
-import type { ThemeName } from './themes';
 import { UpdateBanner } from './updater/UpdateBanner';
 import { ToolApprovalModal } from './components/ToolApproval';
 import { SelfDevStatus } from './components/SelfDev';
@@ -120,7 +119,7 @@ function AppCrashFallback({ error }: { error: Error }): JSX.Element {
           maxWidth: 560,
           overflow: 'auto',
           padding: 12,
-          borderRadius: 8,
+          borderRadius: 'var(--radius-sm)',
           background: 'rgba(0,0,0,0.06)',
           fontSize: 12,
         }}
@@ -132,7 +131,7 @@ function AppCrashFallback({ error }: { error: Error }): JSX.Element {
         onClick={() => {
           window.location.reload();
         }}
-        style={{ padding: '8px 16px', borderRadius: 8, cursor: 'pointer' }}
+        style={{ padding: '8px 16px', borderRadius: 'var(--radius-sm)', cursor: 'pointer' }}
       >
         Recargar
       </button>
@@ -150,7 +149,6 @@ function AppShell({
 }: {
   onComposingChange: (value: boolean) => void;
 }): JSX.Element {
-  const [theme, setTheme] = useState<ThemeName>('kawaii');
   const [screen, setScreen] = useState<ScreenId>('chat');
 
   return (
@@ -168,7 +166,7 @@ function AppShell({
       <SelfDevStatus />
       <Sidebar active={screen} onChange={setScreen} />
       <main className={styles.main}>
-        <Header screen={screen} theme={theme} onThemeChange={setTheme}>
+        <Header screen={screen}>
           <ActivityChip />
           <UsageChip />
         </Header>

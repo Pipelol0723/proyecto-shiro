@@ -6,6 +6,7 @@
  */
 
 import { IconChat, IconModules, IconCharacter, IconAvatar, IconSetup } from '../components/Icons';
+import { BrandMark } from '../components/Marks';
 import { SCREENS, type ScreenId } from './types';
 import styles from './Sidebar.module.css';
 
@@ -25,7 +26,9 @@ export interface SidebarProps {
 export function Sidebar({ active, onChange }: SidebarProps): JSX.Element {
   return (
     <nav className={styles.sidebar} aria-label="Pantallas">
-      <div className={styles.logo} aria-hidden="true" />
+      <div className={styles.logo}>
+        <BrandMark />
+      </div>
       {SCREENS.map((s) => {
         const Icon = ICONS[s.id];
         return (

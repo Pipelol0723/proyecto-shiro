@@ -135,3 +135,41 @@ Detalles concretos:
   guía la implementación pixel-perfect.
 - Vite: https://vitejs.dev/
 - Tauri 2.0: https://v2.tauri.app/
+
+## Nota 2026-12-11 — un solo tema, «Shiro», y otra tipografía (RD-1)
+
+Enmienda del paso RD-1 del rediseño, cuyo diseño aprobó el dueño el 2026-11-14
+([propuesta](../design/propuesta-rediseno-escritorio.md), §1 y §6). Lo que
+cambia de este ADR:
+
+- **Los tres temas se retiran.** Kawaii, Cyberpunk y Editorial salen del
+  cliente, y con ellos el selector de tema: con un tema no hay nada que elegir.
+  Queda uno, «Shiro», con sus variables en `:root`
+  (`packages/desktop/src/themes/shiro.css`). Deja de valer que las tres
+  variantes visuales se mantienen intercambiables en producción.
+- **Los colores salen de la paleta del personaje.** Los canónicos son los de
+  [`palette.json`](../design/shiro-design-master/palette.json) y los derivados
+  (el panel, las líneas y los tres tonos de texto), los de la propuesta. El
+  blanco es el único acento. Dos pruebas lo sostienen: los tokens canónicos
+  valen lo que dice `palette.json`, y ninguna hoja de estilos fuera del tema
+  escribe un color a mano.
+- **La tipografía cambia.** Entra Chakra Petch para títulos y etiquetas, se
+  quedan Manrope para el texto y JetBrains Mono para los datos, y salen
+  Quicksand, Space Grotesk y Cormorant Garamond. Siguen siendo paquetes
+  `@fontsource`, sin CDN.
+- **El texto tiene un contraste mínimo.** Cada tono de texto y de estado da
+  5:1 o más sobre el fondo, el panel, el uniforme y los campos; lo comprueba
+  una prueba.
+
+- **La forma es una sola.** Radios de 2, 4 y 6 px (etiquetas, controles y
+  paneles) y nada redondo salvo el orbe. Los paneles llevan la línea suave y
+  los controles, la normal. Las marcas son cuadrados: uno lleno, medio o hueco
+  dice un estado por su forma, tres que laten dicen «en curso» y tres blancos
+  son la marca de la app. El foco de teclado se ve en toda la app, a 2 px y en
+  el azul del pelo, y con «reducir movimiento» las hojas de estilo no animan
+  ni hacen transiciones. Una prueba sostiene los radios, el foco y el
+  movimiento. Esta parte llegó en un segundo
+  PR del mismo paso.
+
+Lo demás sigue igual: Vite, React, TypeScript estricto, CSS Modules con
+variables y Tauri.

@@ -142,3 +142,13 @@ al cargar o si el usuario quita el modelo activo.
 - [`docs/design-mockup/project/orb.jsx`](../design-mockup/project/orb.jsx) —
   implementación del prototipo que se replica fielmente.
 - Plan original, Fase 6 — donde llegará el módulo `Live2DAvatar`.
+
+## Nota 2026-12-11 — con el tema único el orbe es blanco (RD-1)
+
+El cliente tiene ya un solo tema, «Shiro»
+([nota del ADR 0008](0008-cliente-desktop-vite-react.md) de esta fecha), y en
+él las nueve variables `--<emoción>-color` valen el blanco firma: el canon del
+personaje no admite un brillo de color. El orbe sigue leyendo la variable de
+su emoción, así que hoy no distingue las emociones por el color. Que la emoción
+se lea por la intensidad y el pulso, y el azul al hablar, es del paso RD-3 del
+rediseño. Ya no hay tres temas que puedan cambiar esos colores.
