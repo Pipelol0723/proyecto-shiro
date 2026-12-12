@@ -187,6 +187,7 @@ packages/desktop/src/
 │   ├── Avatar/                  ← Decide Orb vs Live2D + lip-sync + expresión
 │   ├── ToolApproval/            ← Modal de aprobación de tools `confirm`
 │   ├── SelfDev/                 ← Panel de estado del flujo self-dev
+│   ├── Marks/                   ← Cuadrados: estado, «en curso» y la marca
 │   ├── Icons/
 │   └── ErrorBoundary.tsx
 ├── audio/                       ← captura PTT (AudioWorklet) + useTtsPlayback
@@ -201,8 +202,10 @@ packages/desktop/src/
 los colores de [`palette.json`](design/shiro-design-master/palette.json).
 Los tres temas del primer cliente (kawaii, cyberpunk y editorial) y su selector
 se retiraron con el paso RD-1 del rediseño (nota del 2026-12-11 en el
-[ADR 0008](adr/0008-cliente-desktop-vite-react.md)). El bundle de diseño
-original sigue en [`docs/design-mockup/`](design-mockup/).
+[ADR 0008](adr/0008-cliente-desktop-vite-react.md)). La forma también es una:
+radios de 2, 4 y 6 px, nada redondo salvo el orbe y cuadrados como única marca
+(`components/Marks/`). El bundle de diseño original sigue en
+[`docs/design-mockup/`](design-mockup/).
 
 ### Mapeo state ↔ EventBus
 

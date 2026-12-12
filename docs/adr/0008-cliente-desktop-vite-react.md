@@ -161,6 +161,14 @@ cambia de este ADR:
   5:1 o más sobre el fondo, el panel, el uniforme y los campos; lo comprueba
   una prueba.
 
+- **La forma es una sola.** Radios de 2, 4 y 6 px (etiquetas, controles y
+  paneles) y nada redondo salvo el orbe. Los paneles llevan la línea suave y
+  los controles, la normal. Las marcas son cuadrados: uno lleno, medio o hueco
+  dice un estado por su forma, tres que laten dicen «en curso» y tres blancos
+  son la marca de la app. El foco de teclado se ve en toda la app, a 2 px y en
+  el azul del pelo, y con «reducir movimiento» no se anima nada. Una prueba
+  sostiene los radios, el foco y el movimiento. Esta parte llegó en un segundo
+  PR del mismo paso.
+
 Lo demás sigue igual: Vite, React, TypeScript estricto, CSS Modules con
-variables y Tauri. La forma del tema (radios, ribete y cuadrados de estado)
-llega en un segundo PR del mismo paso.
+variables y Tauri.
