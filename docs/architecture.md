@@ -40,7 +40,7 @@ graph TB
         subgraph "packages/"
             Core["core<br>cerebro headless<br>@proyecto-shiro/core<br>✅ Core + LLM + Memoria + STT + TTS + Avatar + Tools"]
             CoreHost["core-host<br>servidor Node: EventBus + módulos<br>@proyecto-shiro/core-host<br>✅ WebSocket :9876"]
-            Desktop["desktop<br>cliente Vite+React (Tauri)<br>@proyecto-shiro/desktop<br>✅ orbe/Live2D + 5 pantallas + tema «Shiro» + PTT + TTS + aprobación tools"]
+            Desktop["desktop<br>cliente Vite+React (Tauri)<br>@proyecto-shiro/desktop<br>✅ orbe/Live2D + tres destinos + tema «Shiro» + PTT + TTS + aprobación tools"]
             Mobile["mobile<br>cliente futuro<br>@proyecto-shiro/mobile"]
             Arduino["arduino-bridge<br>puente Serial<br>@proyecto-shiro/arduino-bridge"]
             IoT["iot-bridge<br>MQTT/Home Assistant<br>@proyecto-shiro/iot-bridge"]
@@ -171,17 +171,15 @@ WebSocket. Empaquetado con Tauri 2.0 (ADR 0024). Estructura actual (ADRs
 ```
 packages/desktop/src/
 ├── main.tsx                     ← Entry: monta React + el BusProvider
-├── App.tsx                      ← Switch de pantallas + CompanionProvider
+├── App.tsx                      ← Switch de destinos (y su apartado) + CompanionProvider
 ├── bus-context.tsx              ← BusProvider (InProcess + WebSocket al core-host)
 ├── use-bus.ts                   ← useBus / useBusEvent
-├── layout/                      ← Sidebar, Header y tipos de pantalla (SCREENS)
+├── layout/                      ← Sidebar, Header, TabbedPage y los destinos con sus apartados
 ├── state/                       ← companion-context, companion-reducer, useCompanionState
 ├── screens/
 │   ├── Conversation/            ← ConversationScreen + ChatPanel
-│   ├── Modules/                 ← UI sobre modules.config.yaml
-│   ├── Character/
-│   ├── Avatar/
-│   └── Setup/                   ← wizard de salud + API keys en runtime
+│   ├── Shiro/                   ← Ficha y Aspecto
+│   └── System/                  ← Estado (salud), Claves (API keys) y Módulos y ajustes
 ├── components/
 │   ├── Orb/                     ← Placeholder visual del avatar (fallback)
 │   ├── Avatar/                  ← Decide Orb vs Live2D + lip-sync + expresión
@@ -232,10 +230,10 @@ acciones cuando el usuario actúa:
 | `MEMORY_CLEAR_SENT`     | `bus.on('memory:clear')` — este cliente confirmó un borrado; si la respuesta se pierde, la instantánea de la reconexión sustituye al chat | `memory:clear`          |
 | `MEMORY_CLEAR_REJECTED` | `bus.on('memory:clear-rejected')` — el servidor lo rechazó sin borrar (salvo `failed`)                                                    | `memory:clear-rejected` |
 | `NOTES_REPORTED`        | `bus.on('notes:reported')` — los apuntes abiertos, al conectar y cuando cambian                                                           | `notes:reported`        |
-| (cliente origina)       | `bus.emit('notes:delete')` al borrar un apunte en Setup → Apuntes                                                                         | `notes:delete`          |
+| (cliente origina)       | `bus.emit('notes:delete')` al borrar un apunte en Sistema                                                                                 | `notes:delete`          |
 | `SENSE_CHANGED`         | `bus.on('sense:changed')` — el estado de un sentido encendido y lo que sabe, al conectar y cuando cambia                                  | `sense:changed`         |
 | `LIVE_CHANGED`          | `bus.on('live:changed')` — si los directos están encendidos y cómo va el canal del chat, con sus mensajes por minuto                      | `live:changed`          |
-| (sin acción)            | `bus.on('notice:raised')` → `<SystemNotices>` lo saca como notificación del sistema, si se activó en Setup → Avisos                       | `notice:raised`         |
+| (sin acción)            | `bus.on('notice:raised')` → `<SystemNotices>` lo saca como notificación del sistema, si se activó en Sistema                              | `notice:raised`         |
 
 > **Wiring voz → texto unificado**: `useCompanionState` re-emite
 > `user:message` al recibir `stt:transcribed` con texto no vacío. Así
@@ -372,7 +370,7 @@ en la memoria con su origen y su disparo; el modelo lo ve después como
 «Shiro (por su cuenta)» y el escritorio lo etiqueta «por su cuenta». El regulador
 (`regulator.ts`, en la misma carpeta) traduce el nivel (`off`, `low`, `normal`
 o `high`) y el ajuste fino de la configuración a los tipos de disparo que
-pasan y al intervalo mínimo entre intentos. El nivel se elige en Setup con
+pasan y al intervalo mínimo entre intentos. El nivel se elige en Sistema con
 `initiative:set`, se guarda en una tabla propia del SQLite de la memoria local
 (`packages/core/src/initiative/initiative-store.ts`) y el servidor lo anuncia
 con `initiative:changed`. Por defecto está apagada.
@@ -461,7 +459,7 @@ temporizadores (§6 del ADR):
   `notice:raised`, uno por vía; con un modo público puesto, ninguno. La única
   vía es `desktop`. La app (`packages/desktop/src/notices/`) valida el evento y
   lo enseña como notificación del sistema con la API web `Notification`, si el
-  dueño lo activó en esa copia (Setup → Avisos, apagado de partida).
+  dueño lo activó en esa copia (Sistema → Módulos y ajustes → Avisos, apagado de partida).
 
 Con esto están hechos los pasos que cumplen el
 [ADR 0036](adr/0036-turnos-propios-e-iniciativa.md) (IN-1 a IN-6 y, con su
@@ -532,7 +530,7 @@ D-1.
   Al ponerlo se anuncia lo primero, antes de cortar los turnos privados. Lo
   de un sentido público sí entra en los turnos públicos, por un camino
   aparte (`createPublicSenseLines`), y viaja con sus datos.
-- **La app solo enseña** (Setup → Sentidos): no enciende ni apaga nada
+- **La app solo enseña** (Sistema → Módulos y ajustes → Sentidos): no enciende ni apaga nada
   mientras el bus no tenga token.
 - **No añade disparos.** Cambia cuándo calla Shiro, cuándo da al dueño por
   ausente (y con ello el saludo de vuelta y el descanso) y qué sabe el
@@ -573,7 +571,7 @@ los mensajes del chat. Todo viene apagado y se enciende en el archivo.
   lo arranca solo mientras hay un modo público puesto y cuenta a los
   clientes cómo va con `live:changed`: al cambiar y al conectarse uno. El
   servidor no escucha ese evento.
-- **La app solo enseña**: Setup → Directo, y un aviso en la cabecera si OBS
+- **La app solo enseña**: Sistema → Módulos y ajustes → Directo, y un aviso en la cabecera si OBS
   emite sin un modo público puesto.
 
 En D-1 ningún texto del chat se guarda ni llega a un modelo, al bus, a la
@@ -640,7 +638,7 @@ graph LR
 
 ### Quirks importantes
 
-- **`GEMINI_API_KEY` server-side**: como la de ElevenLabs, vive solo en `process.env` del `core-host` (en el modo empaquetado se guarda desde Setup en `secrets.env`). Sin ella, `GeminiTTS` falla en cada turno y la cadena sigue con el siguiente eslabón. El informe de salud lleva solo su presencia.
+- **`GEMINI_API_KEY` server-side**: como la de ElevenLabs, vive solo en `process.env` del `core-host` (en el modo empaquetado se guarda desde Sistema → Claves en `secrets.env`). Sin ella, `GeminiTTS` falla en cada turno y la cadena sigue con el siguiente eslabón. El informe de salud lleva solo su presencia.
 - **Contador mensual de `GeminiTTS`**: suma los segundos sintetizados, guarda el total del mes (hora local) en `data/tts-usage.json`, dentro del directorio de trabajo del `core-host`, y avisa en el log al pasar `monthly_warn_seconds` (por defecto 6000). Solo ve el uso de este proceso: la alerta de presupuesto de Google es la que manda.
 - **Aviso de caducidad de la voz de Gemini** (ADR 0034 §5): si `GeminiTTS` está en la cadena, el arranque consulta una vez, en segundo plano, la voz configurada y avisa en el log si caduca en menos de 30 días, ya caducó o no existe. El resultado viaja en el campo `geminiVoice` del informe `system:health`. La voz caduca al año; según lo observado, usarla renueva la fecha, pero Google no lo documenta. La receta y el script para recrearla (`npm run voices`) están en el repo.
 - **Aviso de copia de seguridad atrasada** (P-11a): `npm run backup` anota cada copia en `last-backup.json`, al lado de `memory.db`. El arranque avisa en el log si no hay ninguna o si la última tiene 14 días o más, y la fecha viaja en el campo `lastBackup` del informe `system:health`.
@@ -689,7 +687,7 @@ graph TD
 - **Sidecar `core-host`** (§2): `@vercel/ncc` bundlea el JS a uno solo, `@yao-pkg/pkg` lo vuelve `.exe`, y el `better_sqlite3.node` se copia al lado (módulo nativo, cargado por `nativeBinding`). Tauri lo declara en `externalBin` y lo spawnea desde Rust en `setup` (no desde el webview, así no hace falta conceder `shell:allow-execute` en la ACL). Al salir de verdad (`RunEvent::Exit`) lo mata para no dejar el `:9876` huérfano.
   - **cwd = `app_local_data_dir`**: el config usa `db_path: ./data/memory.db` _relativo_; fijando el cwd a `%LOCALAPPDATA%\com.pipelol.proyecto-shiro`, el WAL (y con él el `agent_id` de Letta) cae siempre en el mismo sitio escribible. Sin esto, cada arranque resolvía un `memory.db` distinto y provisionaba un agente nuevo → la memoria no continuaba.
   - **Best-effort**: si faltan los recursos del sidecar (modo dev sin `build:sidecar`), Rust loguea y sigue — el dev corre el `core-host` a mano. Y si el `:9876` ya está ocupado, el sidecar que llega tarde se aparta con código 0 en vez de crashear.
-- **Setup wizard + healthcheck** (§6): el `core-host` chequea **server-side** Ollama/Letta/Whisper (evita CORS del webview) y la _presencia_ (nunca el valor) de las API keys, y emite `system:health`; el cliente lo renderiza. Las **keys se introducen desde la app** → el wizard emite `secrets:save` → el `core-host` escribe `secrets.env` (`mode 0600`) en su cwd; al arrancar, `loadSecretsEnv` las mete en `process.env` **sin pisar** un `.env` o env vars reales. Aplican en el siguiente arranque (los módulos LLM/TTS leen las keys al construirse).
+- **Salud y claves en Sistema** (§6; el «setup wizard» del ADR): el `core-host` chequea **server-side** Ollama/Letta/Whisper (evita CORS del webview) y la _presencia_ (nunca el valor) de las API keys, y emite `system:health`; el cliente lo renderiza. Las **keys se introducen desde la app** → el cliente emite `secrets:save` → el `core-host` escribe `secrets.env` (`mode 0600`) en su cwd; al arrancar, `loadSecretsEnv` las mete en `process.env` **sin pisar** un `.env` o env vars reales. Aplican en el siguiente arranque (los módulos LLM/TTS leen las keys al construirse).
 - **Auto-updater** (§4): `tauri-plugin-updater` consulta un `latest.json` firmado con **ed25519** servido por **GitHub Releases**; el cliente (`useAppUpdater`) chequea al montar y, si hay versión nueva, ofrece descargar+reiniciar (`tauri-plugin-process`). Un check fallido (404 sin release aún, sin red) resuelve en silencio — el banner de error queda solo para fallos de instalación. La clave privada vive únicamente como secret de CI (`TAURI_SIGNING_PRIVATE_KEY`); el workflow `release.yml` (disparado por tag `v*.*.*`) construye, firma y publica el release con sus artefactos. Hasta hoy nunca ha servido una actualización: el único release (v0.1.0) sigue en borrador.
 - **State del chat en el root**: el `CompanionProvider` monta el reducer del companion **una vez** por encima del switch de pantallas, así la conversación sobrevive a cambiar de pantalla y la suscripción a `memory:snapshot` está siempre viva para rehidratar al reconectar/recargar.
 - **Aplazado**: el **modo overlay** (ventana flotante always-on-top transparente estilo VTuber, §3), por decisión del dueño, y los iconos de branding definitivos.
@@ -844,7 +842,7 @@ graph LR
 - **Dónde se usan.** Los turnos privados del dueño llevan hasta cinco apuntes
   abiertos en su contexto (`turn-notes.ts`). El servidor anuncia la lista a
   los clientes con `notes:reported`, al conectar y cuando cambia, y borra uno
-  con `notes:delete` (`wire-notes.ts`); la app la enseña en Setup → Apuntes.
+  con `notes:delete` (`wire-notes.ts`); la app la enseña en Sistema → Módulos y ajustes → Apuntes.
   Shiro los saca también por su cuenta: son los disparos de la memoria del
   intento espontáneo, más arriba.
 - **Dos almacenes** ([ADR 0037](adr/0037-memoria-con-tipos-y-ambitos.md) §6 a §10). El arranque monta dos `MemoryManager`: el privado y el público (`memory-public.db`, con su propio agente de Letta). Cada turno lleva un ámbito, que sella la cola al aceptarlo: es público si el dueño tiene puesto un modo de actividad marcado como público (`modules.memory.config.public.modes`; de partida, solo `streaming`). El turno no recibe un gestor sino una vista: la privada guarda en el privado y lee de los dos, con lo público rotulado; la pública solo conoce el público, y su turno no lleva apuntes ni herramientas. El modo lo lleva `packages/core-host/src/presence/activity-mode.ts`: se pide con `presence:set`, se guarda entre arranques y se anuncia con `presence:changed`, que dice el ámbito. Al poner un modo público se cortan antes los turnos privados; mientras dura, Shiro no empieza nada por su cuenta, los recordatorios esperan y la memoria no se vacía. `memory:snapshot` sale de la vista del ámbito vigente. `npm run backup` copia los dos archivos.
