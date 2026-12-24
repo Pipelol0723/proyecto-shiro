@@ -2,17 +2,17 @@
  * KeysSection — las API keys: cuáles hay, qué se pierde sin cada una y un campo
  * para ponerlas **desde la propia app**, sin tocar `.env`. El core-host las
  * guarda en un `secrets.env` y aplican al reiniciar (ADR 0024 §6).
- *
- * Los borradores viven en `useKeyDrafts`, que llama la pantalla y no la
- * sección: así una clave a medio escribir, o el guardado en curso, no se
- * pierden al mirar otro apartado de Sistema.
  */
 
-import type { SystemHealthReport } from '@proyecto-shiro/core';
+import { useEffect, useState } from 'react';
+import type { EventMap, IEventBus, SystemHealthReport } from '@proyecto-shiro/core';
 import { StatusMark } from '../../components/Marks';
+import { useSecretsSave } from '../../health/useSecretsSave';
 import { StatusBadge } from './StatusBadge';
-import type { KeyDrafts, SecretField, Secrets } from './use-key-drafts';
 import styles from './SystemScreen.module.css';
+
+/** Un campo del payload `secrets:save`. */
+type SecretField = 'anthropic' | 'elevenlabs' | 'gemini';
 
 /** Campos del payload `secrets:save`. Mapea cada secret a su campo. */
 const SECRET_FIELD: Record<keyof SystemHealthReport['secrets'], SecretField> = {
@@ -59,21 +59,51 @@ const SECRETS: readonly SecretRow[] = [
 ] as const;
 
 export interface KeysSectionProps {
+  bus: IEventBus<EventMap>;
+  connected: boolean;
   report: SystemHealthReport | null;
   checking: boolean;
   /** Sin reporte y sin respuesta del core-host: no se sabe nada. */
   unreachable: boolean;
-  secrets: Secrets;
-  keyDrafts: KeyDrafts;
 }
 
 export function KeysSection({
+  bus,
+  connected,
   report,
   checking,
   unreachable,
-  secrets,
-  keyDrafts: { drafts, write, save },
 }: KeysSectionProps): JSX.Element {
+  const secrets = useSecretsSave(bus, connected);
+  // Borradores de las keys que el usuario escribe (no se rellenan nunca
+  // con el valor real — solo se conoce la presencia). Key por field.
+  const [drafts, setDrafts] = useState<Partial<Record<SecretField, string>>>({});
+
+  // La clave que se está guardando. Su borrador se vacía cuando el core-host
+  // confirma, no antes: si el guardado falla, lo escrito sigue en el campo y
+  // no hay que volver a pegarlo (R-307).
+  //
+  // Se recuerda también el valor enviado: el campo no se bloquea mientras se
+  // guarda, y lo que se escriba entre tanto tampoco se borra.
+  const [saving, setSaving] = useState<{ field: SecretField; value: string } | null>(null);
+
+  const save = (field: SecretField): void => {
+    const value = drafts[field] ?? '';
+    secrets.save({ [field]: value });
+    setSaving({ field, value });
+  };
+
+  const saveStatus = secrets.status;
+  useEffect(() => {
+    if (saving === null) return;
+    if (saveStatus === 'saved') {
+      setDrafts((d) => (d[saving.field] === saving.value ? { ...d, [saving.field]: '' } : d));
+      setSaving(null);
+    } else if (saveStatus === 'error') {
+      setSaving(null);
+    }
+  }, [saveStatus, saving]);
+
   return (
     <div className={styles.section}>
       <h2 className={styles.sectionTitle}>API keys</h2>
@@ -123,7 +153,8 @@ export function KeysSection({
                   placeholder={ok ? 'reemplazar key…' : `pega tu ${sec.envVar}`}
                   value={drafts[field] ?? ''}
                   onChange={(e) => {
-                    write(field, e.currentTarget.value);
+                    const v = e.currentTarget.value;
+                    setDrafts((d) => ({ ...d, [field]: v }));
                   }}
                   autoComplete="off"
                   spellCheck={false}

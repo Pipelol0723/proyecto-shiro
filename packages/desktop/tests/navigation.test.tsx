@@ -10,6 +10,7 @@ import { EventBus, InProcessTransport, Logger, type EventMap } from '@proyecto-s
 vi.mock('../src/components/Avatar', () => ({ Avatar: () => <div data-testid="avatar" /> }));
 
 import { App } from '../src/App';
+import { TabbedPage } from '../src/layout';
 
 function rail(): HTMLElement {
   return screen.getByRole('navigation', { name: 'Secciones' });
@@ -21,6 +22,24 @@ function go(destination: string): void {
 
 function openTab(name: string): void {
   fireEvent.click(screen.getByRole('button', { name }));
+}
+
+function makeBus(): EventBus<EventMap> {
+  return new EventBus<EventMap>({
+    logger: new Logger('error', { module: 'test' }),
+    transports: [new InProcessTransport()],
+  });
+}
+
+/** Lo que diría el servidor. */
+async function serverSays<K extends keyof EventMap>(
+  bus: EventBus<EventMap>,
+  event: K,
+  payload: EventMap[K],
+): Promise<void> {
+  await act(async () => {
+    await bus.emit(event, payload);
+  });
 }
 
 /** El botón marcado como página actual dentro de una navegación. */
@@ -141,24 +160,118 @@ describe('Navegación', () => {
     expect(field().value).toBe('a-medias');
   });
 
-  it('las etiquetas de la cabecera se ven en los tres destinos', async () => {
-    const bus = new EventBus<EventMap>({
-      logger: new Logger('error', { module: 'test' }),
-      transports: [new InProcessTransport()],
+  it('el borrado de la memoria que se confirma mirando otro apartado se ve al volver', async () => {
+    const bus = makeBus();
+    render(<App bus={bus} />);
+    go('Sistema');
+    openTab('Módulos y ajustes');
+    openTab('Borrar lo de hoy');
+    await serverSays(bus, 'memory:clear-previewed', {
+      scope: 'today',
+      count: 3,
+      token: 'ficha-1',
+      expiresAt: '2026-12-24T20:32:00.000Z',
+      userId: 'default',
+    });
+    openTab('Borrar 3 turnos');
+
+    openTab('Estado');
+    await serverSays(bus, 'memory:cleared', {
+      scope: 'today',
+      deleted: 3,
+      lettaPending: false,
+      userId: 'default',
+    });
+    openTab('Módulos y ajustes');
+    expect(screen.getByText(/Borrados 3 turnos/)).toBeDefined();
+  });
+
+  it('un apunte que se está borrando no se puede volver a pedir tras mirar otro apartado', async () => {
+    const bus = makeBus();
+    const requests: string[] = [];
+    bus.on('notes:delete', (request) => {
+      requests.push(request.id);
     });
     render(<App bus={bus} />);
-    await act(async () => {
-      await bus.emit('presence:changed', {
-        state: 'awake',
-        activity: 'gaming',
-        reason: 'activity',
-        scope: 'private',
-        userId: 'me',
-      });
+    await serverSays(bus, 'notes:reported', {
+      notes: [
+        {
+          id: 'n1',
+          text: 'Examen',
+          kind: 'topic',
+          state: 'open',
+          yearly: false,
+          importance: 'normal',
+          sourceIds: [],
+          createdAt: '2026-12-08T10:00:00.000Z',
+          updatedAt: '2026-12-08T10:00:00.000Z',
+          raiseCount: 0,
+        },
+      ],
+      userId: 'default',
+    });
+    go('Sistema');
+    openTab('Módulos y ajustes');
+    openTab('Borrar el apunte: Examen');
+    openTab('Claves');
+    openTab('Módulos y ajustes');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Borrar el apunte: Examen' }).disabled,
+    ).toBe(true);
+    expect(requests).toEqual(['n1']);
+  });
+
+  it('de los tres apartados de Sistema solo se ve, y solo se puede recorrer, el abierto', () => {
+    render(<App />);
+    go('Sistema');
+    // Los otros dos siguen montados, pero ocultos: fuera del foco y del lector.
+    expect(screen.queryByRole('heading', { name: 'API keys' })).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: 'API keys', hidden: true }).closest('[hidden]'),
+    ).not.toBeNull();
+  });
+
+  it('cada apartado empieza arriba, sin montar otra vez lo que comparten', () => {
+    const page = (active: 'a' | 'b'): JSX.Element => (
+      <TabbedPage
+        label="Apartados"
+        tabs={[
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' },
+        ]}
+        active={active}
+        onChange={() => undefined}
+      >
+        <p role="alert">Aviso común</p>
+      </TabbedPage>
+    );
+    const { rerender } = render(page('a'));
+    const alert = screen.getByRole('alert');
+    const body = alert.parentElement;
+    if (body === null) throw new Error('el aviso no tiene contenedor');
+    body.scrollTop = 300;
+
+    rerender(page('b'));
+    // El mismo nodo: un aviso montado de nuevo se leería otra vez en voz alta.
+    expect(screen.getByRole('alert')).toBe(alert);
+    expect(alert.parentElement?.scrollTop).toBe(0);
+  });
+
+  it('las etiquetas de la cabecera se ven en los tres destinos', async () => {
+    const bus = makeBus();
+    render(<App bus={bus} />);
+    await serverSays(bus, 'presence:changed', {
+      state: 'awake',
+      activity: 'gaming',
+      reason: 'activity',
+      scope: 'private',
+      userId: 'me',
     });
     for (const destination of ['Conversación', 'Shiro', 'Sistema']) {
       go(destination);
-      expect(within(screen.getByRole('banner')).getByText('Jugando')).toBeDefined();
+      const header = screen.getByRole('heading', { level: 1 }).closest('header');
+      if (header === null) throw new Error('el título no está en la cabecera');
+      expect(within(header).getByText('Jugando')).toBeDefined();
     }
   });
 });

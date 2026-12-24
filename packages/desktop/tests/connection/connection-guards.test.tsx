@@ -177,24 +177,27 @@ describe('useSecretsSave y pérdida de conexión', () => {
 });
 
 describe('SystemScreen sin conexión', () => {
-  it('arrancando en connecting no muestra «sin datos» antes de la gracia; después sí', () => {
-    vi.useFakeTimers();
-    stubBrowser();
-    const source = makeSource('connecting');
-    render(
-      <Tree source={source}>
-        <SystemScreen tab="keys" onTabChange={() => undefined} />
-      </Tree>,
-    );
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-    expect(screen.queryByText('sin datos')).toBeNull();
-    act(() => {
-      vi.advanceTimersByTime(600);
-    });
-    expect(screen.getAllByText('sin datos').length).toBeGreaterThan(0);
-  });
+  it.each(['status', 'keys'] as const)(
+    'arrancando en connecting, «%s» no muestra «sin datos» antes de la gracia; después sí',
+    (tab) => {
+      vi.useFakeTimers();
+      stubBrowser();
+      const source = makeSource('connecting');
+      render(
+        <Tree source={source}>
+          <SystemScreen tab={tab} onTabChange={() => undefined} />
+        </Tree>,
+      );
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(screen.queryByText('sin datos')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(screen.getAllByText('sin datos').length).toBeGreaterThan(0);
+    },
+  );
 
   it('una reconexión rápida (< 1 s) no hace aparecer la tarjeta de alerta', () => {
     vi.useFakeTimers();
@@ -212,6 +215,7 @@ describe('SystemScreen sin conexión', () => {
     act(() => {
       vi.advanceTimersByTime(500);
     });
+    expect(screen.queryByRole('alert')).toBeNull();
     act(() => {
       source.set('open');
     });

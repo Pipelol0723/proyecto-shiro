@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 
 export const SECRETS_FILENAME = 'secrets.env';
 
-/** Las keys que el wizard escribe por el bus. */
+/** Las keys que la app manda por el bus. */
 export const MANAGED_KEYS = ['ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY'] as const;
 export type ManagedKey = (typeof MANAGED_KEYS)[number];
 

@@ -570,7 +570,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     void live.announce();
   });
 
-  // 4d. Healthcheck del sistema para el setup wizard (ADR 0024 §6). El
+  // 4d. Healthcheck del sistema para la pantalla Sistema (ADR 0024 §6). El
   //     chequeo es server-side (acceso de red directo + conoce process.env),
   //     evitando CORS. Se emite al arrancar, al conectar un cliente nuevo,
   //     y en respuesta a `system:health-check`. Nunca expone el valor de
@@ -687,7 +687,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     void initiative.announce();
   });
 
-  // 4e. Persistencia de API keys desde el wizard (ADR 0024 §6). El cliente
+  // 4e. Persistencia de API keys desde la app (ADR 0024 §6). El cliente
   //     manda `secrets:save` con las keys; las escribimos a `secrets.env`
   //     en el cwd (= app_local_data_dir en el sidecar). Aplican al
   //     reiniciar — los módulos LLM/TTS leen las keys al construirse, no

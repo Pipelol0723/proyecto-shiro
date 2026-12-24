@@ -165,7 +165,7 @@ se reconstruye en cada release).
 
 - Si corriste `build:sidecar`, Tauri lanza el sidecar empaquetado (que **no**
   hereda el `.env` de la raíz: sus keys salen de su propio entorno o del
-  `secrets.env` que escribe el setup wizard — ver el bloque de API keys abajo).
+  `secrets.env` que se escribe desde Sistema — ver el bloque de API keys abajo).
 - Si NO lo corriste, no hay `core-host`: arráncalo a mano en otra terminal
   con `npm run dev -w @proyecto-shiro/core-host` y el cliente se conecta por
   WS igual.

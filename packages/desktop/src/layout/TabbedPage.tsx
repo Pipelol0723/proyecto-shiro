@@ -6,7 +6,7 @@
  * recuerde al ir y volver.
  */
 
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { TabDef } from './types';
 import styles from './TabbedPage.module.css';
 
@@ -26,6 +26,15 @@ export function TabbedPage<T extends string>({
   onChange,
   children,
 }: TabbedPageProps<T>): JSX.Element {
+  const body = useRef<HTMLDivElement>(null);
+
+  // Cada apartado empieza arriba y no donde se dejó el anterior. Se desplaza en
+  // vez de montarlo de nuevo con `key`: un aviso común a los apartados se
+  // leería otra vez en voz alta en cada cambio.
+  useLayoutEffect(() => {
+    if (body.current !== null) body.current.scrollTop = 0;
+  }, [active]);
+
   return (
     <div className={styles.page}>
       <nav className={styles.tabs} aria-label={label}>
@@ -43,8 +52,7 @@ export function TabbedPage<T extends string>({
           </button>
         ))}
       </nav>
-      {/* Con `key`, cada apartado empieza arriba y no donde se dejó el anterior. */}
-      <div key={active} className={styles.body}>
+      <div ref={body} className={styles.body}>
         {children}
       </div>
     </div>

@@ -2,16 +2,13 @@
  * SystemScreen — el destino «Sistema»: cómo va todo por debajo (RD-2).
  *
  * Reúne lo que eran las pantallas Setup y Módulos, en tres apartados: el
- * estado de los servicios, las claves, y los módulos y ajustes. La
- * comprobación de salud y el guardado de claves se montan aquí y no en su
- * apartado: cambiar de uno a otro no los reinicia.
+ * estado de los servicios, las claves, y los módulos y ajustes.
  */
 
 import { useBus } from '../../use-bus';
 import { useConnectionState } from '../../connection/use-connection';
 import { useDisconnectedFor } from '../../connection/use-disconnected-for';
 import { useSystemHealth } from '../../health/useSystemHealth';
-import { useSecretsSave } from '../../health/useSecretsSave';
 import { SYSTEM_TABS, TabLead, TabbedPage, type SystemTabId } from '../../layout';
 import { useCompanion } from '../../state/use-companion';
 import { ActivitySection } from './ActivitySection';
@@ -25,7 +22,6 @@ import { NoticesSection } from './NoticesSection';
 import { SensesSection } from './SensesSection';
 import { ServicesSection } from './ServicesSection';
 import { ShortcutsSection } from './ShortcutsSection';
-import { useKeyDrafts } from './use-key-drafts';
 import styles from './SystemScreen.module.css';
 
 const LEAD: Record<SystemTabId, string> = {
@@ -47,8 +43,6 @@ export function SystemScreen({ tab, onTabChange }: SystemScreenProps): JSX.Eleme
   // La tarjeta por «sin conexión» espera la misma gracia que el banner.
   const disconnectedAWhile = useDisconnectedFor();
   const { report, checking, timedOut, refresh } = useSystemHealth({ bus });
-  const secrets = useSecretsSave(bus, connected);
-  const keyDrafts = useKeyDrafts(secrets);
   // Sin reporte y sin respuesta del core-host: no hay nada que mostrar salvo el aviso.
   const unreachable = report === null && (timedOut || disconnectedAWhile);
   const isPublic = activity?.scope === 'public';
@@ -67,36 +61,37 @@ export function SystemScreen({ tab, onTabChange }: SystemScreenProps): JSX.Eleme
         </div>
       )}
 
-      {tab === 'status' && (
+      {/* Los tres apartados siguen montados y solo se ve el abierto: una clave a
+          medio escribir, o un borrado que aún no se ha confirmado, no se pierden
+          por mirar otro. */}
+      <div hidden={tab !== 'status'}>
         <ServicesSection
           report={report}
           checking={checking}
           unreachable={unreachable}
           refresh={refresh}
         />
-      )}
-      {tab === 'keys' && (
+      </div>
+      <div hidden={tab !== 'keys'}>
         <KeysSection
+          bus={bus}
+          connected={connected}
           report={report}
           checking={checking}
           unreachable={unreachable}
-          secrets={secrets}
-          keyDrafts={keyDrafts}
         />
-      )}
-      {tab === 'settings' && (
-        <>
-          <ActivitySection bus={bus} connected={connected} activity={activity} />
-          <InitiativeSection bus={bus} connected={connected} initiative={initiative} />
-          <NoticesSection hidden={isPublic} />
-          <NotesSection bus={bus} connected={connected} notes={notes} hidden={isPublic} />
-          <SensesSection connected={connected} senses={senses} hidden={isPublic} />
-          <LiveSection connected={connected} live={live} senses={senses} isPublic={isPublic} />
-          <MemorySection bus={bus} connected={connected} />
-          <ModulesSection />
-          <ShortcutsSection />
-        </>
-      )}
+      </div>
+      <div hidden={tab !== 'settings'}>
+        <ActivitySection bus={bus} connected={connected} activity={activity} />
+        <InitiativeSection bus={bus} connected={connected} initiative={initiative} />
+        <NoticesSection hidden={isPublic} />
+        <NotesSection bus={bus} connected={connected} notes={notes} hidden={isPublic} />
+        <SensesSection connected={connected} senses={senses} hidden={isPublic} />
+        <LiveSection connected={connected} live={live} senses={senses} isPublic={isPublic} />
+        <MemorySection bus={bus} connected={connected} />
+        <ModulesSection />
+        <ShortcutsSection />
+      </div>
     </TabbedPage>
   );
 }

@@ -1,6 +1,6 @@
 /**
  * system-health — chequeo server-side de los servicios externos y la
- * presencia de las API keys, para alimentar el setup wizard del cliente
+ * presencia de las API keys, para la pantalla Sistema del cliente
  * (ADR 0024 §6).
  *
  * **Por qué server-side**: el `core-host` (sidecar) tiene acceso de red

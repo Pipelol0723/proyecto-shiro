@@ -190,7 +190,7 @@ packages/desktop/src/
 │   └── ErrorBoundary.tsx
 ├── audio/                       ← captura PTT (AudioWorklet) + useTtsPlayback
 ├── updater/                     ← useAppUpdater + UpdateBanner (auto-updater)
-├── health/                      ← wizard de salud + useSecretsSave
+├── health/                      ← salud del sistema + useSecretsSave
 ├── styles/
 └── themes/                      ← tema único «Shiro» (CSS vars en :root)
 ```
