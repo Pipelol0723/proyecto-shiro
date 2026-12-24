@@ -22,7 +22,7 @@ arrastra el CSS de temas/fuentes. La config la maneja entera, no la auto-detecci
 ## Descubrimiento de componentes
 
 - Sin `.d.ts` de librería → la lista de componentes la fija **`componentSrcMap`**
-  (cada nombre → su `.tsx` real). Los 7 iconos comparten `Icons.tsx`.
+  (cada nombre → su `.tsx` real). Los 6 iconos comparten `Icons.tsx`.
 - Los tipos de props los fija **`dtsPropsFor`** a mano (auto-extracción no aplica
   sin `.d.ts`). **Si cambian las props reales de un componente, actualiza
   `dtsPropsFor` o el `.d.ts` emitido se desincroniza en silencio.**

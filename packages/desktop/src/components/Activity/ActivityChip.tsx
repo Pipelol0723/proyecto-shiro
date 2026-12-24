@@ -23,7 +23,7 @@ const PUBLIC_DETAIL =
 const QUIET_DETAIL = 'Shiro no empieza a hablar por su cuenta mientras este modo esté puesto.';
 const UNMARKED_TEXT = 'OBS emite · modo privado';
 const UNMARKED_DETAIL =
-  'OBS está emitiendo y no hay un modo público puesto: Shiro te sigue tratando como en privado. Si estás en directo, pon «En directo» en Setup → Actividad.';
+  'OBS está emitiendo y no hay un modo público puesto: Shiro te sigue tratando como en privado. Si estás en directo, pon «En directo» en Sistema → Módulos y ajustes.';
 
 export function ActivityChip(): JSX.Element | null {
   const [{ activity, senses }] = useCompanion();

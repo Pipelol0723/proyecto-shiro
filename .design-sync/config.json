@@ -10,20 +10,18 @@
   "componentSrcMap": {
     "Orb": "packages/desktop/src/components/Orb/Orb.tsx",
     "IconChat": "packages/desktop/src/components/Icons/Icons.tsx",
-    "IconModules": "packages/desktop/src/components/Icons/Icons.tsx",
-    "IconCharacter": "packages/desktop/src/components/Icons/Icons.tsx",
-    "IconAvatar": "packages/desktop/src/components/Icons/Icons.tsx",
-    "IconSetup": "packages/desktop/src/components/Icons/Icons.tsx",
+    "IconShiro": "packages/desktop/src/components/Icons/Icons.tsx",
+    "IconSystem": "packages/desktop/src/components/Icons/Icons.tsx",
+    "IconOverlay": "packages/desktop/src/components/Icons/Icons.tsx",
     "IconMic": "packages/desktop/src/components/Icons/Icons.tsx",
     "IconSend": "packages/desktop/src/components/Icons/Icons.tsx"
   },
   "dtsPropsFor": {
     "Orb": "emotion?: 'neutral' | 'divertida' | 'pensativa' | 'molesta' | 'vulnerable' | 'sorprendida' | 'feliz' | 'avergonzada' | 'somnolienta';\n  speaking?: boolean;\n  listening?: boolean;\n  thinking?: boolean;\n  size?: number;",
     "IconChat": "size?: number;",
-    "IconModules": "size?: number;",
-    "IconCharacter": "size?: number;",
-    "IconAvatar": "size?: number;",
-    "IconSetup": "size?: number;",
+    "IconShiro": "size?: number;",
+    "IconSystem": "size?: number;",
+    "IconOverlay": "size?: number;",
     "IconMic": "size?: number;",
     "IconSend": "size?: number;"
   }

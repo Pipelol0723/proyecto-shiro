@@ -1,7 +1,7 @@
 /**
- * Header — barra superior con el título de la pantalla activa. Las
- * pantallas pueden inyectar children para añadir controles propios
- * (chips de estado, etc.).
+ * Header — la cabecera común a los tres destinos: el nombre del destino, que
+ * es el título de la página, y a la derecha lo que tiene que verse siempre
+ * (el modo de actividad y el gasto), que llega como `children`.
  */
 
 import type { ReactNode } from 'react';
@@ -18,11 +18,7 @@ export function Header({ screen, children }: HeaderProps): JSX.Element {
 
   return (
     <header className={styles.header}>
-      <div className={styles.brand}>
-        <span className={styles.title}>Shiro</span>
-        <span className={styles.sep}>/</span>
-        <span className={styles.screen}>{screenDef?.label ?? screen}</span>
-      </div>
+      <h1 className={styles.title}>{screenDef?.label ?? screen}</h1>
       <div className={styles.tools}>{children}</div>
     </header>
   );

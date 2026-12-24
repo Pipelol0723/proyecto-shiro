@@ -9,9 +9,9 @@
  * es clave: el historial de chat y la suscripción a `memory:snapshot` viven
  * en el provider, no en `ConversationScreen`, así que la conversación
  * **sobrevive a los cambios de pantalla** (antes se perdía al navegar —
- * ver `state/companion-context.tsx`). El `Sidebar` elige pantalla y el
- * `Header` muestra título + tema. Las 5 pantallas conviven; solo se
- * renderiza la activa.
+ * ver `state/companion-context.tsx`). El `Sidebar` elige entre los tres
+ * destinos (Conversación, Shiro y Sistema) y el `Header` es común a todos.
+ * Solo se renderiza el destino activo.
  *
  * El `bus` se inyecta desde `main.tsx` (producción) con
  * `WebSocketTransport` al server. Si se omite (tests, demos), el
@@ -28,14 +28,8 @@ import { usePresenceReporter } from './state/use-presence-reporter';
 import { SystemNotices } from './notices/SystemNotices';
 import { AudioProvider } from './audio/audio-context';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Sidebar, Header, type ScreenId } from './layout';
-import {
-  ConversationScreen,
-  ModulesScreen,
-  CharacterScreen,
-  AvatarScreen,
-  SetupScreen,
-} from './screens';
+import { Sidebar, Header, type ScreenId, type ShiroTabId, type SystemTabId } from './layout';
+import { ConversationScreen, ShiroScreen, SystemScreen } from './screens';
 import { UpdateBanner } from './updater/UpdateBanner';
 import { ToolApprovalModal } from './components/ToolApproval';
 import { SelfDevStatus } from './components/SelfDev';
@@ -140,8 +134,8 @@ function AppCrashFallback({ error }: { error: Error }): JSX.Element {
 }
 
 /**
- * Shell de UI: vive dentro de `CompanionProvider`, mantiene el tema y la
- * pantalla activa, y renderiza el layout. Estado puramente de UI — el state
+ * Shell de UI: vive dentro de `CompanionProvider`, mantiene el destino activo
+ * y el apartado abierto en cada uno, y renderiza el layout. Estado puramente de UI — el state
  * del companion lo lee cada pantalla con `useCompanion()`.
  */
 function AppShell({
@@ -150,6 +144,8 @@ function AppShell({
   onComposingChange: (value: boolean) => void;
 }): JSX.Element {
   const [screen, setScreen] = useState<ScreenId>('chat');
+  const [shiroTab, setShiroTab] = useState<ShiroTabId>('profile');
+  const [systemTab, setSystemTab] = useState<SystemTabId>('status');
 
   return (
     <div className={styles.app}>
@@ -172,10 +168,8 @@ function AppShell({
         </Header>
         <div className={styles.content}>
           {screen === 'chat' && <ConversationScreen onComposingChange={onComposingChange} />}
-          {screen === 'modules' && <ModulesScreen />}
-          {screen === 'character' && <CharacterScreen />}
-          {screen === 'avatar' && <AvatarScreen />}
-          {screen === 'setup' && <SetupScreen />}
+          {screen === 'shiro' && <ShiroScreen tab={shiroTab} onTabChange={setShiroTab} />}
+          {screen === 'system' && <SystemScreen tab={systemTab} onTabChange={setSystemTab} />}
         </div>
       </main>
     </div>

@@ -1,7 +1,7 @@
 /**
  * Tests de las guardas de conexión que no cubre `connection.test.tsx`
  * (P-07a PR 2): parar el micro al perder la conexión, no quedarse en
- * 'saving' y la gracia de 1 s en la tarjeta de Setup.
+ * 'saving' y la gracia de 1 s en la tarjeta de Sistema.
  */
 
 import { act, render, renderHook, screen } from '@testing-library/react';
@@ -20,7 +20,7 @@ import { ConnectionProvider } from '../../src/connection/connection-context';
 import { CompanionProvider } from '../../src/state/companion-context';
 import { AudioProvider } from '../../src/audio/audio-context';
 import { ConversationScreen } from '../../src/screens/Conversation/ConversationScreen';
-import { SetupScreen } from '../../src/screens/Setup/SetupScreen';
+import { SystemScreen } from '../../src/screens/System/SystemScreen';
 import { useSecretsSave } from '../../src/health/useSecretsSave';
 
 const pttMock = vi.hoisted(() => ({
@@ -176,14 +176,14 @@ describe('useSecretsSave y pérdida de conexión', () => {
   });
 });
 
-describe('SetupScreen sin conexión', () => {
+describe('SystemScreen sin conexión', () => {
   it('arrancando en connecting no muestra «sin datos» antes de la gracia; después sí', () => {
     vi.useFakeTimers();
     stubBrowser();
     const source = makeSource('connecting');
     render(
       <Tree source={source}>
-        <SetupScreen />
+        <SystemScreen tab="keys" onTabChange={() => undefined} />
       </Tree>,
     );
     act(() => {
@@ -202,7 +202,7 @@ describe('SetupScreen sin conexión', () => {
     const source = makeSource('open');
     render(
       <Tree source={source}>
-        <SetupScreen />
+        <SystemScreen tab="keys" onTabChange={() => undefined} />
       </Tree>,
     );
     act(() => {
@@ -227,7 +227,7 @@ describe('SetupScreen sin conexión', () => {
     const source = makeSource('open');
     render(
       <Tree source={source}>
-        <SetupScreen />
+        <SystemScreen tab="keys" onTabChange={() => undefined} />
       </Tree>,
     );
     act(() => {

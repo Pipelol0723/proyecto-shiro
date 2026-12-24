@@ -1,6 +1,6 @@
 /**
  * useDisconnectedFor — `true` cuando la conexión lleva `graceMs` sin estar
- * abierta. Evita que avisos (banner, tarjeta de Setup) parpadeen en
+ * abierta. Evita que avisos (banner, tarjeta de Sistema) parpadeen en
  * reconexiones rápidas o al arrancar.
  */
 

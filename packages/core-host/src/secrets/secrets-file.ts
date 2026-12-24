@@ -3,8 +3,8 @@
  *
  * En `npm run dev` las keys vienen del `.env` de la raíz (cargado por
  * `--env-file-if-exists`). Pero el binario Tauri no tiene un `.env` al
- * lado, así que el usuario las mete por el wizard de Setup → el `core-host`
- * las escribe a un `secrets.env` en su **cwd** (que en el sidecar es el
+ * lado, así que el usuario las mete en Sistema → Claves y el `core-host` las
+ * escribe a un `secrets.env` en su **cwd** (que en el sidecar es el
  * `app_local_data_dir`, fijado por el lanzador Tauri — ver ADR 0024 §2/§6).
  *
  * Al arrancar, `loadSecretsEnv` lee ese archivo y rellena `process.env`

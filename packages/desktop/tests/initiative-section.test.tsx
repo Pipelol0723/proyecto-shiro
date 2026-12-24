@@ -4,7 +4,7 @@ import { EventBus, InProcessTransport, Logger, type EventMap } from '@proyecto-s
 import {
   InitiativeSection,
   type InitiativeSectionProps,
-} from '../src/screens/Setup/InitiativeSection';
+} from '../src/screens/System/InitiativeSection';
 
 function setup(initiative: InitiativeSectionProps['initiative'], connected = true) {
   const bus = new EventBus<EventMap>({

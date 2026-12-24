@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { BrandMark, BusyMark, StatusMark } from '../../src/components/Marks';
-import { MarkBadge } from '../../src/screens/Setup/MarkBadge';
+import { MarkBadge } from '../../src/screens/System/MarkBadge';
 
 describe('los cuadrados', () => {
   it.each(['ok', 'partial', 'down', 'unknown'] as const)(

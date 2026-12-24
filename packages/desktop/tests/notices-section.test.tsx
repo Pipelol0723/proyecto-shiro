@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoticesSection } from '../src/screens/Setup/NoticesSection';
+import { NoticesSection } from '../src/screens/System/NoticesSection';
 
 class FakeNotification {
   static permission: NotificationPermission = 'granted';

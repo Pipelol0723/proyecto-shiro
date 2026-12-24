@@ -5,8 +5,8 @@ import {
   describeDiscord,
   describeMusic,
   describeObs,
-} from '../src/screens/Setup/sense-copy';
-import { SensesSection, type SensesSectionProps } from '../src/screens/Setup/SensesSection';
+} from '../src/screens/System/sense-copy';
+import { SensesSection, type SensesSectionProps } from '../src/screens/System/SensesSection';
 import type { SenseReport } from '../src/state/sense-report';
 
 const facts = { active: true, idle_minutes: 0, program: 'Visual Studio Code', kind: 'work' };

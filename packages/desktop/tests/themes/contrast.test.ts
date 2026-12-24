@@ -33,7 +33,7 @@ describe('contraste del tema', () => {
     },
   );
 
-  // Las etiquetas de estado de Setup: el texto sobre su propio color al 14 %.
+  // Las etiquetas de estado de Sistema: el texto sobre su propio color al 14 %.
 
   it('toda regla con fondo de acento lleva el texto en --on-accent', () => {
     const rules = cssFiles().flatMap((file) =>

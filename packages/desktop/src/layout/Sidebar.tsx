@@ -1,22 +1,23 @@
 /**
- * Sidebar — navegación principal entre las 5 pantallas.
+ * Sidebar — navegación entre los tres destinos, con el sitio reservado para
+ * el modo overlay, que aún no existe.
  *
- * Componente "dumb": recibe la pantalla activa y un callback de cambio.
+ * Componente "dumb": recibe el destino activo y un callback de cambio.
  * No conoce el bus ni el state del companion.
  */
 
-import { IconChat, IconModules, IconCharacter, IconAvatar, IconSetup } from '../components/Icons';
+import { IconChat, IconOverlay, IconShiro, IconSystem } from '../components/Icons';
 import { BrandMark } from '../components/Marks';
 import { SCREENS, type ScreenId } from './types';
 import styles from './Sidebar.module.css';
 
 const ICONS: Record<ScreenId, () => JSX.Element> = {
   chat: () => <IconChat />,
-  modules: () => <IconModules />,
-  character: () => <IconCharacter />,
-  avatar: () => <IconAvatar />,
-  setup: () => <IconSetup />,
+  shiro: () => <IconShiro />,
+  system: () => <IconSystem />,
 };
+
+const OVERLAY_HINT = 'Modo overlay: todavía no existe';
 
 export interface SidebarProps {
   active: ScreenId;
@@ -25,7 +26,7 @@ export interface SidebarProps {
 
 export function Sidebar({ active, onChange }: SidebarProps): JSX.Element {
   return (
-    <nav className={styles.sidebar} aria-label="Pantallas">
+    <nav className={styles.sidebar} aria-label="Secciones">
       <div className={styles.logo}>
         <BrandMark />
       </div>
@@ -37,7 +38,6 @@ export function Sidebar({ active, onChange }: SidebarProps): JSX.Element {
             type="button"
             className={`${styles.item} ${active === s.id ? styles.active : ''}`}
             aria-current={active === s.id ? 'page' : undefined}
-            title={s.label}
             onClick={() => {
               onChange(s.id);
             }}
@@ -47,6 +47,17 @@ export function Sidebar({ active, onChange }: SidebarProps): JSX.Element {
           </button>
         );
       })}
+      <span className={styles.spacer} />
+      <button
+        type="button"
+        className={styles.item}
+        disabled
+        aria-label={OVERLAY_HINT}
+        title={OVERLAY_HINT}
+      >
+        <IconOverlay />
+        <span className={styles.label}>Overlay</span>
+      </button>
     </nav>
   );
 }

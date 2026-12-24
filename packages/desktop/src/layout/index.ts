@@ -4,5 +4,8 @@ export type { SidebarProps } from './Sidebar';
 export { Header } from './Header';
 export type { HeaderProps } from './Header';
 
-export { SCREENS } from './types';
-export type { ScreenId, ScreenDef } from './types';
+export { TabbedPage, TabLead } from './TabbedPage';
+export type { TabbedPageProps } from './TabbedPage';
+
+export { SCREENS, SHIRO_TABS, SYSTEM_TABS } from './types';
+export type { ScreenDef, ScreenId, ShiroTabId, SystemTabId, TabDef } from './types';

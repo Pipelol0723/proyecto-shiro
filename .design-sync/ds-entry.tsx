@@ -16,10 +16,9 @@ import '../packages/desktop/src/themes';
 export { Orb } from '../packages/desktop/src/components/Orb/Orb';
 export {
   IconChat,
-  IconModules,
-  IconCharacter,
-  IconAvatar,
-  IconSetup,
+  IconShiro,
+  IconSystem,
+  IconOverlay,
   IconMic,
   IconSend,
 } from '../packages/desktop/src/components/Icons/Icons';

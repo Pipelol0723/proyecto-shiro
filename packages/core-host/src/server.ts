@@ -42,7 +42,7 @@ function parsePort(raw: string | undefined): number {
 }
 
 async function main(): Promise<void> {
-  // Carga las API keys persistidas por el wizard de Setup (binario
+  // Carga las API keys persistidas en Sistema → Claves (binario
   // empaquetado) ANTES de construir los módulos — el `.env` de dev y las
   // env vars reales tienen prioridad. Ver ADR 0024 §6.
   const loadedSecrets = loadSecretsEnv(process.cwd());

@@ -109,7 +109,7 @@ describe('presence:reported', () => {
     expect(report).toHaveBeenLastCalledWith({ ...initialReport, composing: true });
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Borrador' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Módulos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sistema' }));
     fireEvent.click(screen.getByRole('button', { name: 'Conversación' }));
     expect(report.mock.calls).toEqual([
       [initialReport],

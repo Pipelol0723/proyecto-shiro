@@ -7,7 +7,7 @@ import {
   type EventMap,
   type Note,
 } from '@proyecto-shiro/core';
-import { NotesSection, type NotesSectionProps } from '../src/screens/Setup/NotesSection';
+import { NotesSection, type NotesSectionProps } from '../src/screens/System/NotesSection';
 
 function makeNote(text: string, fields: Partial<Note> = {}): Note {
   return {

@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 14px 0;
+  padding: 12px 4px;
   gap: 4px;
   background: var(--surface);
   border-right: 1px solid var(--border-soft);
@@ -25,8 +25,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 56px;
-  padding: 10px 4px;
+  /* «Conversación» entera, con aire dentro del recuadro activo. */
+  width: 80px;
+  min-height: 56px;
+  padding: 6px 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--ink-mute);
@@ -36,7 +38,7 @@
     color 160ms var(--ease-out);
 }
 
-.item:hover {
+.item:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--ink);
 }
@@ -47,9 +49,20 @@
   color: var(--accent);
 }
 
+/* El sitio del overlay: se ve que está reservado y que aún no se puede usar. */
+.item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Lo de abajo, separado de los destinos. */
+.spacer {
+  flex: 1;
+}
+
 .label {
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1.2;
   font-weight: 500;
-  letter-spacing: 0.02em;
 }
