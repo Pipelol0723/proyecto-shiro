@@ -28,6 +28,7 @@ import { usePresenceReporter } from './state/use-presence-reporter';
 import { SystemNotices } from './notices/SystemNotices';
 import { AudioProvider } from './audio/audio-context';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { readMenuHidden, writeMenuHidden } from './layout/menu-preference';
 import { Sidebar, Header, type ScreenId, type ShiroTabId, type SystemTabId } from './layout';
 import { ConversationScreen, ShiroScreen, SystemScreen } from './screens';
 import { UpdateBanner } from './updater/UpdateBanner';
@@ -146,9 +147,15 @@ function AppShell({
   const [screen, setScreen] = useState<ScreenId>('chat');
   const [shiroTab, setShiroTab] = useState<ShiroTabId>('profile');
   const [systemTab, setSystemTab] = useState<SystemTabId>('status');
+  const [menuHidden, setMenuHidden] = useState(readMenuHidden);
+
+  function toggleMenu(): void {
+    writeMenuHidden(!menuHidden);
+    setMenuHidden(!menuHidden);
+  }
 
   return (
-    <div className={styles.app}>
+    <div className={menuHidden ? `${styles.app} ${styles.menuHidden}` : styles.app}>
       {/* Aviso de auto-update (ADR 0024 §4). Invisible fuera de Tauri
           y cuando la app está al día. */}
       <UpdateBanner />
@@ -160,7 +167,7 @@ function AppShell({
       {/* Indicador de progreso de las sesiones de self-dev (ADR 0023).
           Invisible salvo con una sesión en curso o un resultado sin cerrar. */}
       <SelfDevStatus />
-      <Sidebar active={screen} onChange={setScreen} />
+      <Sidebar active={screen} onChange={setScreen} hidden={menuHidden} onToggle={toggleMenu} />
       <main className={styles.main}>
         <Header screen={screen}>
           <ActivityChip />

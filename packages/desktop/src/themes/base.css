@@ -8,6 +8,8 @@
   --sidebar-w: 88px;
   --diag-w: 320px;
   --header-h: 48px;
+  /* Dónde empieza el título; con el menú oculto, detrás de los tres cuadrados. */
+  --header-start: 20px;
 
   /* Radios: 2 px las etiquetas, 4 px los controles y 6 px los paneles. Sin píldoras. */
   --radius-mark: 2px;

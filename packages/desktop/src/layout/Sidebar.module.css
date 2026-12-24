@@ -3,21 +3,49 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px 4px;
-  gap: 4px;
   background: var(--surface);
   border-right: 1px solid var(--border-soft);
   backdrop-filter: var(--backdrop-blur);
   -webkit-backdrop-filter: var(--backdrop-blur);
 }
 
+/* Con el menú oculto quedan los tres cuadrados, sobre la cabecera y en el
+   mismo sitio: se saca con otro clic sin mover el ratón. */
+.corner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: var(--sidebar-w);
+  display: flex;
+  justify-content: center;
+}
+
+/* Centrado en la altura de la cabecera, en línea con el título. */
 .logo {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 40px;
-  margin-bottom: 12px;
+  width: 56px;
+  height: 36px;
+  margin: calc((var(--header-h) - 36px) / 2) 0;
+  border-radius: var(--radius-sm);
+  transition: background 160ms var(--ease-out);
+}
+
+.logo:hover {
+  background: var(--surface-hover);
+}
+
+.nav {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 4px;
+  gap: 4px;
 }
 
 .item {

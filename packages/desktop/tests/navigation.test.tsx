@@ -42,6 +42,11 @@ async function serverSays<K extends keyof EventMap>(
   });
 }
 
+/** Los tres cuadrados de la marca, que ocultan y sacan el menú. */
+function menuToggle(): HTMLElement {
+  return screen.getByRole('button', { name: 'Menú' });
+}
+
 /** El botón marcado como página actual dentro de una navegación. */
 function current(nav: HTMLElement): string[] {
   return within(nav)
@@ -61,6 +66,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
 
 describe('Navegación', () => {
@@ -255,6 +261,38 @@ describe('Navegación', () => {
     // El mismo nodo: un aviso montado de nuevo se leería otra vez en voz alta.
     expect(screen.getByRole('alert')).toBe(alert);
     expect(alert.parentElement?.scrollTop).toBe(0);
+  });
+
+  it('los tres cuadrados ocultan el menú y lo vuelven a sacar donde estaba', () => {
+    render(<App />);
+    go('Shiro');
+    const toggle = menuToggle();
+    expect(toggle.querySelector('[data-mark="brand"]')).not.toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('navigation', { name: 'Secciones' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Shiro');
+    // El mismo botón: quien lo pulsa con el teclado no pierde el foco.
+    expect(menuToggle()).toBe(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(toggle);
+    expect(current(rail())).toEqual(['Shiro']);
+  });
+
+  it('el menú oculto sigue oculto al volver a abrir la app', () => {
+    const first = render(<App />);
+    fireEvent.click(menuToggle());
+    first.unmount();
+
+    const second = render(<App />);
+    expect(screen.queryByRole('navigation', { name: 'Secciones' })).toBeNull();
+    fireEvent.click(menuToggle());
+    second.unmount();
+
+    render(<App />);
+    expect(rail()).toBeDefined();
   });
 
   it('las etiquetas de la cabecera se ven en los tres destinos', async () => {

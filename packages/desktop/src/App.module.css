@@ -6,6 +6,10 @@
   overflow: hidden;
 }
 
+.menuHidden {
+  --header-start: var(--sidebar-w);
+}
+
 .main {
   flex: 1;
   display: flex;
