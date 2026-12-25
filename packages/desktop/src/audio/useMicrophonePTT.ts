@@ -49,7 +49,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IEventBus, EventMap } from '@proyecto-shiro/core';
 import { describeMicError, describeSttFailure } from './mic-error-text.js';
-import { WhisperSttClient } from './whisper-stt-client.js';
+import { micLevel } from './mic-level.js';
+import { WhisperSttClient, WhisperSttError } from './whisper-stt-client.js';
 import workletUrl from './pcm-capture-processor.js?url';
 
 const TARGET_SAMPLE_RATE = 16_000;
@@ -84,6 +85,8 @@ export interface UseMicrophonePTTOptions {
   enabled?: boolean;
   /** Comprueba si se admite el turno antes de pedir el micrófono. */
   beforeStart?: () => boolean;
+  /** Cómo de alto entra la voz, de 0 a 1, con cada trozo que se captura. */
+  onLevel?: (level: number) => void;
 }
 
 export interface UseMicrophonePTTResult {
@@ -91,6 +94,8 @@ export interface UseMicrophonePTTResult {
   state: MicrophonePTTState;
   /** Qué pasó y qué hacer, en español, si `state === 'error'`. */
   error: string | null;
+  /** Si el último fallo es de Whisper, y no del micrófono ni de su permiso. */
+  whisperFailed: boolean;
   /**
    * Arranca un turno programáticamente (sin esperar el keydown). Útil
    * para botones de micro o para tests.
@@ -165,16 +170,20 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     userId,
     enabled = true,
     beforeStart,
+    onLevel,
   } = options;
   // En una ref: quien llama pasa una función nueva en cada render, y `start`
   // no debe cambiar con ella (los listeners de teclado dependen de `start`).
   const beforeStartRef = useRef(beforeStart);
   beforeStartRef.current = beforeStart;
+  const onLevelRef = useRef(onLevel);
+  onLevelRef.current = onLevel;
 
   const [state, setState] = useState<MicrophonePTTState>(() =>
     microphoneSupported() ? 'idle' : 'unsupported',
   );
   const [error, setError] = useState<string | null>(null);
+  const [whisperFailed, setWhisperFailed] = useState(false);
 
   const keyboardFocus = useKeyboardFocus(enabled);
 
@@ -239,16 +248,18 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     if (stateRef.current !== 'idle' && stateRef.current !== 'error') return;
     if (beforeStartRef.current?.() === false) return;
     setError(null);
+    setWhisperFailed(false);
     setStateAndRef('requesting');
 
     const turn = { over: false };
     turnRef.current = turn;
 
     /** El turno falló: se dice por qué y se suelta todo. Solo la primera vez. */
-    const fail = (message: string): void => {
+    const fail = (message: string, ofWhisper: boolean): void => {
       if (turn.over) return;
       turn.over = true;
       setError(message);
+      setWhisperFailed(ofWhisper);
       setStateAndRef('error');
       teardown();
     };
@@ -281,14 +292,14 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
           void bus.emit('stt:transcribed', { text, userId, isFinal: true });
         },
         onError: (_reason, code) => {
-          fail(describeSttFailure(code));
+          fail(describeSttFailure(code), true);
         },
       });
       clientRef.current = client;
       // El WS se abre mientras se prepara la captura; no se espera aquí. Lo
       // que se diga antes de que abra lo guarda el cliente.
       client.open().catch((err: unknown) => {
-        fail(describeMicError(err));
+        fail(describeMicError(err), true);
       });
 
       // El browser podría rechazar el sampleRate solicitado y devolver otro;
@@ -328,6 +339,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
         const data: unknown = event.data;
         if (data instanceof ArrayBuffer) {
           client.sendChunk(data);
+          onLevelRef.current?.(micLevel(data));
           return;
         }
         if (isFlushedMessage(data)) flushWaiterRef.current?.();
@@ -345,7 +357,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       }
       // El stream puede no estar aún en los refs: se suelta aquí también.
       releaseLocal();
-      fail(describeMicError(err));
+      fail(describeMicError(err), err instanceof WhisperSttError);
     }
   }, [bus, serviceUrl, userId, setStateAndRef, teardown]);
 
@@ -422,6 +434,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       if (turn !== null && !turn.over) {
         turn.over = true;
         setError(describeMicError(err));
+        setWhisperFailed(err instanceof WhisperSttError);
         setStateAndRef('error');
       }
     } finally {
@@ -450,9 +463,9 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       void start();
     }
     function onKeyUp(e: KeyboardEvent): void {
-      if (e.code !== activationKey) return;
-      if (isTypingTarget(e.target)) return;
-      void stop();
+      // Aunque el foco haya saltado al campo mientras se hablaba: si no se
+      // está grabando, `stop` no hace nada.
+      if (e.code === activationKey) void stop();
     }
 
     window.addEventListener('keydown', onKeyDown);
@@ -470,5 +483,5 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     };
   }, [teardown]);
 
-  return { state, error, start, stop, cancel };
+  return { state, error, whisperFailed, start, stop, cancel };
 }

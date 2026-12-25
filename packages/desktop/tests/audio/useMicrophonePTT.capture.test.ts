@@ -311,6 +311,7 @@ describe('useMicrophonePTT — Whisper no contesta', () => {
     expect(FakeWebSocket.last().closed).toBe(true);
     expect(result.current.error).toMatch(/Whisper/);
     expect(result.current.error).toMatch(/Sistema/);
+    expect(result.current.whisperFailed).toBe(true);
     expect(result.current.error).not.toContain('ws://');
   });
 
@@ -333,6 +334,19 @@ describe('useMicrophonePTT — Whisper no contesta', () => {
     expect(capture.track.stop).toHaveBeenCalled();
     expect(ws.closed).toBe(true);
     expect(events).not.toContain('stt:transcribed');
+  });
+
+  it('dice cómo de alto entra la voz con cada trozo', async () => {
+    const onLevel = vi.fn();
+    const capture = stubCapture();
+    const bus = new EventBus<EventMap>({ logger: new Logger('error', { module: 'test' }) });
+    const { result } = renderHook(() => useMicrophonePTT({ bus, userId: 'me', onLevel }));
+    await act(async () => {
+      await result.current.start();
+    });
+    capture.speak(0, 0, 0, 0);
+    capture.speak(255, 127, 255, 127);
+    expect(onLevel.mock.calls).toEqual([[0], [1]]);
   });
 
   it('tras un fallo se puede volver a intentar', async () => {
@@ -372,6 +386,7 @@ describe('useMicrophonePTT — el micro falla o se suelta antes de tiempo', () =
 
     expect(result.current.state).toBe('error');
     expect(result.current.error).toMatch(/permiso/i);
+    expect(result.current.whisperFailed).toBe(false);
     expect(result.current.error).not.toContain('Permission denied');
     expect(FakeWebSocket.instances).toHaveLength(0);
     expect(events).toEqual([]);

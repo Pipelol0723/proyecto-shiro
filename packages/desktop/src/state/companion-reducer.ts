@@ -82,6 +82,8 @@ export interface CompanionState {
   routedTo: LLMTier | null;
   /** Texto en vivo del STT mientras el usuario habla. */
   sttLive: string;
+  /** El último dictado llegó sin texto: no se oyó nada. Hasta que pase algo nuevo. */
+  unheard: boolean;
   /** Subtítulo de Shiro mientras habla (vacío cuando no). */
   subtitle: string;
   /**
@@ -153,6 +155,7 @@ export const INITIAL_STATE: CompanionState = {
   earlyAudioEndId: null,
   routedTo: null,
   sttLive: '',
+  unheard: false,
   subtitle: '',
   voiceCutByConnection: false,
   turnFailures: [],
@@ -262,6 +265,7 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         ...state,
         listening: true,
         sttLive: '',
+        unheard: false,
         subtitle: '',
         voiceCutByConnection: false,
         turnFailures: [],
@@ -277,11 +281,12 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       // el cliente al tipear, o el adaptador STT tras una transcripción
       // final). Así el historial recibe input sea tipeado o hablado por
       // un único camino.
-      return { ...state, listening: false, sttLive: '' };
+      return { ...state, listening: false, sttLive: '', unheard: action.text.trim() === '' };
 
     case 'USER_SAID':
       return {
         ...state,
+        unheard: false,
         voiceCutByConnection: false,
         turnFailures: [],
         turnFailuresAnswered: false,
@@ -331,6 +336,7 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       return {
         ...state,
         thinking: false,
+        unheard: false,
         speaking: true,
         pendingTurnIds: state.pendingTurnIds.filter((id) => id !== action.turnId),
         speakingTurnId: action.turnId ?? null,
@@ -423,6 +429,7 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         listening: false,
         speaking: false,
         sttLive: '',
+        unheard: false,
         subtitle: '',
         // Al volver, el aviso sería el de un turno que ya no existe.
         turnFailures: [],
