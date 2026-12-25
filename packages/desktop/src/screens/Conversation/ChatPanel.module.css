@@ -33,6 +33,13 @@
   text-transform: uppercase;
 }
 
+/* Plegado no caben en una fila: el número va debajo. */
+.closed .toggle {
+  flex-direction: column;
+  padding: 14px 4px;
+  text-align: center;
+}
+
 .toggle:hover {
   color: var(--ink);
   background: var(--surface-hover);

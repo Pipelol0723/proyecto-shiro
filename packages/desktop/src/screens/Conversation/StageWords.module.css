@@ -49,7 +49,19 @@
   scrollbar-width: thin;
 }
 
+/* Lo último que dijo, ya en reposo. */
+.caption[data-caption='idle'] {
+  color: var(--ink-mute);
+}
+
+/* Un dictado largo no empuja el campo fuera de la ventana. La columna del revés
+   deja a la vista el final, que es lo que se está diciendo. */
 .heard {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 5.8em;
+  overflow-y: auto;
+  scrollbar-width: thin;
   font-size: 17px;
   line-height: 1.45;
   color: var(--ink-mute);

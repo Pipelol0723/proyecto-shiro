@@ -82,7 +82,7 @@ export interface CompanionState {
   routedTo: LLMTier | null;
   /** Texto en vivo del STT mientras el usuario habla. */
   sttLive: string;
-  /** El último dictado llegó sin texto: no se oyó nada. Hasta que pase algo nuevo. */
+  /** El último dictado llegó sin texto, o se cortó. Hasta que pase algo nuevo. */
   unheard: boolean;
   /** Subtítulo de Shiro mientras habla (vacío cuando no). */
   subtitle: string;
@@ -429,7 +429,8 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         listening: false,
         speaking: false,
         sttLive: '',
-        unheard: false,
+        // Lo que se estaba dictando se pierde: al volver hay que decirlo.
+        unheard: state.listening,
         subtitle: '',
         // Al volver, el aviso sería el de un turno que ya no existe.
         turnFailures: [],

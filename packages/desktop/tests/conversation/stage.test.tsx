@@ -23,11 +23,13 @@ const ptt = vi.hoisted(() => ({
   whisperFailed: false,
   onLevel: undefined as ((level: number) => void) | undefined,
   start: vi.fn(() => Promise.resolve()),
+  stop: vi.fn(() => Promise.resolve()),
+  dismissError: vi.fn(),
 }));
 vi.mock('../../src/audio/useMicrophonePTT', () => ({
   useMicrophonePTT: ({ onLevel }: { onLevel?: (level: number) => void }) => {
     ptt.onLevel = onLevel;
-    return { ...ptt, stop: vi.fn(() => Promise.resolve()), cancel: vi.fn() };
+    return { ...ptt, cancel: vi.fn() };
   },
 }));
 vi.mock('../../src/components/Avatar', () => ({
@@ -48,6 +50,8 @@ let onNarrowChange: () => void;
 beforeEach(() => {
   Object.assign(ptt, { state: 'idle', error: null, whisperFailed: false });
   ptt.start.mockClear();
+  ptt.stop.mockClear();
+  ptt.dismissError.mockClear();
   narrow = false;
   vi.stubGlobal('Audio', SilentAudio);
   vi.stubGlobal(
@@ -195,6 +199,20 @@ describe('sin oído', () => {
     expect(checks).toHaveBeenCalledTimes(1);
   });
 
+  it('cuando Whisper vuelve, retira el aviso de que no contestaba', () => {
+    Object.assign(ptt, { state: 'error', error: 'Whisper no contesta.', whisperFailed: true });
+    const props: ScreenProps = { wakeUp: AWAKE };
+    const { again } = mount(props);
+    // Con un informe bueno de antes no se quita: aún no se sabe nada nuevo.
+    expect(ptt.dismissError).not.toHaveBeenCalled();
+    props.wakeUp = DEAF;
+    again();
+    expect(ptt.dismissError).not.toHaveBeenCalled();
+    props.wakeUp = AWAKE;
+    again();
+    expect(ptt.dismissError).toHaveBeenCalledTimes(1);
+  });
+
   it('si lo que falla es el micro, Sistema no pinta nada', () => {
     Object.assign(ptt, { state: 'error', error: 'No encuentro ningún micrófono.' });
     mount({ onOpenSystem: vi.fn() });
@@ -230,12 +248,27 @@ describe('te escucho', () => {
     expect(meter?.style.getPropertyValue('--mic-level')).toBe('0.50');
   });
 
-  it('al soltar deja de pedir que sueltes', async () => {
+  it('al soltar ya no escucha: ni medidor, ni otro dictado hasta acabar con este', async () => {
     ptt.state = 'finalizing';
     const { bus } = mount();
     await act(() => bus.emit('stt:listening', { userId: 'me' }));
+    expect(screen.getByRole('status').textContent).toBe('Un momento');
     expect(screen.queryByText('Suelta y lo envío.')).toBeNull();
     expect(screen.getByText('Lo estoy pasando a texto.')).toBeDefined();
+    expect(document.querySelector('[data-meter]')).toBeNull();
+    expect(mic().disabled).toBe(true);
+    expect(mic().title).toBe('Estoy pasando a texto lo que has dicho');
+  });
+
+  it('pasar el ratón por encima del micro no corta un dictado con Espacio', () => {
+    ptt.state = 'recording';
+    mount();
+    fireEvent.pointerOver(mic());
+    fireEvent.pointerOut(mic());
+    fireEvent.pointerLeave(mic());
+    expect(ptt.stop).not.toHaveBeenCalled();
+    fireEvent.pointerUp(mic());
+    expect(ptt.stop).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -307,8 +340,64 @@ describe('hablando', () => {
     expect(dialog.isConnected).toBe(false);
     expect(screen.getByRole('status').textContent).toBe('Hablando');
 
+    // Ese Escape cierra las sugerencias de un teclado asiático.
+    fireEvent.keyDown(field(), { key: 'Escape', isComposing: true });
+    expect(screen.getByRole('status').textContent).toBe('Hablando');
+
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.getByRole('status').textContent).toBe('En reposo');
+  });
+});
+
+describe('la respuesta sin voz', () => {
+  const NEXT = { userId: 'me', turnId: 't1', audioId: 'a1' };
+  async function muted(): Promise<ReturnType<typeof mount>> {
+    window.localStorage.setItem('shiro:tts:muted', 'true');
+    const mounted = mount();
+    await ask(mounted.bus);
+    await reply(mounted.bus);
+    await act(() =>
+      mounted.bus.emit('tts:audio', { ...NEXT, url: '/audio/a1.mp3', mimeType: 'audio/mpeg' }),
+    );
+    expect(screen.getByRole('status').textContent).toBe('En reposo');
+    return mounted;
+  }
+  const caption = (): Element | null => document.querySelector('[data-caption]');
+
+  it('con el historial plegado, lo último que dijo se queda a la vista hasta el turno siguiente', async () => {
+    narrow = true;
+    const { bus } = await muted();
+    expect(caption()?.textContent).toBe('Tres cosas.');
+    await ask(bus, 'otra');
+    expect(caption()).toBeNull();
+  });
+
+  it('con el historial abierto no se repite: ya está ahí', async () => {
+    await muted();
+    expect(caption()).toBeNull();
+  });
+
+  it('un lector de pantalla la lee, porque no la va a oír, y no queda nada privado al pasar a público', async () => {
+    const { bus } = await muted();
+    const live = document.querySelector('[aria-live="polite"]:not([role])');
+    expect(live?.textContent).toBe('Tres cosas.');
+    await act(() =>
+      bus.emit('presence:changed', {
+        state: 'awake',
+        activity: 'streaming',
+        reason: 'asked',
+        scope: 'public',
+        userId: 'me',
+      }),
+    );
+    expect(document.body.textContent).not.toContain('Tres cosas.');
+  });
+
+  it('con la voz puesta no la lee encima', async () => {
+    const { bus } = mount();
+    await ask(bus);
+    await reply(bus);
+    expect(document.querySelector('[aria-live="polite"]:not([role])')?.textContent).toBe('');
   });
 });
 

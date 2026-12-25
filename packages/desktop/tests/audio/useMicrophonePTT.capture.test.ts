@@ -16,7 +16,7 @@
  * en la app (20 pruebas, criterio del gate de la Fase 2).
  */
 
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus, Logger } from '@proyecto-shiro/core';
 import type { EventMap } from '@proyecto-shiro/core';
@@ -567,6 +567,78 @@ describe('useMicrophonePTT — el final de la frase', () => {
 
     expect(capture.flushRequests()).toBe(0);
     expect(result.current.state).toBe('idle');
+  });
+});
+
+describe('useMicrophonePTT — cortar y soltar', () => {
+  it('cancelar mientras se transcribe descarta el texto que llegue después', async () => {
+    const { capture, result, events } = setup(stubCapture());
+    await act(async () => {
+      await result.current.start();
+    });
+    const ws = FakeWebSocket.last();
+    ws.open();
+    capture.speak(1);
+    act(() => {
+      void result.current.stop();
+    });
+    await settle(FLUSH_TIMEOUT_MS);
+    expect(result.current.state).toBe('finalizing');
+
+    act(() => {
+      result.current.cancel();
+    });
+    ws.message({ type: 'transcribed', text: 'hola' });
+    await settle();
+    expect(events).not.toContain('stt:transcribed');
+    expect(result.current.state).toBe('idle');
+    expect(ws.closed).toBe(true);
+  });
+
+  /** Con los oyentes de teclado puestos. */
+  async function withKeys(): Promise<{ current: ReturnType<typeof useMicrophonePTT> }> {
+    stubCapture();
+    const bus = makeBus();
+    const { result } = renderHook(() => useMicrophonePTT({ bus, userId: 'me' }));
+    await settle();
+    return result;
+  }
+
+  it('soltar Espacio no corta un dictado que empezó con el botón', async () => {
+    const result = await withKeys();
+    await act(async () => {
+      await result.current.start();
+    });
+    fireEvent.keyDown(window, { code: 'Space' });
+    fireEvent.keyUp(window, { code: 'Space' });
+    await settle();
+    expect(result.current.state).toBe('recording');
+  });
+
+  it('soltar Espacio corta el suyo aunque el foco haya saltado al campo', async () => {
+    const result = await withKeys();
+    fireEvent.keyDown(window, { code: 'Space' });
+    await settle();
+    expect(result.current.state).toBe('recording');
+    const field = document.createElement('textarea');
+    document.body.append(field);
+    fireEvent.keyUp(field, { code: 'Space' });
+    field.remove();
+    await settle(FLUSH_TIMEOUT_MS);
+    expect(result.current.state).toBe('finalizing');
+  });
+
+  it('el aviso de un fallo se puede retirar sin volver a hablar', async () => {
+    const { result } = setup(stubCapture());
+    await act(async () => {
+      await result.current.start();
+    });
+    await settle(DEFAULT_CONNECT_TIMEOUT_MS);
+    expect(result.current.whisperFailed).toBe(true);
+    act(() => {
+      result.current.dismissError();
+    });
+    expect(result.current).toMatchObject({ state: 'idle', error: null, whisperFailed: false });
   });
 });
 

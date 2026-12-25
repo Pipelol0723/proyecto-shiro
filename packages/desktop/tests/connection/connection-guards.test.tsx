@@ -114,8 +114,15 @@ function stubBrowser(): void {
 }
 
 describe('micro y conexión', () => {
-  it('al perder la conexión con el micro grabando, cancela la captura sin pedir transcripción', () => {
+  // Arrancando, porque la tecla se soltaría sin que nadie lo oiga; y al pasarlo a
+  // texto, porque saldría en el historial un mensaje que el servidor no recibió.
+  it.each([
+    ['arrancando', 'requesting'],
+    ['grabando', 'recording'],
+    ['pasándolo a texto', 'finalizing'],
+  ])('al perder la conexión con el micro %s, lo cancela sin pedir transcripción', (_, state) => {
     stubBrowser();
+    pttMock.state = state;
     const source = makeSource('open');
     render(
       <Tree source={source}>
@@ -131,29 +138,26 @@ describe('micro y conexión', () => {
     expect(pttMock.stop).not.toHaveBeenCalled();
   });
 
-  it('si la conexión se cae mientras el micro arranca, al cancelar no deja «Te escucho» fijo', async () => {
+  it('si se corta un dictado, al volver dice que no lo oyó', async () => {
     stubBrowser();
-    pttMock.state = 'requesting';
     const bus = makeBus();
     const source = makeSource('open');
-    const tree = (): JSX.Element => (
+    render(
       <Tree source={source} bus={bus}>
         <ConversationScreen />
-      </Tree>
+      </Tree>,
     );
-    const { rerender } = render(tree());
-    act(() => {
-      source.set('closed');
-    });
-    // El arranque del micro sigue su curso: avisa de que escucha y pasa a grabar.
     await act(async () => {
       await bus.emit('stt:listening', { userId: 'me' });
     });
-    expect(screen.queryByText('Te escucho')).not.toBeNull();
-    pttMock.state = 'recording';
-    rerender(tree());
-    expect(pttMock.cancel).toHaveBeenCalled();
+    act(() => {
+      source.set('closed');
+    });
+    act(() => {
+      source.set('open');
+    });
     expect(screen.queryByText('Te escucho')).toBeNull();
+    expect(screen.queryByText('No te he oído. Inténtalo otra vez.')).not.toBeNull();
   });
 });
 

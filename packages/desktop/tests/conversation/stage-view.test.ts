@@ -16,6 +16,7 @@ const READY: StageInput = {
   connected: true,
   wakeUp: { phase: 'awake', health: health('ok') },
   listening: false,
+  finishing: false,
   speaking: false,
   thinking: false,
   unheard: false,
@@ -28,6 +29,7 @@ describe('stageView', () => {
   it.each([
     ['en reposo', {}, 'idle', 'En reposo'],
     ['escuchando', { listening: true }, 'listening', 'Te escucho'],
+    ['al soltar', { listening: true, finishing: true }, 'listening', 'Un momento'],
     ['pensando', { thinking: true }, 'thinking', 'Pensando'],
     ['hablando', { speaking: true }, 'speaking', 'Hablando'],
     [

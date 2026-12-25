@@ -10,9 +10,11 @@ export interface StageInput {
   connected: boolean;
   wakeUp: WakeUp;
   listening: boolean;
+  /** Ya se soltó el micro y falta la transcripción. */
+  finishing: boolean;
   speaking: boolean;
   thinking: boolean;
-  /** El último dictado llegó vacío. */
+  /** El último dictado llegó vacío o se cortó. */
   unheard: boolean;
   hasHistory: boolean;
 }
@@ -75,7 +77,7 @@ export function stageView(input: StageInput): StageView {
   if (state === 'waking' || state === 'offline') presence = state;
   return {
     state,
-    name: NAMES[state],
+    name: state === 'listening' && input.finishing ? 'Un momento' : NAMES[state],
     ...(note === undefined ? {} : { note }),
     deaf,
     presence,

@@ -43,7 +43,8 @@ export function Composer(props: ComposerProps): JSX.Element {
           else props.onSend();
         }}
       >
-        {/* Mantener pulsado captura y soltar envía, igual que con Espacio. */}
+        {/* Mantener pulsado captura y soltar envía, igual que con Espacio. Con el
+            puntero capturado, soltarlo llega aquí aunque se haya salido del botón. */}
         <button
           type="button"
           className={styles.mic}
@@ -58,7 +59,6 @@ export function Composer(props: ComposerProps): JSX.Element {
           }}
           onPointerUp={mic.onRelease}
           onPointerCancel={mic.onRelease}
-          onPointerLeave={mic.onRelease}
           title={mic.title}
           aria-label={mic.title}
           aria-pressed={mic.active}

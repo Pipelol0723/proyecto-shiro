@@ -142,7 +142,9 @@ export function ConversationScreen({
     function onKeyDown(e: KeyboardEvent): void {
       // Con un permiso por contestar, Escape es suyo. Se mira en la captura,
       // antes de que el diálogo se cierre con esa misma pulsación.
-      if (e.key !== 'Escape' || document.querySelector('[role="alertdialog"]') !== null) return;
+      // Y `isComposing`: ese Escape cierra las sugerencias de un teclado asiático.
+      if (e.key !== 'Escape' || e.isComposing) return;
+      if (document.querySelector('[role="alertdialog"]') !== null) return;
       stopSpeaking();
     }
     window.addEventListener('keydown', onKeyDown, true);
@@ -164,23 +166,21 @@ export function ConversationScreen({
     onLevel: showLevel,
   });
   const micActive = ptt.state === 'recording' || ptt.state === 'requesting';
-  const micDisabled = ptt.state === 'unsupported' || (thinking && !micActive) || !connected;
+  const finishing = ptt.state === 'finalizing';
+  const micDisabled =
+    ptt.state === 'unsupported' || finishing || (thinking && !micActive) || !connected;
 
-  // Si se pierde la conexión con la captura en curso, `enabled` desmonta los
+  // Si se pierde la conexión con un dictado en curso, `enabled` desmonta los
   // listeners de teclado (se pierde el keyup) y el botón queda deshabilitado
-  // (se pierde el pointerup): hay que parar el micro explícitamente.
-  // Se cancela (no `stop`): parar pediría la transcripción a Whisper y se
-  // emitiría un `stt:transcribed` local que el servidor nunca recibiría.
-  // Además se apaga `listening`: si la conexión se cayó mientras el micro
-  // arrancaba, su `stt:listening` llega después de CONNECTION_LOST y nadie más
-  // lo apagaría («Te escucho» fijo).
-  const { state: pttState, cancel: pttCancel } = ptt;
+  // (se pierde el pointerup): hay que cortarlo aquí. También si el micro aún
+  // arrancaba, porque empezaría a grabar sin nadie que lo suelte, y si ya se
+  // estaba transcribiendo, porque el texto entraría en el historial sin que el
+  // servidor lo recibiera. Que se perdió lo dice `CONNECTION_LOST`.
+  const { cancel: pttCancel, dismissError } = ptt;
+  const dictating = micActive || finishing;
   useEffect(() => {
-    if (!connected && pttState === 'recording') {
-      pttCancel();
-      dispatch({ type: 'LISTEN_END' });
-    }
-  }, [connected, pttState, pttCancel, dispatch]);
+    if (!connected && dictating) pttCancel();
+  }, [connected, dictating, pttCancel]);
 
   // Si el micro falla tras `stt:listening` (permiso denegado, sin dispositivo),
   // nadie emitiría `stt:transcribed` y «Te escucho» quedaría fijo (R-118).
@@ -214,6 +214,7 @@ export function ConversationScreen({
     connected,
     wakeUp,
     listening: state.listening,
+    finishing,
     speaking,
     thinking,
     unheard: state.unheard,
@@ -221,10 +222,19 @@ export function ConversationScreen({
   });
   const lastMessage = state.history.at(-1);
 
+  // Whisper ha vuelto: el aviso de que no contestaba ya no es verdad. Solo si
+  // consta que estuvo caído; otros fallos suyos no se arreglan así.
+  const wasDeaf = useRef(false);
+  useEffect(() => {
+    if (wasDeaf.current && !view.deaf && whisperFailed) dismissError();
+    wasDeaf.current = view.deaf;
+  }, [view.deaf, whisperFailed, dismissError]);
+
   const micTitle = (() => {
     if (ptt.state === 'unsupported') return 'Aquí no puedo usar el micrófono';
     if (!connected) return 'Micrófono no disponible sin conexión';
     if (micActive) return 'Te escucho: suelta para enviar';
+    if (finishing) return 'Estoy pasando a texto lo que has dicho';
     if (thinking) return 'Estoy pensando: espera un momento para hablar';
     if (view.deaf) return 'Whisper está apagado: mantén pulsado para probar otra vez';
     if (speaking) return 'Interrumpirme y hablar';
@@ -255,9 +265,12 @@ export function ConversationScreen({
         <StageWords
           view={view}
           heard={state.sttLive}
-          finishing={ptt.state === 'finalizing'}
+          finishing={finishing}
           question={lastMessage?.role === 'user' ? lastMessage.text : undefined}
           subtitle={state.subtitle}
+          reply={lastMessage?.role === 'shiro' ? lastMessage.text : undefined}
+          chatOpen={chatOpen[width]}
+          muted={ttsPlayback.muted}
           connected={connected}
           meterRef={meterRef}
         />

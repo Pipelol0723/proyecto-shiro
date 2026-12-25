@@ -3,7 +3,7 @@
  * frase, lo que va entendiendo, lo que le preguntaste o su subtítulo.
  */
 
-import type { Ref } from 'react';
+import { useEffect, useState, type Ref } from 'react';
 import { BusyMark, StatusMark } from '../../components/Marks';
 import type { StageView } from './stage-view';
 import styles from './StageWords.module.css';
@@ -19,26 +19,42 @@ export interface StageWordsProps {
   /** El último mensaje, si es del dueño: a lo que Shiro le da vueltas. */
   question: string | undefined;
   subtitle: string;
+  /** El último mensaje, si es de Shiro. */
+  reply: string | undefined;
+  /** El historial está a la vista: en reposo no hace falta repetirla aquí. */
+  chatOpen: boolean;
+  /** No se la oye: su respuesta se le da también al lector de pantalla. */
+  muted: boolean;
   connected: boolean;
   /** Recibe el nivel de la voz en `--mic-level`, de 0 a 1. */
   meterRef: Ref<HTMLSpanElement>;
 }
 
 export function StageWords(props: StageWordsProps): JSX.Element {
-  const { view, heard, finishing, question, subtitle, connected, meterRef } = props;
+  const { view, heard, finishing, question, subtitle, reply, chatOpen, muted } = props;
+  const { connected, meterRef } = props;
   const { state, name, note } = view;
+  const lastWords = state === 'idle' && note === undefined && !chatOpen ? reply : undefined;
+  const caption = state === 'speaking' ? subtitle : lastWords;
+
+  // Sin voz, «hablando» dura un instante: se apunta que esa respuesta no se oyó.
+  const [silent, setSilent] = useState(false);
+  useEffect(() => {
+    if (state === 'speaking') setSilent(muted);
+  }, [state, muted]);
+
   return (
     <div className={styles.words}>
       <div className={styles.status} role="status">
         <p className={styles.state}>
-          {state === 'listening' && (
+          {state === 'listening' && !finishing && (
             <span ref={meterRef} className={styles.meter} data-meter aria-hidden="true">
               {METER_BARS.map((bar) => (
                 <i key={bar} style={{ '--bar': bar } as React.CSSProperties} />
               ))}
             </span>
           )}
-          {(state === 'waking' || state === 'thinking' || state === 'speaking') && <BusyMark />}
+          {(['waking', 'thinking', 'speaking'].includes(state) || finishing) && <BusyMark />}
           {state === 'offline' && <StatusMark state="down" />}
           {name}
         </p>
@@ -57,7 +73,14 @@ export function StageWords(props: StageWordsProps): JSX.Element {
       {state === 'thinking' && question !== undefined && (
         <p className={`${styles.heard} ${styles.question}`}>«{question}»</p>
       )}
-      {state === 'speaking' && <p className={styles.caption}>{subtitle}</p>}
+      {caption !== undefined && (
+        <p className={styles.caption} data-caption={state}>
+          {caption}
+        </p>
+      )}
+      <div className={styles.readOnly} aria-live="polite">
+        {silent && reply}
+      </div>
     </div>
   );
 }
