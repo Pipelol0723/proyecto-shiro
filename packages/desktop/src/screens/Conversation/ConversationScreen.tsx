@@ -268,7 +268,7 @@ export function ConversationScreen({
           finishing={finishing}
           question={lastMessage?.role === 'user' ? lastMessage.text : undefined}
           subtitle={state.subtitle}
-          reply={lastMessage?.role === 'shiro' ? lastMessage.text : undefined}
+          reply={lastMessage?.role === 'shiro' ? lastMessage : undefined}
           chatOpen={chatOpen[width]}
           muted={ttsPlayback.muted}
           connected={connected}

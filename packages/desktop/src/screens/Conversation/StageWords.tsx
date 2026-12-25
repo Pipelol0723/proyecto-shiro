@@ -5,6 +5,7 @@
 
 import { useEffect, useState, type Ref } from 'react';
 import { BusyMark, StatusMark } from '../../components/Marks';
+import type { CompanionMessage } from '../../state/companion-reducer';
 import type { StageView } from './stage-view';
 import styles from './StageWords.module.css';
 
@@ -20,7 +21,7 @@ export interface StageWordsProps {
   question: string | undefined;
   subtitle: string;
   /** El último mensaje, si es de Shiro. */
-  reply: string | undefined;
+  reply: CompanionMessage | undefined;
   /** El historial está a la vista: en reposo no hace falta repetirla aquí. */
   chatOpen: boolean;
   /** No se la oye: su respuesta se le da también al lector de pantalla. */
@@ -34,14 +35,17 @@ export function StageWords(props: StageWordsProps): JSX.Element {
   const { view, heard, finishing, question, subtitle, reply, chatOpen, muted } = props;
   const { connected, meterRef } = props;
   const { state, name, note } = view;
-  const lastWords = state === 'idle' && note === undefined && !chatOpen ? reply : undefined;
+  const lastWords = state === 'idle' && note === undefined && !chatOpen ? reply?.text : undefined;
   const caption = state === 'speaking' ? subtitle : lastWords;
 
-  // Sin voz, «hablando» dura un instante: se apunta que esa respuesta no se oyó.
-  const [silent, setSilent] = useState(false);
+  // Qué respuesta no se oyó, para leérsela al lector de pantalla. Se apunta al
+  // llegar, aunque el micro esté pulsado, y por su hora: la última del historial
+  // puede ser otra al cambiar de ámbito.
+  const repliedAt = reply?.timestamp;
+  const [unspoken, setUnspoken] = useState<string>();
   useEffect(() => {
-    if (state === 'speaking') setSilent(muted);
-  }, [state, muted]);
+    if (subtitle !== '') setUnspoken(muted ? repliedAt : undefined);
+  }, [subtitle, muted, repliedAt]);
 
   return (
     <div className={styles.words}>
@@ -79,7 +83,7 @@ export function StageWords(props: StageWordsProps): JSX.Element {
         </p>
       )}
       <div className={styles.readOnly} aria-live="polite">
-        {silent && reply}
+        {reply !== undefined && reply.timestamp === unspoken && reply.text}
       </div>
     </div>
   );

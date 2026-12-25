@@ -363,6 +363,18 @@ describe('la respuesta sin voz', () => {
     return mounted;
   }
   const caption = (): Element | null => document.querySelector('[data-caption]');
+  const live = (): string | null | undefined =>
+    document.querySelector('[aria-live="polite"]:not([role])')?.textContent;
+  const goPublic = (bus: EventBus<EventMap>): Promise<void> =>
+    act(() =>
+      bus.emit('presence:changed', {
+        state: 'awake',
+        activity: 'streaming',
+        reason: 'asked',
+        scope: 'public',
+        userId: 'me',
+      }),
+    );
 
   it('con el historial plegado, lo último que dijo se queda a la vista hasta el turno siguiente', async () => {
     narrow = true;
@@ -379,25 +391,52 @@ describe('la respuesta sin voz', () => {
 
   it('un lector de pantalla la lee, porque no la va a oír, y no queda nada privado al pasar a público', async () => {
     const { bus } = await muted();
-    const live = document.querySelector('[aria-live="polite"]:not([role])');
-    expect(live?.textContent).toBe('Tres cosas.');
+    expect(live()).toBe('Tres cosas.');
+    await goPublic(bus);
+    expect(document.body.textContent).not.toContain('Tres cosas.');
+  });
+
+  it('también la lee si llega con el micro pulsado', async () => {
+    window.localStorage.setItem('shiro:tts:muted', 'true');
+    const { bus } = mount();
+    await ask(bus);
+    await act(() => bus.emit('stt:listening', { userId: 'me' }));
+    await reply(bus);
     await act(() =>
-      bus.emit('presence:changed', {
-        state: 'awake',
-        activity: 'streaming',
-        reason: 'asked',
-        scope: 'public',
+      bus.emit('tts:audio', { ...NEXT, url: '/audio/a1.mp3', mimeType: 'audio/mpeg' }),
+    );
+    expect(screen.getByRole('status').textContent).toBe('Te escucho');
+    expect(live()).toBe('Tres cosas.');
+  });
+
+  it('no lee como nueva una respuesta que llega con el historial', async () => {
+    const { bus } = await muted();
+    fireEvent.click(screen.getByRole('button', { name: 'Voz silenciada' }));
+    await goPublic(bus);
+    await act(() =>
+      bus.emit('memory:snapshot', {
         userId: 'me',
+        scope: 'public',
+        entries: [
+          {
+            id: 'p1',
+            role: 'assistant',
+            text: 'Hola, chat.',
+            userId: 'me',
+            timestamp: '2026-12-20T10:00:00.000Z',
+          },
+        ],
       }),
     );
-    expect(document.body.textContent).not.toContain('Tres cosas.');
+    expect(document.body.textContent).toContain('Hola, chat.');
+    expect(live()).toBe('');
   });
 
   it('con la voz puesta no la lee encima', async () => {
     const { bus } = mount();
     await ask(bus);
     await reply(bus);
-    expect(document.querySelector('[aria-live="polite"]:not([role])')?.textContent).toBe('');
+    expect(live()).toBe('');
   });
 });
 
