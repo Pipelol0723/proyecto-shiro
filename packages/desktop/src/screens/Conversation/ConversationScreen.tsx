@@ -252,6 +252,7 @@ export function ConversationScreen({
           <button
             type="button"
             className={`${styles.iconBtn} ${micActive ? styles.micRecording : ''}`}
+            data-ptt
             disabled={micDisabled}
             onPointerDown={onMicPointerDown}
             onPointerUp={onMicPointerUp}

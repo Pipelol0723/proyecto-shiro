@@ -270,11 +270,13 @@ describe('Navegación', () => {
     expect(toggle.querySelector('[data-mark="brand"]')).not.toBeNull();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
 
+    toggle.focus();
     fireEvent.click(toggle);
     expect(screen.queryByRole('navigation', { name: 'Secciones' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Shiro');
     // El mismo botón: quien lo pulsa con el teclado no pierde el foco.
     expect(menuToggle()).toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(toggle);
