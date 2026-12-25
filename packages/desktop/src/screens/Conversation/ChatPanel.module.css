@@ -1,5 +1,6 @@
 .panel {
   display: flex;
+  flex: none;
   flex-direction: column;
   border-left: 1px solid var(--border-soft);
   background: var(--surface);

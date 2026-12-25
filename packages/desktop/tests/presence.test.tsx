@@ -85,7 +85,7 @@ describe('presence:reported', () => {
     const hidden = { ...initialReport, visible: false };
     expect(report.mock.calls).toEqual([[initialReport], [hidden]]);
 
-    fireEvent.click(screen.getByRole('button', { name: /audio activo/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Voz activada' }));
     const muted = { ...hidden, muted: true };
     expect(report).toHaveBeenLastCalledWith(muted);
     const draft = screen.getByRole('textbox');

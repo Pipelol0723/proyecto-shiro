@@ -131,7 +131,7 @@ describe('micro y conexión', () => {
     expect(pttMock.stop).not.toHaveBeenCalled();
   });
 
-  it('si la conexión se cae mientras el micro arranca, al cancelar no deja «Escuchando…» fijo', async () => {
+  it('si la conexión se cae mientras el micro arranca, al cancelar no deja «Te escucho» fijo', async () => {
     stubBrowser();
     pttMock.state = 'requesting';
     const bus = makeBus();
@@ -149,11 +149,11 @@ describe('micro y conexión', () => {
     await act(async () => {
       await bus.emit('stt:listening', { userId: 'me' });
     });
-    expect(screen.queryByText('Escuchando…')).not.toBeNull();
+    expect(screen.queryByText('Te escucho')).not.toBeNull();
     pttMock.state = 'recording';
     rerender(tree());
     expect(pttMock.cancel).toHaveBeenCalled();
-    expect(screen.queryByText('Escuchando…')).toBeNull();
+    expect(screen.queryByText('Te escucho')).toBeNull();
   });
 });
 

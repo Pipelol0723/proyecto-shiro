@@ -142,11 +142,11 @@ describe('audio TTS que sobrevive a una pérdida de conexión', () => {
       expect(FakeAudio.instances).toHaveLength(0);
       expect(cancel).toHaveBeenCalledWith({ userId: 'me', audioId: 'voz-a' });
       expect(ended).not.toHaveBeenCalled();
-      expect(screen.getByText('Pensando…')).toBeDefined();
+      expect(screen.getByText('Pensando')).toBeDefined();
       if (input === 'teclado') {
         fireEvent.keyUp(window, { code: 'Space' });
         expect(
-          screen.getByRole('button', { name: /Espera a que termine/ }).getAttribute('aria-pressed'),
+          screen.getByRole('button', { name: /Estoy pensando/ }).getAttribute('aria-pressed'),
         ).toBe('false');
       }
       await act(async () => {
@@ -155,13 +155,13 @@ describe('audio TTS que sobrevive a una pérdida de conexión', () => {
         await bus.emit('tts:audio-ended', { userId: 'me', audioId: 'voz-a' });
       });
       expect(FakeAudio.instances[0]?.paused).toBe(false);
-      expect(screen.getByText('Hablando…')).toBeDefined();
+      expect(screen.getByText('Hablando')).toBeDefined();
     },
   );
 
   it('el fin inmediato de una voz silenciada devuelve el indicador al turno pendiente', async () => {
     const { bus } = mountConversation();
-    const mute = screen.getByRole('button', { name: /Audio activo/ });
+    const mute = screen.getByRole('button', { name: 'Voz activada' });
     fireEvent.click(mute);
     try {
       await act(async () => {
@@ -182,8 +182,8 @@ describe('audio TTS que sobrevive a una pérdida de conexión', () => {
           mimeType: 'audio/mpeg',
         });
       });
-      expect(screen.queryByText('Hablando…')).toBeNull();
-      expect(screen.getByText('Pensando…')).toBeDefined();
+      expect(screen.queryByText('Hablando')).toBeNull();
+      expect(screen.getByText('Pensando')).toBeDefined();
     } finally {
       fireEvent.click(mute);
     }

@@ -1,1 +1,1 @@
-export { IconChat, IconShiro, IconSystem, IconOverlay, IconMic, IconSend } from './Icons';
+export { IconChat, IconShiro, IconSystem, IconOverlay, IconMic, IconSend, IconStop } from './Icons';

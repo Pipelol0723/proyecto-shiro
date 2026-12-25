@@ -1,11 +1,8 @@
 /**
- * Iconos SVG inline para el sidebar.
+ * Iconos SVG inline: los del rediseño, de trazo recto y esquinas vivas.
  *
- * Cada icono es un componente funcional que solo admite el tamaño. Estilo
- * minimal de línea — toma el color del texto que lo rodea.
- *
- * Los de la barra lateral son los del rediseño (RD-2); el micrófono y el de
- * enviar siguen siendo los del primer mockup.
+ * Cada icono es un componente funcional que toma el color del texto que lo
+ * rodea.
  */
 
 import type { JSX } from 'react';
@@ -16,34 +13,23 @@ interface IconProps {
 
 const SIZE = 22;
 
-function svgProps(size: number): JSX.IntrinsicElements['svg'] {
+function iconProps(size: number): JSX.IntrinsicElements['svg'] {
   return {
     width: size,
     height: size,
-    viewBox: '0 0 24 24',
+    viewBox: '0 0 20 20',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.6,
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-    'aria-hidden': true,
-  };
-}
-
-/** Los de la barra lateral: trazo recto y esquinas vivas, como el resto del tema. */
-function navProps(size: number): JSX.IntrinsicElements['svg'] {
-  return {
-    ...svgProps(size),
-    viewBox: '0 0 20 20',
     strokeWidth: 1.5,
     strokeLinecap: 'square',
     strokeLinejoin: 'miter',
+    'aria-hidden': true,
   };
 }
 
 export function IconChat({ size = SIZE }: IconProps = {}): JSX.Element {
   return (
-    <svg {...navProps(size)}>
+    <svg {...iconProps(size)}>
       <path d="M3 4h14v10H9l-4 3v-3H3z" />
     </svg>
   );
@@ -52,7 +38,7 @@ export function IconChat({ size = SIZE }: IconProps = {}): JSX.Element {
 /** Sus auriculares. */
 export function IconShiro({ size = SIZE }: IconProps = {}): JSX.Element {
   return (
-    <svg {...navProps(size)}>
+    <svg {...iconProps(size)}>
       <path d="M4 12V9a6 6 0 0 1 12 0v3" />
       <rect x="3" y="11" width="3" height="5" />
       <rect x="14" y="11" width="3" height="5" />
@@ -62,7 +48,7 @@ export function IconShiro({ size = SIZE }: IconProps = {}): JSX.Element {
 
 export function IconSystem({ size = SIZE }: IconProps = {}): JSX.Element {
   return (
-    <svg {...navProps(size)}>
+    <svg {...iconProps(size)}>
       <path d="M3 6h9M15 6h2M3 14h2M8 14h9" />
       <rect x="12" y="4" width="3" height="4" />
       <rect x="5" y="12" width="3" height="4" />
@@ -72,28 +58,39 @@ export function IconSystem({ size = SIZE }: IconProps = {}): JSX.Element {
 
 export function IconOverlay({ size = SIZE }: IconProps = {}): JSX.Element {
   return (
-    <svg {...navProps(size)}>
+    <svg {...iconProps(size)}>
       <rect x="3" y="4" width="14" height="12" />
       <rect x="10" y="9" width="5" height="5" />
     </svg>
   );
 }
 
-export function IconMic({ size = SIZE }: IconProps = {}): JSX.Element {
+/** Tachado, cuando no hay quien transcriba lo que se diga. */
+export function IconMic({
+  size = SIZE,
+  crossed = false,
+}: IconProps & { crossed?: boolean } = {}): JSX.Element {
   return (
-    <svg {...svgProps(size)}>
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5 11a7 7 0 0 0 14 0" />
-      <line x1="12" y1="18" x2="12" y2="22" />
+    <svg {...iconProps(size)}>
+      <rect x="7.5" y="3" width="5" height="9" />
+      <path d="M4.5 10a5.5 5.5 0 0 0 11 0M10 15.5V18" />
+      {crossed && <path d="M3 3l14 14" />}
     </svg>
   );
 }
 
 export function IconSend({ size = SIZE }: IconProps = {}): JSX.Element {
   return (
-    <svg {...svgProps(size)}>
-      <line x1="22" y1="2" x2="11" y2="13" />
-      <polygon points="22 2 15 22 11 13 2 9 22 2" />
+    <svg {...iconProps(size)}>
+      <path d="M17 3 9 11M17 3l-5 14-3-6-6-3z" />
+    </svg>
+  );
+}
+
+export function IconStop({ size = SIZE }: IconProps = {}): JSX.Element {
+  return (
+    <svg {...iconProps(size)}>
+      <rect x="5" y="5" width="10" height="10" />
     </svg>
   );
 }

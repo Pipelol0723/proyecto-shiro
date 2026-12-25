@@ -24,7 +24,7 @@ vi.mock('../../src/components/Avatar', () => ({
   Avatar: () => <div data-testid="avatar" />,
 }));
 
-const NOTICE = 'Hay un problema con la conexión: se cortó lo que Shiro estaba diciendo.';
+const NOTICE = 'Hay un problema con la conexión: se cortó lo que estaba diciendo.';
 
 // Como el navegador: asignar una cadena vacía a un audio con fuente dispara `error`.
 class FakeAudio {
@@ -145,11 +145,11 @@ describe('caída de conexión mientras Shiro habla', () => {
     vi.unstubAllGlobals();
   });
 
-  it('corta el audio al perder la conexión y «Hablando…» desaparece', async () => {
+  it('corta el audio al perder la conexión y «Hablando» desaparece', async () => {
     const { source, speak } = setup();
     const audio = await speak();
     expect(audio?.paused).toBe(false);
-    expect(screen.getByText('Hablando…')).toBeTruthy();
+    expect(screen.getByText('Hablando')).toBeTruthy();
 
     act(() => {
       source.set('closed');
@@ -157,7 +157,7 @@ describe('caída de conexión mientras Shiro habla', () => {
 
     expect(audio?.paused).toBe(true);
     expect(audio?.src).toBe('');
-    expect(screen.queryByText('Hablando…')).toBeNull();
+    expect(screen.queryByText('Hablando')).toBeNull();
   });
 
   it('muestra el aviso tras el corte, y no si no había audio sonando', async () => {
