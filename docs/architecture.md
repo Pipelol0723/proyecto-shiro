@@ -177,7 +177,7 @@ packages/desktop/src/
 ├── layout/                      ← Sidebar, Header, TabbedPage y los destinos con sus apartados
 ├── state/                       ← companion-context, companion-reducer, useCompanionState
 ├── screens/
-│   ├── Conversation/            ← ConversationScreen + ChatPanel
+│   ├── Conversation/            ← ConversationScreen (escenario: `stage-view.ts` decide el estado), Composer y ChatPanel
 │   ├── Shiro/                   ← Ficha y Aspecto
 │   └── System/                  ← Estado (salud), Claves (API keys) y Módulos y ajustes
 ├── components/
@@ -190,7 +190,7 @@ packages/desktop/src/
 │   └── ErrorBoundary.tsx
 ├── audio/                       ← captura PTT (AudioWorklet) + useTtsPlayback
 ├── updater/                     ← useAppUpdater + UpdateBanner (auto-updater)
-├── health/                      ← salud del sistema + useSecretsSave
+├── health/                      ← salud del sistema, useWakeUp (arranque y conexión) + useSecretsSave
 ├── styles/
 └── themes/                      ← tema único «Shiro» (CSS vars en :root)
 ```
