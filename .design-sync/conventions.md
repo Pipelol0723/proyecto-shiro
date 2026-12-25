@@ -39,7 +39,7 @@ layout with these tokens:
 | Accent        | `--accent`, `--accent-hover`, `--on-accent`, `--accent-soft`, `--accent-2`, `--focus`                                                                                                                                  |
 | State         | `--ok`, `--warn`, `--error`                                                                                                                                                                                            |
 | Emotion (Orb) | `--neutral-color`, `--divertida-color`, `--pensativa-color`, `--molesta-color`, `--vulnerable-color`, `--sorprendida-color`, `--feliz-color`, `--avergonzada-color`, `--somnolienta-color` (all white today), `--halo` |
-| Radius        | `--radius-sm` (8) `--radius-md` (14) `--radius-lg` (22) `--radius-xl` (32)                                                                                                                                             |
+| Radius        | `--radius-mark` (2, tags) `--radius-sm` (4, controls) `--radius-md` (6, panels). No pills; only the orb is round                                                                                                       |
 | Fonts         | `--font-display`, `--font-body`, `--font-mono`                                                                                                                                                                         |
 | Elevation     | `--shadow-md` (only for what floats)                                                                                                                                                                                   |
 | Easing        | `--ease-out`, `--ease-in-out`                                                                                                                                                                                          |
@@ -67,7 +67,7 @@ Icons (`IconChat`, `IconModules`, `IconCharacter`, `IconAvatar`, `IconSetup`,
     padding: 16,
     background: 'var(--surface)',
     border: '1px solid var(--surface-border)',
-    borderRadius: 'var(--radius-lg)',
+    borderRadius: 'var(--radius-md)',
     color: 'var(--ink)',
     fontFamily: 'var(--font-body)',
     boxShadow: 'var(--shadow-md)',

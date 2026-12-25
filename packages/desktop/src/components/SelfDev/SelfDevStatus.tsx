@@ -9,6 +9,7 @@
  * (arrancar sesión / crear PR) son aparte — los maneja `ToolApprovalModal`.
  */
 
+import { BusyMark } from '../Marks';
 import { useSelfDevStatus, type SelfDevPhase } from './useSelfDevStatus';
 import styles from './SelfDevStatus.module.css';
 
@@ -27,7 +28,7 @@ export function SelfDevStatus(): JSX.Element | null {
   if (session !== null) {
     return (
       <div className={styles.panel} role="status" aria-live="polite">
-        <span className={styles.spinner} aria-hidden="true" />
+        <BusyMark />
         <span className={styles.text}>
           Shiro trabaja en <strong>{session.topic}</strong>: {PHASE_LABELS[session.phase]}
           {session.message !== undefined && session.message.length > 0

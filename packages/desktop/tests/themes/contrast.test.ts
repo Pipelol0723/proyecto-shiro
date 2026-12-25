@@ -7,7 +7,7 @@
 
 import { relative } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { SRC, blend, contrast, cssFiles, readCss, token } from './tokens';
+import { SRC, contrast, cssFiles, readCss, token } from './tokens';
 
 const SURFACES = ['--bg', '--panel', '--uniform', '--field'];
 
@@ -34,13 +34,6 @@ describe('contraste del tema', () => {
   );
 
   // Las etiquetas de estado de Setup: el texto sobre su propio color al 14 %.
-  it.each(['--ok', '--error'])('%s ≥ 5:1 sobre su fondo teñido al 14 %%', (name) => {
-    const color = token(name)!;
-    for (const surface of ['--panel', '--uniform']) {
-      const back = blend(color, token(surface)!, 0.14);
-      expect(contrast(color, back), `${name} sobre ${surface} teñido`).toBeGreaterThanOrEqual(5);
-    }
-  });
 
   it('toda regla con fondo de acento lleva el texto en --on-accent', () => {
     const rules = cssFiles().flatMap((file) =>

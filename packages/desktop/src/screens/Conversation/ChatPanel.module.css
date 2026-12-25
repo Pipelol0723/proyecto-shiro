@@ -1,7 +1,7 @@
 .panel {
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--surface-border);
+  border-left: 1px solid var(--border-soft);
   background: var(--surface);
   backdrop-filter: var(--backdrop-blur);
   -webkit-backdrop-filter: var(--backdrop-blur);
@@ -27,7 +27,7 @@
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-mute);
-  border-bottom: 1px solid var(--surface-border);
+  border-bottom: 1px solid var(--border-soft);
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
@@ -39,7 +39,7 @@
 
 .count {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-mark);
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 11px;
@@ -102,7 +102,7 @@
 
 .tag {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-mark);
   font-family: var(--font-mono);
   font-size: 10px;
   background: var(--surface-hover);

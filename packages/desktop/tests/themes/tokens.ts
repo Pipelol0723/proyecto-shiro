@@ -73,13 +73,3 @@ export function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 }
-
-/** Mezcla `share` (de 0 a 1) de `over` sobre `under`, como `color-mix` con transparente. */
-export function blend(over: string, under: string, share: number): string {
-  const channel = (hex: string, i: number): number =>
-    parseInt(hex.replace('#', '').slice(i, i + 2), 16);
-  return `#${[0, 2, 4]
-    .map((i) => Math.round(channel(under, i) + (channel(over, i) - channel(under, i)) * share))
-    .map((value) => value.toString(16).padStart(2, '0'))
-    .join('')}`;
-}

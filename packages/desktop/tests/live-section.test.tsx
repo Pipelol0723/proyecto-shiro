@@ -54,8 +54,8 @@ describe('LiveSection', () => {
   it('enseña si emites, la escena y los mensajes por minuto', () => {
     const rows = setup({ live: twitch('connected', 42), senses: [obs(true)], isPublic: true });
     expect(rows).toStrictEqual([
-      'OBSEstás emitiendo. Se ve la charla.✓ en marcha',
-      'El chat de Twitch42 mensajes en el último minuto.✓ conectado',
+      'OBSEstás emitiendo. Se ve la charla.en marcha',
+      'El chat de Twitch42 mensajes en el último minuto.conectado',
     ]);
     expect(notice()).toBeNull();
   });
@@ -67,11 +67,11 @@ describe('LiveSection', () => {
   });
 
   it.each([
-    ['idle', false, 'Se conecta cuando pones un modo público.○ desconectado'],
-    ['idle', true, 'No está conectado.○ desconectado'],
-    ['connecting', true, 'Conectando con el chat.… conectando'],
-    ['needs-login', true, 'npm run twitch:login.✕ falta el alta'],
-    ['failing', true, 'No consigue conectar. Lo sigue intentando.✕ no conecta'],
+    ['idle', false, 'Se conecta cuando pones un modo público.desconectado'],
+    ['idle', true, 'No está conectado.desconectado'],
+    ['connecting', true, 'Conectando con el chat.conectando'],
+    ['needs-login', true, 'npm run twitch:login.falta el alta'],
+    ['failing', true, 'No consigue conectar. Lo sigue intentando.no conecta'],
   ])('con el canal en %s (¿público? %s) dice cómo va', (state, isPublic, text) => {
     expect(setup({ live: twitch(state, 9), isPublic })[1]).toContain(text);
   });
@@ -82,7 +82,7 @@ describe('LiveSection', () => {
       channel: { id: 'otro', state: 'connected', messagesPerMinute: 0 },
     });
     expect(setup({ live: live ?? null, isPublic: true })[1]).toBe(
-      'otro0 mensajes en el último minuto.✓ conectado',
+      'otro0 mensajes en el último minuto.conectado',
     );
   });
 
@@ -102,10 +102,10 @@ describe('LiveSection', () => {
   });
 
   it.each([
-    ['unknown', 'OBS… sin datos todavía'],
+    ['unknown', 'OBSsin datos todavía'],
     [
       'failing',
-      'OBSNo se puede leer. Revisa el puerto y la contraseña del servidor WebSocket de OBS y, si le diste una fuente de audio, su nombre.✕ no funciona',
+      'OBSNo se puede leer. Revisa el puerto y la contraseña del servidor WebSocket de OBS y, si le diste una fuente de audio, su nombre.no funciona',
     ],
   ] as const)('con OBS en %s enseña su estado y no avisa', (status, text) => {
     expect(setup({ senses: [{ id: 'obs', status }] })[0]).toBe(text);
@@ -166,5 +166,15 @@ describe('readLiveReport', () => {
     ],
   ])('no entiende %s', (_what, value) => {
     expect(readLiveReport(value)).toBeUndefined();
+  });
+  it.each([
+    ['idle', 'unknown'],
+    ['connecting', 'busy'],
+    ['connected', 'ok'],
+    ['needs-login', 'down'],
+    ['failing', 'down'],
+  ])('con el canal en %s el cuadrado es el de «%s»', (state, mark) => {
+    setup({ live: twitch(state), isPublic: true });
+    expect(document.querySelector('[data-state]')?.getAttribute('data-state')).toBe(mark);
   });
 });

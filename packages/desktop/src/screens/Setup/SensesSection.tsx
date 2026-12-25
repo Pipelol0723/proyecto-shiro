@@ -15,7 +15,8 @@
  */
 
 import type { SenseReport } from '../../state/sense-report';
-import { isPrivateSense, senseDetail, senseName, STATUS_LABELS } from './sense-copy';
+import { isPrivateSense, senseDetail, senseName, STATUS_LABELS, STATUS_MARKS } from './sense-copy';
+import { MarkBadge } from './MarkBadge';
 import styles from './SetupScreen.module.css';
 
 export interface SensesSectionProps {
@@ -56,18 +57,15 @@ export function SensesSection({
           {senses.map((sense) => {
             const name = senseName(sense.id);
             const detail = senseDetail(sense, hidden);
-            const badge = {
-              ok: styles.badgeOk,
-              unknown: styles.badgeChecking,
-              failing: styles.badgeDown,
-            }[sense.status];
             return (
               <li key={sense.id} className={styles.noteRow}>
                 <div className={styles.noteText}>
                   {name ?? <code>{sense.id}</code>}
                   {detail !== undefined && <span className={styles.noteKind}>{detail}</span>}
                 </div>
-                <span className={`${styles.badge} ${badge}`}>{STATUS_LABELS[sense.status]}</span>
+                <MarkBadge state={STATUS_MARKS[sense.status]}>
+                  {STATUS_LABELS[sense.status]}
+                </MarkBadge>
               </li>
             );
           })}

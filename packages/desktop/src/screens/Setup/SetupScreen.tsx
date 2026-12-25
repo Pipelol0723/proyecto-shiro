@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from 'react';
 import type { ServiceStatus, SystemHealthReport } from '@proyecto-shiro/core';
+import { StatusMark } from '../../components/Marks';
 import { useBus } from '../../use-bus';
 import { useConnectionState } from '../../connection/use-connection';
 import { useDisconnectedFor } from '../../connection/use-disconnected-for';
@@ -28,6 +29,7 @@ import { MemorySection } from './MemorySection';
 import { NotesSection } from './NotesSection';
 import { NoticesSection } from './NoticesSection';
 import { SensesSection } from './SensesSection';
+import { MarkBadge } from './MarkBadge';
 import styles from './SetupScreen.module.css';
 
 /** Un campo del payload `secrets:save`. */
@@ -130,17 +132,14 @@ function StatusBadge({
   /** El servicio responde pero le falta algo que hay que arreglar. */
   problem?: string;
 }): JSX.Element {
-  if (unknown) return <span className={`${styles.badge} ${styles.badgeChecking}`}>sin datos</span>;
-  if (problem !== undefined)
-    return <span className={`${styles.badge} ${styles.badgeDown}`}>{problem}</span>;
-  if (notReady !== undefined)
-    return <span className={`${styles.badge} ${styles.badgeChecking}`}>{notReady}</span>;
-  if (checking)
-    return <span className={`${styles.badge} ${styles.badgeChecking}`}>comprobando…</span>;
+  if (unknown) return <MarkBadge state="unknown">sin datos</MarkBadge>;
+  if (problem !== undefined) return <MarkBadge state="down">{problem}</MarkBadge>;
+  if (notReady !== undefined) return <MarkBadge state="partial">{notReady}</MarkBadge>;
+  if (checking) return <MarkBadge state="busy">comprobando</MarkBadge>;
   return ok ? (
-    <span className={`${styles.badge} ${styles.badgeOk}`}>✓ activo</span>
+    <MarkBadge state="ok">activo</MarkBadge>
   ) : (
-    <span className={`${styles.badge} ${styles.badgeDown}`}>✕ no detectado</span>
+    <MarkBadge state="down">no detectado</MarkBadge>
   );
 }
 
@@ -233,7 +232,7 @@ export function SetupScreen(): JSX.Element {
                 : missing.length > 1
                   ? `faltan ${String(missing.length)} modelos`
                   : undefined;
-            const notReady = whisper === 'loading' ? 'cargando el modelo…' : undefined;
+            const notReady = whisper === 'loading' ? 'cargando el modelo' : undefined;
             return (
               <li key={svc.key} className={styles.card}>
                 <div className={styles.cardHead}>
@@ -359,7 +358,8 @@ export function SetupScreen(): JSX.Element {
         </ul>
         {secrets.status === 'saved' && secrets.restartRequired && (
           <p className={styles.secretNote}>
-            ✓ Guardada. Reinicia Shiro (tray → Salir y reabrir) para aplicarla.
+            <StatusMark state="ok" /> Guardada. Reinicia Shiro (tray → Salir y reabrir) para
+            aplicarla.
           </p>
         )}
         {secrets.status === 'saved' && !secrets.restartRequired && (
