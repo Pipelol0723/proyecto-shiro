@@ -69,7 +69,9 @@
   transition: opacity 400ms var(--ease-out);
 }
 
-/* Al hablar, el blanco se funde con el azul del pelo y la mezcla sigue a la voz. */
+/* Al hablar, el blanco se funde con el azul del pelo y la mezcla sigue a la voz.
+   Solo si suena: con el texto ya en pantalla y la voz por llegar, o silenciada,
+   sigue blanco. */
 .voice {
   position: absolute;
   inset: 0;
@@ -84,7 +86,7 @@
   transition: opacity 120ms linear;
 }
 
-.orb[data-state='speaking'] .voice {
+.orb[data-state='speaking'][data-voiced='true'] .voice {
   opacity: calc(0.3 + 0.7 * var(--orb-voice));
 }
 
@@ -133,7 +135,7 @@
     transform: none;
   }
 
-  .orb[data-state='speaking'] .voice {
+  .orb[data-state='speaking'][data-voiced='true'] .voice {
     opacity: 0.8;
   }
 }
