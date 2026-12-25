@@ -152,3 +152,24 @@ personaje no admite un brillo de color. El orbe sigue leyendo la variable de
 su emoción, así que hoy no distingue las emociones por el color. Que la emoción
 se lea por la intensidad y el pulso, y el azul al hablar, es del paso RD-3 del
 rediseño. Ya no hay tres temas que puedan cambiar esos colores.
+
+## Nota 2026-12-24 — el orbe del canon (RD-3)
+
+El metaball del prototipo deja su sitio a un orbe dibujado con el canon del
+personaje: un núcleo de luz blanca con su aro, un anillo de puntos y un halo.
+Son capas de CSS, sin SVG ni filtros. Sigue recibiéndolo todo por props y sigue
+siendo el último recurso del avatar. Lo que cambia:
+
+- **La emoción se lee en la intensidad y el pulso, no en el color.** Los nueve
+  valores son los de `docs/design/shiro-design-master/expressions.json`, están
+  en `glow.ts` y una prueba los compara con ese archivo. Las variables
+  `--<emoción>-color` ya no existen.
+- **Azul al hablar.** El blanco se funde con el azul del pelo, y la mezcla sigue
+  el volumen real de la voz con el mismo análisis que mueve la boca del avatar
+  (`useLipSync`). `useOrbAmplitude`, que inventaba la amplitud, se retira.
+- **Lo que Shiro hace manda sobre lo que siente**: arrancando, sin conexión,
+  escuchando y pensando tienen brillo propio. Al hablar y en reposo manda la
+  emoción. Para eso el orbe recibe dos props más, `presence` y `audioElement`.
+- **Con «reducir movimiento»** no hay pulsos ni cambios de tamaño, y el azul se
+  queda fijo mientras habla.
+- **Tiene nombre accesible** («Shiro, escuchando»), que antes no tenía.

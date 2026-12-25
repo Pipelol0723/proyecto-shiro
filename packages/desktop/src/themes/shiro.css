@@ -21,6 +21,8 @@
   --uniform: #1b2233;
   --field: #10141f;
   --hair: #bbe2f2;
+  --hair-light: #e9f7ff;
+  --hair-shade: #7fbedd;
   --glow: #ffffff;
   --halo: #cff1ff;
   --sand: #e7c3ae;
@@ -54,18 +56,4 @@
   /* Los paneles son opacos y solo lo que flota lleva sombra. */
   --shadow-md: 0 12px 40px rgba(0, 0, 0, 0.45);
   --backdrop-blur: none;
-
-  /*
-   * El orbe del canon es blanco: la emoción será intensidad y pulso, no color
-   * (RD-3). Hasta entonces las nueve valen el blanco firma.
-   */
-  --neutral-color: var(--glow);
-  --divertida-color: var(--glow);
-  --pensativa-color: var(--glow);
-  --molesta-color: var(--glow);
-  --vulnerable-color: var(--glow);
-  --sorprendida-color: var(--glow);
-  --feliz-color: var(--glow);
-  --avergonzada-color: var(--glow);
-  --somnolienta-color: var(--glow);
 }

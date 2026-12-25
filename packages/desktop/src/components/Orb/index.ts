@@ -1,2 +1,2 @@
 export { Orb } from './Orb';
-export type { OrbProps, Emotion } from './types';
+export type { OrbPresence, OrbProps, Emotion } from './types';
