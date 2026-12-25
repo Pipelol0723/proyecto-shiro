@@ -163,18 +163,29 @@ describe('el azul al hablar', () => {
   });
 });
 
+describe('antes de que suene la voz', () => {
+  it('no hay azul: ni mientras llega el audio ni con la voz silenciada', () => {
+    const { rerender } = render(<Orb speaking audioElement={null} />);
+    expect(screen.getByRole('img').dataset.voiced).toBe('false');
+    rerender(<Orb speaking audioElement={{} as HTMLAudioElement} />);
+    expect(screen.getByRole('img').dataset.voiced).toBe('true');
+  });
+});
+
 describe('la hoja del orbe', () => {
   const CSS = readCss(resolve(SRC, 'components/Orb/Orb.module.css'));
 
-  it('hablando siempre hay azul, aunque no se pueda medir la voz', () => {
+  it('mientras suena la voz siempre hay azul, aunque no se pueda medir', () => {
     expect(CSS).toMatch(
-      /\.orb\[data-state='speaking'\] \.voice \{\s*opacity: calc\(0\.3 \+ 0\.7 \* var\(--orb-voice\)\);/,
+      /\.orb\[data-state='speaking'\]\[data-voiced='true'\] \.voice \{\s*opacity: calc\(0\.3 \+ 0\.7 \* var\(--orb-voice\)\);/,
     );
   });
 
   it('con «reducir movimiento» el azul se queda quieto y el núcleo no crece', () => {
     const reduced = CSS.slice(CSS.indexOf('prefers-reduced-motion'));
     expect(reduced).toMatch(/\.core \{\s*transform: none;/);
-    expect(reduced).toMatch(/\.orb\[data-state='speaking'\] \.voice \{\s*opacity: 0\.8;/);
+    expect(reduced).toMatch(
+      /\.orb\[data-state='speaking'\]\[data-voiced='true'\] \.voice \{\s*opacity: 0\.8;/,
+    );
   });
 });

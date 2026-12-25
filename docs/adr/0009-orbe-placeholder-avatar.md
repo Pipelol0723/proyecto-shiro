@@ -166,7 +166,9 @@ siendo el último recurso del avatar. Lo que cambia:
   `--<emoción>-color` ya no existen.
 - **Azul al hablar.** El blanco se funde con el azul del pelo, y la mezcla sigue
   el volumen real de la voz con el mismo análisis que mueve la boca del avatar
-  (`useLipSync`). `useOrbAmplitude`, que inventaba la amplitud, se retira.
+  (`useLipSync`). Solo mientras suena: con el texto en pantalla y la voz por
+  llegar, o silenciada, sigue blanco. `useOrbAmplitude`, que inventaba la
+  amplitud, se retira.
 - **Lo que Shiro hace manda sobre lo que siente**: arrancando, sin conexión,
   escuchando y pensando tienen brillo propio. Al hablar y en reposo manda la
   emoción. Para eso el orbe recibe dos props más, `presence` y `audioElement`.

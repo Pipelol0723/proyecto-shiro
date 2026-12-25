@@ -59,6 +59,7 @@ export function Orb(props: OrbProps): JSX.Element {
       aria-label={`Shiro, ${STATE_NAME[state]}`}
       data-emotion={emotion}
       data-state={state}
+      data-voiced={audioElement !== null}
       data-glow={pattern}
     >
       <span className={styles.halo} />
