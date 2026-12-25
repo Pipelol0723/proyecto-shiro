@@ -22,7 +22,7 @@
 }
 
 .fail {
-  border-color: #d65a30;
+  border-color: var(--error);
 }
 
 .text {

@@ -1,0 +1,71 @@
+/**
+ * Tema «Shiro»: el único tema de la app (enmienda del ADR 0008, RD-1).
+ *
+ * La interfaz es su uniforme: fondo azul casi negro, el blanco como único
+ * acento y el azul del pelo como segundo foco. Los colores canónicos salen de
+ * `docs/design/shiro-design-master/palette.json` (lo comprueba
+ * `tests/themes/palette.test.ts`); los derivados son de la propuesta de
+ * rediseño (§6) y van aparte.
+ */
+
+:root {
+  /* Barras de desplazamiento y controles nativos, también en oscuro. */
+  color-scheme: dark;
+
+  --font-display: 'Chakra Petch', 'Trebuchet MS', sans-serif;
+  --font-body: 'Manrope', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, ui-monospace, monospace;
+
+  /* Canon: cada uno es un color de palette.json. */
+  --bg: #0e1117;
+  --uniform: #1b2233;
+  --field: #10141f;
+  --hair: #bbe2f2;
+  --glow: #ffffff;
+  --halo: #cff1ff;
+  --sand: #e7c3ae;
+  --blush: #f4a9b0;
+
+  /* Derivados, no canónicos: panel, bordes y los tres tonos de texto. */
+  --panel: #131824;
+  --border: #2b3550;
+  --border-soft: #212a3f;
+  --border-strong: #3d4a6b;
+  --ink: #f2f6fa;
+  --ink-mute: #b6c1d2;
+  --ink-faint: #8c97ab;
+  --scrim: rgba(6, 8, 12, 0.76);
+
+  /* Papeles: lo que usan las pantallas. */
+  --surface: var(--panel);
+  --surface-solid: var(--panel);
+  --surface-border: var(--border);
+  --surface-hover: var(--uniform);
+  --accent: var(--glow);
+  --accent-hover: var(--halo);
+  --on-accent: var(--bg);
+  --accent-soft: var(--uniform);
+  --accent-2: var(--hair);
+  --focus: var(--hair);
+  --ok: var(--hair);
+  --warn: var(--sand);
+  --error: var(--blush);
+
+  /* Los paneles son opacos y solo lo que flota lleva sombra. */
+  --shadow-md: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --backdrop-blur: none;
+
+  /*
+   * El orbe del canon es blanco: la emoción será intensidad y pulso, no color
+   * (RD-3). Hasta entonces las nueve valen el blanco firma.
+   */
+  --neutral-color: var(--glow);
+  --divertida-color: var(--glow);
+  --pensativa-color: var(--glow);
+  --molesta-color: var(--glow);
+  --vulnerable-color: var(--glow);
+  --sorprendida-color: var(--glow);
+  --feliz-color: var(--glow);
+  --avergonzada-color: var(--glow);
+  --somnolienta-color: var(--glow);
+}

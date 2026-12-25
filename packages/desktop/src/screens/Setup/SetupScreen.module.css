@@ -12,7 +12,7 @@
 .title {
   font-family: var(--font-display);
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0 0 8px;
   color: var(--ink);
 }
@@ -122,13 +122,13 @@
 }
 
 .badgeOk {
-  background: color-mix(in srgb, #3ecf8e 18%, transparent);
-  color: #2faf76;
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok);
 }
 
 .badgeDown {
-  background: color-mix(in srgb, #f5774a 18%, transparent);
-  color: #d65a30;
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--error);
 }
 
 .badgeChecking {
@@ -209,14 +209,14 @@
 .secretNote {
   font-family: var(--font-body);
   font-size: 13px;
-  color: #2faf76;
+  color: var(--ok);
   margin: 12px 0 0;
 }
 
 .secretError {
   font-family: var(--font-body);
   font-size: 13px;
-  color: #d65a30;
+  color: var(--error);
   margin: 12px 0 0;
 }
 
@@ -298,6 +298,8 @@
 
 /* Opciones de iniciativa confirmadas por el core-host. */
 .initiativeOptions {
+  /* Ancla la leyenda oculta: sin esto se sale del scroll y alarga la página. */
+  position: relative;
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -390,7 +392,7 @@
   padding: 14px 16px;
   border-radius: 8px;
   background: var(--surface);
-  border: 1px solid #d65a30;
+  border: 1px solid var(--error);
 }
 
 .memoryConfirmTitle {
@@ -400,15 +402,15 @@
   margin: 0;
 }
 
-/* Lo que borra: rojo oscuro con texto blanco (contraste 5,9:1). */
+/* Lo que borra: ribete y texto en rubor, sin relleno (contraste 9,4:1 sobre el panel). */
 .memoryDanger {
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 8px 14px;
   border-radius: 6px;
-  background: #b3401c;
-  color: #fff;
-  border: none;
+  background: transparent;
+  color: var(--error);
+  border: 1px solid var(--error);
   cursor: pointer;
 }
 

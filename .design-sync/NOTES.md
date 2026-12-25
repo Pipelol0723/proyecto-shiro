@@ -29,11 +29,12 @@ arrastra el CSS de temas/fuentes. La config la maneja entera, no la auto-detecci
 
 ## Acoplamiento al tema
 
-Las variables de color/fuente viven bajo `.theme-kawaii` / `.theme-cyber` /
-`.theme-editorial`. Las previews envuelven en esa clase vía el helper
-`previews/_stage.tsx` — **sin ella el Orb sale negro**. Eso genera un aviso
-benigno `(stale preview: _stage — component no longer exported)`: `_stage` es un
-helper compartido, no un componente. Ignóralo.
+Hay un solo tema, «Shiro», y sus variables de color y fuente viven en `:root`
+(`packages/desktop/src/themes/shiro.css`): no hace falta envolver en ninguna
+clase. Las previews usan el helper `previews/_stage.tsx` solo para pintar el
+fondo. Eso genera un aviso benigno
+`(stale preview: _stage — component no longer exported)`: `_stage` es un helper
+compartido, no un componente. Ignóralo.
 
 ## Decisiones de alcance
 
@@ -45,10 +46,13 @@ helper compartido, no un componente. Ignóralo.
 
 ## Conocidos
 
-- `_ds_bundle.css` ≈ 2.4 MB: las 5 familias `@fontsource` se inlinean como
-  data-URI (esbuild `.woff2 → dataurl`). Bajo el límite de 5 MB. Se sube en su
-  propia llamada `write_files` por el límite de bytes.
-- Render warns conocidos: **ninguno** (build limpio, 9/9 good).
+- `_ds_bundle.css`: las familias `@fontsource` se inlinean como data-URI
+  (esbuild `.woff2 → dataurl`). Con las cinco familias de antes pesaba unos
+  2,4 MB, bajo el límite de 5 MB; ahora son tres. Se sube en su propia llamada
+  `write_files` por el límite de bytes.
+- Render warns conocidos: ninguno en la última sincronía (9 de 9), hecha con
+  los tres temas viejos. **Desde el tema único (RD-1) no se ha vuelto a
+  sincronizar**: el kit tiene 8 componentes (salió `ThemeSwitcher`).
 
 ## Re-sync risks (qué vigilar la próxima vez)
 
@@ -58,5 +62,6 @@ helper compartido, no un componente. Ignóralo.
 - **El entry sintético hardcodea la lista**: si se añade/quita/renombra un
   componente en la app, actualiza `ds-entry.tsx` + `componentSrcMap` + `dtsPropsFor`.
 - **`dtsPropsFor` es manual**: deriva de la fuente pero no se valida contra ella.
-- Estructura de temas asumida (`.theme-*` + nombres de tokens en `conventions.md`);
-  si cambia el CSS de temas, revalida los nombres del header contra el build nuevo.
+- Estructura del tema asumida (variables en `:root` + nombres de tokens en
+  `conventions.md`); si cambia `shiro.css`, revalida los nombres del header
+  contra el build nuevo.

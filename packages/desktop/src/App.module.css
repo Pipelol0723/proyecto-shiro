@@ -2,7 +2,6 @@
   display: flex;
   width: 100vw;
   height: 100vh;
-  background-image: var(--bg-grad);
   background-color: var(--bg);
   overflow: hidden;
 }

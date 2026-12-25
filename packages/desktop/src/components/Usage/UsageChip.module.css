@@ -10,5 +10,5 @@
 }
 
 .capReached {
-  border-color: var(--molesta-color);
+  border-color: var(--warn);
 }

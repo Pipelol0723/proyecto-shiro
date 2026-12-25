@@ -36,7 +36,6 @@ import {
   AvatarScreen,
   SetupScreen,
 } from './screens';
-import type { ThemeName } from './themes';
 import { UpdateBanner } from './updater/UpdateBanner';
 import { ToolApprovalModal } from './components/ToolApproval';
 import { SelfDevStatus } from './components/SelfDev';
@@ -150,7 +149,6 @@ function AppShell({
 }: {
   onComposingChange: (value: boolean) => void;
 }): JSX.Element {
-  const [theme, setTheme] = useState<ThemeName>('kawaii');
   const [screen, setScreen] = useState<ScreenId>('chat');
 
   return (
@@ -168,7 +166,7 @@ function AppShell({
       <SelfDevStatus />
       <Sidebar active={screen} onChange={setScreen} />
       <main className={styles.main}>
-        <Header screen={screen} theme={theme} onThemeChange={setTheme}>
+        <Header screen={screen}>
           <ActivityChip />
           <UsageChip />
         </Header>

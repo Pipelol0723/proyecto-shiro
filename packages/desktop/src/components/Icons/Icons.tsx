@@ -2,7 +2,7 @@
  * Iconos SVG inline para el sidebar.
  *
  * Cada icono es un componente funcional sin props (24×24, currentColor).
- * Estilo minimal de línea — encaja con los 3 temas sin retoque.
+ * Estilo minimal de línea — toma el color del texto que lo rodea.
  *
  * Replica los iconos del mockup (docs/design-mockup/project/icons.jsx)
  * en forma tipada.
