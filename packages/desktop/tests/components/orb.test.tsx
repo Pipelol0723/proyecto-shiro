@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMOTIONS, type Emotion } from '@proyecto-shiro/core';
 import { Orb } from '../../src/components/Orb';
@@ -139,7 +139,7 @@ describe('el azul al hablar', () => {
   }
 
   it('sigue el volumen de la voz que suena y se va cuando termina', () => {
-    const audio = {} as HTMLAudioElement;
+    const audio = document.createElement('audio');
     const { rerender } = render(<Orb speaking audioElement={audio} />);
     frames(10);
     expect(voice()).toBe(0);
@@ -153,7 +153,7 @@ describe('el azul al hablar', () => {
   });
 
   it('un cambio de emoción a media frase no borra lo que la voz lleva puesto', () => {
-    const audio = {} as HTMLAudioElement;
+    const audio = document.createElement('audio');
     volume = 200;
     const { rerender } = render(<Orb speaking audioElement={audio} emotion="neutral" />);
     frames(10);
@@ -164,11 +164,31 @@ describe('el azul al hablar', () => {
 });
 
 describe('antes de que suene la voz', () => {
-  it('no hay azul: ni mientras llega el audio ni con la voz silenciada', () => {
+  const voiced = (): string | undefined => screen.getByRole('img').dataset.voiced;
+
+  it('no hay azul: ni silenciada, ni mientras el audio carga o se queda sin datos', () => {
     const { rerender } = render(<Orb speaking audioElement={null} />);
-    expect(screen.getByRole('img').dataset.voiced).toBe('false');
-    rerender(<Orb speaking audioElement={{} as HTMLAudioElement} />);
-    expect(screen.getByRole('img').dataset.voiced).toBe('true');
+    expect(voiced()).toBe('false');
+    const audio = document.createElement('audio');
+    rerender(<Orb speaking audioElement={audio} />);
+    expect(voiced()).toBe('false');
+
+    fireEvent.playing(audio);
+    expect(voiced()).toBe('true');
+    fireEvent.waiting(audio);
+    expect(voiced()).toBe('false');
+    fireEvent.playing(audio);
+
+    // La frase siguiente vuelve a esperar a su voz.
+    rerender(<Orb speaking audioElement={document.createElement('audio')} />);
+    expect(voiced()).toBe('false');
+  });
+
+  it('si el orbe aparece con la frase a medias, ya está azul', () => {
+    const audio = document.createElement('audio');
+    Object.defineProperties(audio, { paused: { value: false }, currentTime: { value: 2 } });
+    render(<Orb speaking audioElement={audio} />);
+    expect(voiced()).toBe('true');
   });
 });
 

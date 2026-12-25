@@ -11,7 +11,7 @@
  * de React: cambia en cada fotograma.
  */
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLipSync } from '../Avatar/useLipSync';
 import { orbGlow, type OrbState } from './glow';
 import type { OrbProps } from './types';
@@ -33,11 +33,38 @@ function orbState({ presence, listening, speaking, thinking }: OrbProps): OrbSta
   return thinking ? 'thinking' : 'idle';
 }
 
+/** Si la voz se oye ya: un audio que aún carga, o que se quedó sin datos, no cuenta. */
+function useSounding(audio: HTMLAudioElement | null): boolean {
+  const [sounding, setSounding] = useState(false);
+  useEffect(() => {
+    if (audio === null) return;
+    const start = (): void => {
+      setSounding(true);
+    };
+    const stop = (): void => {
+      setSounding(false);
+    };
+    // El orbe puede montarse con la frase a medias, al volver de otra pantalla.
+    if (!audio.paused && audio.currentTime > 0) start();
+    audio.addEventListener('playing', start);
+    audio.addEventListener('waiting', stop);
+    audio.addEventListener('pause', stop);
+    return () => {
+      audio.removeEventListener('playing', start);
+      audio.removeEventListener('waiting', stop);
+      audio.removeEventListener('pause', stop);
+      stop();
+    };
+  }, [audio]);
+  return sounding;
+}
+
 export function Orb(props: OrbProps): JSX.Element {
   const { emotion = 'neutral', size = 280, audioElement = null } = props;
   const state = orbState(props);
   const { level, peak = level, pattern } = orbGlow(state, emotion, props.presence === 'deaf');
 
+  const sounding = useSounding(audioElement);
   const root = useRef<HTMLDivElement>(null);
   const setVoice = useCallback((volume: number) => {
     root.current?.style.setProperty('--orb-voice', volume.toFixed(3));
@@ -59,7 +86,7 @@ export function Orb(props: OrbProps): JSX.Element {
       aria-label={`Shiro, ${STATE_NAME[state]}`}
       data-emotion={emotion}
       data-state={state}
-      data-voiced={audioElement !== null}
+      data-voiced={sounding}
       data-glow={pattern}
     >
       <span className={styles.halo} />
