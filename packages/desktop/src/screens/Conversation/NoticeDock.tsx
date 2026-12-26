@@ -7,7 +7,7 @@
  * también con el historial plegado o desde otro destino.
  */
 
-import { useRef } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { BusyMark, NewsMark, StatusMark } from '../../components/Marks';
 import { CopyButton } from './CopyButton';
 import { countNotices } from './count-notices';
@@ -19,11 +19,23 @@ export interface NoticeDockProps {
   /** El historial está desplegado. */
   open: boolean;
   onOpen: () => void;
+  /** A dónde va el foco si estaba en la zona y se quita el último aviso. */
+  focusHome: RefObject<HTMLElement>;
 }
 
-export function NoticeDock({ notices, open, onOpen }: NoticeDockProps): JSX.Element | null {
+export function NoticeDock(props: NoticeDockProps): JSX.Element | null {
+  return props.notices.length === 0 ? null : <Dock {...props} />;
+}
+
+function Dock({ notices, open, onOpen, focusHome }: NoticeDockProps): JSX.Element {
   const dock = useRef<HTMLElement>(null);
-  if (notices.length === 0) return null;
+  useLayoutEffect(() => {
+    const zone = dock.current;
+    // Corre justo antes de quitar la zona de la página, con el foco aún dentro.
+    return () => {
+      if (zone?.contains(document.activeElement) === true) focusHome.current?.focus();
+    };
+  }, [focusHome]);
   // El botón que se pulsa suele irse con lo que hace: el foco se queda aquí.
   const run = (action: () => void) => () => {
     dock.current?.focus();
@@ -57,15 +69,16 @@ export function NoticeDock({ notices, open, onOpen }: NoticeDockProps): JSX.Elem
 }
 
 function NoticeCard({
-  notice: { mark, title, text, step, detail, code, actions },
+  notice: { id, mark, title, text, step, detail, code, actions },
   run,
 }: {
   notice: DockNotice;
   run: (action: () => void) => () => void;
 }): JSX.Element {
+  const titleId = `notice-${id}`;
   return (
-    <article className={styles.card} data-tone={mark}>
-      <h3 className={styles.title}>
+    <article className={styles.card} data-tone={mark} aria-labelledby={titleId}>
+      <h3 className={styles.title} id={titleId}>
         <Mark mark={mark} />
         {title}
       </h3>
@@ -85,7 +98,7 @@ function NoticeCard({
       {actions.length > 0 && (
         <div className={styles.actions}>
           {actions.map((action) => (
-            <ActionControl key={action.label} action={action} run={run} />
+            <ActionControl key={action.label} action={action} about={titleId} run={run} />
           ))}
         </div>
       )}
@@ -95,17 +108,33 @@ function NoticeCard({
 
 function ActionControl({
   action,
+  about,
   run,
 }: {
   action: DockAction;
+  /** El título de su aviso: «Luego» puede estar en dos. */
+  about: string;
   run: (action: () => void) => () => void;
 }): JSX.Element {
   switch (action.kind) {
     case 'copy':
-      return <CopyButton text={action.text} label={action.label} className={styles.button} />;
+      return (
+        <CopyButton
+          text={action.text}
+          label={action.label}
+          className={styles.button}
+          describedBy={about}
+        />
+      );
     case 'link':
       return (
-        <a className={styles.button} href={action.href} target="_blank" rel="noreferrer">
+        <a
+          className={styles.button}
+          href={action.href}
+          target="_blank"
+          rel="noreferrer"
+          aria-describedby={about}
+        >
           {action.label}
         </a>
       );
@@ -114,6 +143,7 @@ function ActionControl({
         <button
           type="button"
           className={action.primary === true ? styles.primary : styles.button}
+          aria-describedby={about}
           onClick={run(action.onClick)}
         >
           {action.label}
@@ -140,9 +170,9 @@ function describeStep({ current, label }: NonNullable<DockNotice['step']>): stri
 export function DockAnnouncer({ notices }: { notices: readonly DockNotice[] }): JSX.Element {
   return (
     <div className={styles.announcer} aria-live="polite" data-dock-announcer>
-      {notices.map(({ id, title, text, step }) => (
+      {notices.map(({ id, title, text, step, detail = '' }) => (
         <p key={id}>
-          {[`${title}.`, text, step === undefined ? '' : describeStep(step)].join(' ').trim()}
+          {[`${title}.`, text, step === undefined ? detail : describeStep(step)].join(' ').trim()}
         </p>
       ))}
     </div>

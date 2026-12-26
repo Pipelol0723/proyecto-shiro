@@ -14,11 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Update } from '@tauri-apps/plugin-updater';
-
-/** Detecta si corremos dentro del WebView de Tauri (v2). */
-function isTauri(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-}
+import { isTauri } from '../tauri';
 
 export type UpdaterPhase =
   | 'unsupported' // no estamos en Tauri (dev web)
@@ -49,6 +45,7 @@ export function useAppUpdater(): UseAppUpdaterResult {
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const updateRef = useRef<Update | null>(null);
+  const installed = useRef(false);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -88,7 +85,9 @@ export function useAppUpdater(): UseAppUpdaterResult {
     setFailure(null);
     void (async () => {
       try {
-        await found.downloadAndInstall();
+        // Si lo que falló fue el reinicio, no se instala otra vez.
+        if (!installed.current) await found.downloadAndInstall();
+        installed.current = true;
         // Reinicia para arrancar en la versión nueva. `relaunch` no
         // retorna (el proceso se reemplaza); el catch cubre el caso raro.
         const { relaunch } = await import('@tauri-apps/plugin-process');

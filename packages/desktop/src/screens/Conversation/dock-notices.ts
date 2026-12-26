@@ -34,7 +34,7 @@ const STEPS: Record<SelfDevPhase, { current: number; label: string }> = {
   generating: { current: 2, label: 'Escribo el cambio' },
   eval: { current: 3, label: 'Paso las comprobaciones' },
   fixing: { current: 4, label: 'Corrijo lo que ha fallado' },
-  pr: { current: 5, label: 'Espero tu permiso para abrir el PR' },
+  pr: { current: 5, label: 'Abro el PR, si me das permiso' },
   done: { current: 5, label: 'Termino' },
 };
 
@@ -134,26 +134,33 @@ export function updateNotice({
   }
 }
 
-/** `age` es `null` si aún no hay informe del servidor. */
-export function backupNotice(age: BackupAge | null, putOff: () => void): DockNotice | undefined {
+/**
+ * `age` es `null` si aún no hay informe del servidor. La app instalada y la de
+ * desarrollo tienen memorias distintas: la orden de una no copia la otra.
+ */
+export function backupNotice(
+  age: BackupAge | null,
+  installed: boolean,
+  putOff: () => void,
+): DockNotice | undefined {
   if (age === null || age.state === 'fresh') return undefined;
   const why = {
-    none: () => 'No hay ninguna copia de mi memoria. Si este equipo falla, la pierdo entera.',
+    none: () =>
+      'No tengo anotada ninguna copia de mi memoria. Sin una, si este equipo falla la pierdo entera.',
     stale: (days: number) =>
       `Hace ${String(days)} días que no hay copia de mi memoria. Yo no lo dejaría.`,
     future: () => 'La última copia de mi memoria tiene una fecha del futuro. Revisa el reloj.',
   };
+  const command = installed ? 'npm run backup -- -Installed' : 'npm run backup';
   return {
     id: 'backup',
     mark: 'partial',
     title: age.state === 'none' ? 'Sin copia' : 'Copia atrasada',
     text: `${age.state === 'stale' ? why.stale(age.days) : why[age.state]()} Se hace en la carpeta del proyecto; RESTORE.md cuenta cómo.`,
-    code: BACKUP_COMMAND,
+    code: command,
     actions: [
-      { kind: 'copy', label: 'Copiar la orden', text: BACKUP_COMMAND },
+      { kind: 'copy', label: 'Copiar la orden', text: command },
       { kind: 'do', label: 'Luego', onClick: putOff },
     ],
   };
 }
-
-const BACKUP_COMMAND = 'npm run backup';

@@ -74,3 +74,25 @@ it('si falla, guarda lo que dijo el instalador y se puede volver a probar', asyn
     expect(tauri.relaunch).toHaveBeenCalledTimes(1);
   });
 });
+
+it('si lo que falla es el reinicio, reintentar no la instala otra vez', async () => {
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  tauri.relaunch.mockRejectedValueOnce(new Error('no pude reiniciar'));
+  const { result } = renderHook(() => useAppUpdater());
+  await waitFor(() => {
+    expect(result.current.phase).toBe('available');
+  });
+  act(() => {
+    result.current.install();
+  });
+  await waitFor(() => {
+    expect(result.current.failure).toBe('no pude reiniciar');
+  });
+  act(() => {
+    result.current.install();
+  });
+  await waitFor(() => {
+    expect(tauri.relaunch).toHaveBeenCalledTimes(2);
+  });
+  expect(tauri.downloadAndInstall).toHaveBeenCalledTimes(1);
+});

@@ -328,7 +328,10 @@ CONTRIBUTING.md               ← setup de signing key (nuevo)
   reintentar.
 - La misma zona enseña lo que dice `lastBackup`: que no hay ninguna copia, que
   la última tiene 14 días o más, o que su fecha es del futuro. Da la orden para
-  hacerla; la app no la ejecuta.
+  hacerla; la app no la ejecuta. En la app instalada la orden lleva
+  `-Installed`: su memoria y la de desarrollo son archivos distintos.
+- `lastBackup` se lee al final del chequeo, después de preguntar a los
+  servicios: un servicio lento ya no puede hacer que llegue la copia de antes.
 - La regla de los 14 días pasa del `core-host` a core (`backupAge`), para que
   el log y la app no puedan decir cosas distintas.
 - Una copia reciente sin el volcado de Letta sigue siendo solo una nota en el log.

@@ -3,9 +3,10 @@
  * una sesión de self-dev ni una descarga pueden olvidarse al cambiar de destino.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { backupAge, type SystemHealthReport } from '@proyecto-shiro/core';
 import { useSelfDevStatus } from '../../state/useSelfDevStatus';
+import { isInstalledApp } from '../../tauri';
 import { useAppUpdater } from '../../updater/useAppUpdater';
 import { useBus } from '../../use-bus';
 import { backupNotice, selfDevNotice, updateNotice, type DockNotice } from './dock-notices';
@@ -29,8 +30,6 @@ export function useDockNotices(health: SystemHealthReport | null): readonly Dock
 
 function useBackupNotice(health: SystemHealthReport | null): DockNotice | undefined {
   const bus = useBus();
-  // Con la app abierta, la copia se va atrasando sin que llegue otro informe.
-  const today = useToday();
   // «Luego» vale para la copia que había: si se hace otra, se vuelve a contar.
   const last = health?.lastBackup?.at ?? 'none';
   const [putOff, setPutOff] = useState<string | null>(null);
@@ -38,27 +37,43 @@ function useBackupNotice(health: SystemHealthReport | null): DockNotice | undefi
     setPutOff(last);
   }, [last]);
 
-  const lastBackup = health?.lastBackup;
-  const known = health !== null && putOff !== last;
-  const notice = useMemo(
-    () => backupNotice(known ? backupAge(lastBackup, new Date()) : null, later),
-    // `today` no se lee: al cambiar de día se cuenta otra vez.
-    [known, lastBackup, later, today],
-  );
+  // Se cuenta con cada informe, no con el reloj: lo que se supo ayer de la copia
+  // puede ser viejo.
+  const notice = useMemo(() => {
+    const age =
+      health === null || putOff === last ? null : backupAge(health.lastBackup, new Date());
+    return backupNotice(age, isInstalledApp(), later);
+  }, [health, last, later, putOff]);
 
-  // La copia se hace en una terminal y nadie avisa: al volver a la ventana se
-  // pregunta, para que el aviso se quite solo.
+  // La copia se hace en una terminal y nadie avisa: se pregunta al volver a la
+  // ventana, para que el aviso se quite solo, y al cambiar de día, por si ya
+  // toca. De una en una: hasta que llega el informe no se pregunta otra vez.
+  const asked = useRef(false);
+  useEffect(() => {
+    asked.current = false;
+  }, [health]);
+  const ask = useCallback(() => {
+    if (asked.current) return;
+    asked.current = true;
+    void bus.emit('system:health-check', {});
+  }, [bus]);
+
   const due = notice !== undefined;
   useEffect(() => {
     if (!due) return;
-    const ask = (): void => {
-      void bus.emit('system:health-check', {});
-    };
     window.addEventListener('focus', ask);
     return () => {
       window.removeEventListener('focus', ask);
     };
-  }, [bus, due]);
+  }, [ask, due]);
+
+  const today = useToday();
+  const lastDay = useRef(today);
+  useEffect(() => {
+    if (lastDay.current === today) return;
+    lastDay.current = today;
+    ask();
+  }, [ask, today]);
 
   return notice;
 }

@@ -169,12 +169,37 @@ describe('ChatPanel — por dónde se abre', () => {
   it('si el panel encoge antes de que se avise el desplazamiento, no es que hayas subido', () => {
     render(panel(messages(19)));
     thread().scrollTop = thread().scrollHeight - VIEW;
+    fireEvent.scroll(thread());
     view = 150;
     fireEvent.scroll(thread());
     expect(jump()).toBeNull();
     act(() => {
       panelResized();
     });
+    expect(pending()).toBe(0);
+  });
+
+  it('subir a leer cuenta aunque el panel encoja en ese mismo momento', () => {
+    render(panel(messages(19)));
+    thread().scrollTop = 1_000;
+    view = 150;
+    fireEvent.scroll(thread());
+    act(() => {
+      panelResized();
+    });
+    expect(thread().scrollTop).toBe(1_000);
+    expect(jump()?.textContent).toBe('Ir al último');
+  });
+
+  it('si al crecer el panel ya se ve el final, vuelve a seguir a lo nuevo', () => {
+    const { rerender } = render(panel(messages(19)));
+    scrollUp();
+    view = thread().scrollHeight - thread().scrollTop;
+    act(() => {
+      panelResized();
+    });
+    expect(jump()).toBeNull();
+    rerender(panel(messages(20)));
     expect(pending()).toBe(0);
   });
 

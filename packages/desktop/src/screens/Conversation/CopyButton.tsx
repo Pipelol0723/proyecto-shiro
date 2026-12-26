@@ -9,9 +9,16 @@ export interface CopyButtonProps {
   text: string;
   label?: string;
   className?: string | undefined;
+  /** El id de lo que dice de qué es, si hay varios iguales a la vista. */
+  describedBy?: string;
 }
 
-export function CopyButton({ text, label = 'Copiar', className }: CopyButtonProps): JSX.Element {
+export function CopyButton({
+  text,
+  label = 'Copiar',
+  className,
+  describedBy,
+}: CopyButtonProps): JSX.Element {
   const [outcome, setOutcome] = useState<string | null>(null);
   useEffect(() => {
     if (outcome === null) return;
@@ -37,6 +44,7 @@ export function CopyButton({ text, label = 'Copiar', className }: CopyButtonProp
     <button
       type="button"
       className={className}
+      aria-describedby={describedBy}
       onClick={() => {
         void copy();
       }}

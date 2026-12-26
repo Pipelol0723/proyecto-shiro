@@ -48,15 +48,22 @@ export const ChatPanel = memo(function ChatPanel({
   const content = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const seen = useRef(0);
-  // Las alturas de la última vez que se miró dónde estaba.
-  const measured = useRef('');
+  // Dónde estaba la última vez que se miró, para saber si se ha subido.
+  const lastTop = useRef(0);
+  const toggle = useRef<HTMLButtonElement>(null);
   // Cuántos mensajes había al subir a leer. `null` estando abajo.
   const [leftAt, setLeftAt] = useState<number | null>(null);
 
   function follow(): void {
     if (thread.current === null) return;
     thread.current.scrollTop = thread.current.scrollHeight;
-    measured.current = heights(thread.current);
+    lastTop.current = thread.current.scrollTop;
+  }
+
+  /** ¿Se ve ya el final? Entonces se vuelve a seguir a lo nuevo. */
+  function look(el: HTMLElement): void {
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX;
+    setLeftAt((before) => (atEnd.current ? null : (before ?? seen.current)));
   }
 
   useLayoutEffect(() => {
@@ -72,11 +79,13 @@ export const ChatPanel = memo(function ChatPanel({
   }, [history, items, open]);
 
   // Si el panel encoge, o el texto crece al cargar su letra, el navegador
-  // conserva la posición y el último mensaje se queda por debajo del borde.
+  // conserva la posición y el último mensaje se queda por debajo del borde. Si
+  // crece mientras se lee más arriba, puede que el final ya se vea.
   useEffect(() => {
     if (thread.current === null || content.current === null) return;
     const observer = new ResizeObserver(() => {
       if (atEnd.current) follow();
+      else if (thread.current !== null) look(thread.current);
     });
     observer.observe(thread.current);
     observer.observe(content.current);
@@ -93,7 +102,13 @@ export const ChatPanel = memo(function ChatPanel({
       className={`${styles.panel} ${open ? styles.open : styles.closed}`}
       aria-label="Historial"
     >
-      <button type="button" className={styles.toggle} onClick={onToggle} aria-expanded={open}>
+      <button
+        ref={toggle}
+        type="button"
+        className={styles.toggle}
+        onClick={onToggle}
+        aria-expanded={open}
+      >
         {open ? 'Cerrar chat' : 'Abrir chat'}
         <span className={styles.count}>{history.length}</span>
       </button>
@@ -109,12 +124,12 @@ export const ChatPanel = memo(function ChatPanel({
             aria-live="off"
             tabIndex={0}
             onScroll={({ currentTarget: el }) => {
-              // Este aviso llega tarde: si estando abajo cambió algún alto, no es
-              // que se haya subido a leer. El observador vuelve a bajar.
-              if (atEnd.current && measured.current !== heights(el)) return;
-              measured.current = heights(el);
-              atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX;
-              setLeftAt((before) => (atEnd.current ? null : (before ?? history.length)));
+              const movedUp = el.scrollTop < lastTop.current;
+              lastTop.current = el.scrollTop;
+              // Este aviso llega tarde: si se estaba abajo y no se ha subido, lo
+              // que cambió fue algún alto, y el observador vuelve a bajar.
+              if (atEnd.current && !movedUp) return;
+              look(el);
             }}
           >
             <div ref={content}>
@@ -145,14 +160,10 @@ export const ChatPanel = memo(function ChatPanel({
           )}
         </div>
       )}
-      <NoticeDock notices={notices} open={open} onOpen={onToggle} />
+      <NoticeDock notices={notices} open={open} onOpen={onToggle} focusHome={toggle} />
     </aside>
   );
 });
-
-function heights(el: HTMLElement): string {
-  return `${String(el.clientHeight)}/${String(el.scrollHeight)}`;
-}
 
 function describeFresh(count: number): string {
   if (count === 0) return 'Ir al último';
