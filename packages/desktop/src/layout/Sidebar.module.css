@@ -23,6 +23,7 @@
 
 /* Centrado en la altura de la cabecera, en línea con el título. */
 .logo {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -84,6 +85,11 @@
   top: 8px;
   right: 18px;
   line-height: 0;
+}
+
+.logo .flag {
+  top: 4px;
+  right: 2px;
 }
 
 /* El sitio del overlay: se ve que está reservado y que aún no se puede usar. */

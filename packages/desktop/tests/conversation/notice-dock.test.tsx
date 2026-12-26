@@ -251,6 +251,16 @@ describe('dónde se ve', () => {
     expect(screen.getByRole('button', { name: 'Conversación' })).toBeDefined();
   });
 
+  it('con el menú oculto lo marcan los tres cuadrados que lo abren', async () => {
+    const { health } = mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Sistema' }));
+    await health();
+    fireEvent.click(screen.getByRole('button', { name: 'Menú' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Menú, 1 aviso en Conversación' }));
+    expect(screen.getByRole('button', { name: 'Menú' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Conversación, 1 aviso' })).toBeDefined();
+  });
+
   it('un lector de pantalla lo oye esté donde esté', async () => {
     const { working } = mount();
     const announcer = document.querySelector('[data-dock-announcer]');

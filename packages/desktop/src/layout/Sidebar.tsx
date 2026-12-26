@@ -25,7 +25,7 @@ export interface SidebarProps {
   onChange: (next: ScreenId) => void;
   hidden: boolean;
   onToggle: () => void;
-  /** «2 avisos», si los hay: se marca en Conversación cuando se mira otra cosa. */
+  /** «2 avisos», si los hay: se marcan cuando se mira otra pantalla. */
   notices?: string | undefined;
 }
 
@@ -36,41 +36,41 @@ export function Sidebar({
   onToggle,
   notices,
 }: SidebarProps): JSX.Element {
+  // Con el menú oculto, la marca la llevan los cuadrados que lo abren.
+  const away = active === 'chat' ? undefined : notices;
+  const behindMenu = hidden && away !== undefined;
   return (
     <div className={hidden ? styles.corner : styles.sidebar}>
       <button
         type="button"
         className={styles.logo}
-        aria-label="Menú"
+        aria-label={behindMenu ? `Menú, ${away} en Conversación` : 'Menú'}
         aria-expanded={!hidden}
         title={hidden ? 'Mostrar el menú' : 'Ocultar el menú'}
         onClick={onToggle}
       >
         <BrandMark />
+        {behindMenu && <Flag />}
       </button>
       {!hidden && (
         <nav className={styles.nav} aria-label="Secciones">
           {SCREENS.map((s) => {
             const Icon = ICONS[s.id];
-            const flagged = s.id === 'chat' && active !== 'chat' && notices !== undefined;
+            const flagged = s.id === 'chat' && away !== undefined;
             return (
               <button
                 key={s.id}
                 type="button"
                 className={`${styles.item} ${active === s.id ? styles.active : ''}`}
                 aria-current={active === s.id ? 'page' : undefined}
-                aria-label={flagged ? `${s.label}, ${notices}` : undefined}
-                title={flagged ? notices : undefined}
+                aria-label={flagged ? `${s.label}, ${away}` : undefined}
+                title={flagged ? away : undefined}
                 onClick={() => {
                   onChange(s.id);
                 }}
               >
                 <Icon />
-                {flagged && (
-                  <span className={styles.flag}>
-                    <NewsMark />
-                  </span>
-                )}
+                {flagged && <Flag />}
                 <span className={styles.label}>{s.label}</span>
               </button>
             );
@@ -89,5 +89,13 @@ export function Sidebar({
         </nav>
       )}
     </div>
+  );
+}
+
+function Flag(): JSX.Element {
+  return (
+    <span className={styles.flag}>
+      <NewsMark />
+    </span>
   );
 }
