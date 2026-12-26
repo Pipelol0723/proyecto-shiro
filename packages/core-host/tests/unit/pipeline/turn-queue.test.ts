@@ -55,6 +55,22 @@ function setup() {
 }
 
 describe('cola de turnos', () => {
+  it('dice qué mensajes del dueño siguen sin acabar: el que atiende y los que esperan', async () => {
+    const { queue, add, started } = setup();
+    const gate = deferred();
+    const first = add('a', 'user', gate);
+    const second = add('b', 'user', gate);
+    const own = add('c', 'shiro', gate);
+    const notice = add('d', 'system', gate);
+
+    await started('a');
+    expect(queue.pendingOwnerTurns()).toEqual(['a', 'b']);
+
+    gate.resolve();
+    await Promise.all([first, second, own, notice]);
+    expect(queue.pendingOwnerTurns()).toEqual([]);
+  });
+
   it('atiende un turno a la vez, por orden de llegada', async () => {
     const { log, add, started } = setup();
     const gate = deferred();

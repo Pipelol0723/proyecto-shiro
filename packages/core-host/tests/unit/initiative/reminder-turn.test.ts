@@ -308,7 +308,7 @@ describe('turno de recordatorios', () => {
       expect(ctx.responded).toHaveBeenCalledTimes(1);
       expect(ctx.synthesize).not.toHaveBeenCalled();
       expect(ctx.voiced).not.toHaveBeenCalled();
-      expect(ctx.audioEnded.mock.calls).toEqual([[{ userId: 'u1' }]]);
+      expect(ctx.audioEnded.mock.calls).toEqual([[{ userId: 'u1', turnId: ctx.turnId() }]]);
     },
   );
 

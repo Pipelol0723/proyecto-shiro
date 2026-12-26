@@ -59,7 +59,7 @@ export function wireVoiceRepeat(options: VoiceRepeatOptions): () => void {
     }
     const { turnId, text, userId } = payload;
     // Quien lo pidió ya enseña que va a hablar: si no sale voz, se le dice.
-    const noVoice = (): Promise<void> => bus.emit('tts:audio-ended', { userId });
+    const noVoice = (): Promise<void> => bus.emit('tts:audio-ended', { userId, turnId });
 
     // Sin esperar: el turno puede tener otros delante.
     void turns.enqueue({
@@ -75,6 +75,7 @@ export function wireVoiceRepeat(options: VoiceRepeatOptions): () => void {
         }
         const { emotion } = entry.metadata ?? {};
         const turnUsage = usage?.forTurn('user');
+        let sounded = false;
         const speaking = dispatchTTS(
           bus,
           turnUsage?.meterTTS(tts) ?? tts,
@@ -85,11 +86,17 @@ export function wireVoiceRepeat(options: VoiceRepeatOptions): () => void {
           turnId,
           simulationSpeed,
           logger,
-          undefined,
+          () => {
+            sounded = true;
+          },
           mute,
         );
-        await (turnUsage === undefined ? speaking : speaking.finally(turnUsage.finish));
-        return signals.cancelled.aborted ? 'cancelled' : 'replied';
+        const muted = await (turnUsage === undefined
+          ? speaking
+          : speaking.finally(turnUsage.finish));
+        if (signals.cancelled.aborted) return 'cancelled';
+        if (muted) return 'silent';
+        return sounded ? 'replied' : 'failed';
       },
     });
   });

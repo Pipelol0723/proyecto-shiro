@@ -139,7 +139,7 @@ describe('wireVoiceRepeat', () => {
 
     expect(ctx.synthesize).not.toHaveBeenCalled();
     expect(ctx.audios).toEqual([]);
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1', turnId: 'r1' }]);
     expect(ctx.ended).toMatchObject([{ outcome: 'silent' }]);
   });
 
@@ -186,7 +186,24 @@ describe('wireVoiceRepeat', () => {
     await owner;
 
     expect(ctx.audios).toEqual([]);
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1', turnId: 'r1' }]);
+    // No llegó a decirse nada: no es una respuesta.
+    expect(ctx.ended).toMatchObject([
+      { turnId: 'r1', outcome: 'silent' },
+      { turnId: 't1', outcome: 'replied' },
+    ]);
+  });
+
+  it('si ninguna voz funciona, el turno falla y el cliente deja de esperarla', async () => {
+    const ctx = setup();
+    ctx.stores.private.saved.push(said());
+    ctx.synthesize.mockRejectedValue(new Error('sin red'));
+
+    await ctx.repeat();
+    await ctx.settled();
+
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1', turnId: 'r1' }]);
+    expect(ctx.ended).toMatchObject([{ turnId: 'r1', outcome: 'failed' }]);
   });
 
   it('si la memoria no se puede leer, no se queda esperando', async () => {
@@ -196,7 +213,7 @@ describe('wireVoiceRepeat', () => {
     await ctx.repeat();
     await ctx.settled();
 
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1', turnId: 'r1' }]);
   });
 
   it.each([

@@ -14,7 +14,7 @@ export type TurnOrigin = 'user' | 'shiro' | 'system';
 
 /**
  * Cómo acaba un turno: con respuesta (`replied`), en silencio porque Shiro
- * decidió callar (`silent`), con la frase de error (`failed`) o parado antes
+ * decidió callar (`silent`), sin respuesta por un fallo (`failed`) o parado antes
  * de entregar nada (`cancelled`).
  */
 export type TurnOutcome = 'replied' | 'silent' | 'failed' | 'cancelled';

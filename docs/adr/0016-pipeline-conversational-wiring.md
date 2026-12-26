@@ -273,5 +273,6 @@ Hasta ahora, si fallaban los dos modelos, el servidor entregaba una frase fija (
 - **`turn:measured` se mantiene**, sin `tier` y sin la etapa de la voz: dice cuánto se tardó en fallar.
 - **`fallback` sigue en `llm:responded`**, solo para el texto fijo de un recordatorio cuyo modelo falla ([ADR 0036](0036-turnos-propios-e-iniciativa.md) §6). Ese sí se dice: el dueño lo pidió para esa hora.
 - **Lo que no cambia:** si falla la nube y contesta el modelo local, el turno es una respuesta normal con un `llm:failed` delante.
+- **Un cliente que vuelve tras un corte sabe cómo quedó su mensaje.** `memory:snapshot` dice qué turnos del dueño siguen sin acabar (`pendingTurnIds`), y la respuesta se guarda con el `turnId` del mensaje al que contesta. Sin eso, un turno que falló en la nube y contestó el modelo local durante el corte parecía perdido, y el cliente ofrecía mandarlo otra vez.
 
 **Lo que se pierde.** Si no estás mirando la pantalla, un fallo ya no se oye. Se acepta: la frase no decía qué había pasado ni qué hacer, y a quien habla con Shiro sin mirar el silencio le dice lo mismo.

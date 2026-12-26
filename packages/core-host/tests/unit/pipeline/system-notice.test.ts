@@ -218,7 +218,7 @@ describe('aviso del sistema — el dueño manda un mensaje (ADR 0036 §1)', () =
     expect(ctx.responded).toHaveLength(1);
     expect(ctx.audios).toEqual([]);
     // Sin audio, el cliente deja de esperar la voz con este aviso.
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1', turnId: ctx.accepted[0]?.turnId }]);
     expect(ctx.ended[0]).toMatchObject({ origin: 'system', outcome: 'replied' });
   });
 });

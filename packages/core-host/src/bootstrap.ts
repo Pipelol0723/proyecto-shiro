@@ -434,6 +434,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       await bus.emit('memory:snapshot', {
         entries: toSnapshotEntries(entries),
         scope,
+        // Se leen al mandarlo: el `turn:ended` de cada uno sale después.
+        pendingTurnIds: turns.pendingOwnerTurns(),
         userId: snapshotUserId,
       });
     } catch (err) {
