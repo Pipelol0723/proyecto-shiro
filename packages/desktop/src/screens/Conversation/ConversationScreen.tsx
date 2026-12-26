@@ -25,6 +25,7 @@ import { useAudio } from '../../audio/use-audio';
 import { ChatPanel } from './ChatPanel';
 import { CircuitLine } from './CircuitLine';
 import { Composer } from './Composer';
+import { NO_DRAFTS, type Drafts } from './drafts';
 import { Notice } from './Notice';
 import { StageWords } from './StageWords';
 import { FailureRow, VoiceCutRow, type ThreadActions } from './ThreadRows';
@@ -55,7 +56,7 @@ export interface ConversationScreenProps {
   /** Lleva a donde se ponen las claves. */
   onCheckKey?: () => void;
   /** Dónde se guarda lo que hay a medio escribir mientras se mira otra pantalla. */
-  savedDraft?: MutableRefObject<string>;
+  savedDrafts?: MutableRefObject<Drafts>;
 }
 
 export function ConversationScreen({
@@ -63,15 +64,22 @@ export function ConversationScreen({
   wakeUp = AWAKE,
   onOpenSystem,
   onCheckKey,
-  savedDraft,
+  savedDrafts,
 }: ConversationScreenProps = {}): JSX.Element {
   const bus = useBus();
   const [state, dispatch] = useCompanion();
   // Sin conexión abierta no se puede escribir ni hablar (P-07a, R-068).
   const connected = useConnectionState() === 'open';
-  const [draft, setDraft] = useState(savedDraft?.current ?? '');
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
+  // Con un modo público puesto, lo que se escribía en privado se guarda: ni se
+  // ve ni se manda. Vuelve con el modo.
+  const scope = state.activity?.scope ?? 'private';
+  const [drafts, setDrafts] = useState(savedDrafts?.current ?? NO_DRAFTS);
+  const draft = drafts[scope];
+  const setDraft = (text: string): void => {
+    setDrafts((all) => ({ ...all, [scope]: text }));
+  };
+  const lastDrafts = useRef({ drafts, draft });
+  lastDrafts.current = { drafts, draft };
   // En una ventana estrecha el historial empieza plegado; cada ancho recuerda
   // lo suyo.
   const width = useNarrowWindow() ? 'narrow' : 'wide';
@@ -98,10 +106,11 @@ export function ConversationScreen({
   }, [composing, onComposingChange]);
   useEffect(() => {
     return () => {
-      if (savedDraft !== undefined) savedDraft.current = draftRef.current;
-      onComposingChange?.(savedDraft !== undefined && draftRef.current.trim().length > 0);
+      const last = lastDrafts.current;
+      if (savedDrafts !== undefined) savedDrafts.current = last.drafts;
+      onComposingChange?.(savedDrafts !== undefined && last.draft.trim().length > 0);
     };
-  }, [savedDraft, onComposingChange]);
+  }, [savedDrafts, onComposingChange]);
   useEffect(() => {
     return () => {
       // Al salir se desmonta el micro y su dictado se corta sin transcripción:
@@ -256,12 +265,17 @@ export function ConversationScreen({
     unheard: state.unheard,
     hasHistory: state.history.length > 0,
   });
-  const { history, pendingTurnIds, subtitle } = state;
+  const { history, pendingTurnIds, interruptedTurnIds, subtitle } = state;
+  // De un turno que un corte dejó a medias tampoco se sabe aún cómo acaba.
+  const unsettled = useMemo(
+    () => [...pendingTurnIds, ...interruptedTurnIds],
+    [pendingTurnIds, interruptedTurnIds],
+  );
   const lastMessage = history.at(-1);
   // Lo último que salió mal, hasta que se empieza otro turno. No depende del día.
-  const tail = state.listening
-    ? undefined
-    : threadTail({ history, pendingTurnIds, subtitle, today: '' });
+  const tail = threadTail({ history, pendingTurnIds: unsettled, subtitle, today: '' });
+  // Mientras se dicta, bajo Shiro va lo que va entendiendo.
+  const shownTail = chatOpen || state.listening ? undefined : tail;
 
   // Whisper ha vuelto: el aviso de que no contestaba ya no es verdad. Solo si
   // consta que estuvo caído; otros fallos suyos no se arreglan así.
@@ -322,8 +336,8 @@ export function ConversationScreen({
           {tail !== undefined && announceTail(tail)}
         </div>
         <div className={styles.notices}>
-          {!chatOpen && tail?.kind === 'failure' && <FailureRow item={tail} actions={actions} />}
-          {!chatOpen && tail?.kind === 'voice-cut' && <VoiceCutRow item={tail} actions={actions} />}
+          {shownTail?.kind === 'failure' && <FailureRow item={shownTail} actions={actions} />}
+          {shownTail?.kind === 'voice-cut' && <VoiceCutRow item={shownTail} actions={actions} />}
           {ptt.state === 'error' && ptt.error !== null ? (
             <Notice role="alert" action={ptt.whisperFailed ? openSystem : undefined}>
               {ptt.error}
@@ -367,9 +381,11 @@ export function ConversationScreen({
         />
       </section>
 
+      {/* Otro historial es otro panel: se abre por el final y sin nada a medias. */}
       <ChatPanel
+        key={state.historyScope}
         history={history}
-        pendingTurnIds={pendingTurnIds}
+        pendingTurnIds={unsettled}
         subtitle={subtitle}
         open={chatOpen}
         onToggle={toggleChat}

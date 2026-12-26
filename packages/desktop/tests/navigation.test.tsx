@@ -168,6 +168,35 @@ describe('Navegación', () => {
     expect(field().value).toBe('');
   });
 
+  it('lo que hay a medio escribir en privado no se ve con un modo público, y vuelve al quitarlo', async () => {
+    const bus = makeBus();
+    render(<App bus={bus} />);
+    const field = (): HTMLTextAreaElement => screen.getByRole('textbox');
+    const write = (value: string): void => {
+      fireEvent.change(field(), { target: { value } });
+    };
+    const mode = (activity: 'streaming' | 'none'): Promise<void> =>
+      serverSays(bus, 'presence:changed', {
+        state: 'awake',
+        reason: 'asked',
+        activity,
+        scope: activity === 'none' ? 'private' : 'public',
+        userId: 'me',
+      });
+    write('es privado');
+    await mode('streaming');
+    expect(field().value).toBe('');
+    write('hola, chat');
+
+    // También si el modo cambia mirando otra pantalla.
+    go('Sistema');
+    await mode('none');
+    go('Conversación');
+    expect(field().value).toBe('es privado');
+    await mode('streaming');
+    expect(field().value).toBe('hola, chat');
+  });
+
   it('«Revisar la clave», en un turno que falló, lleva a Sistema → Claves', async () => {
     const bus = makeBus();
     render(<App bus={bus} />);

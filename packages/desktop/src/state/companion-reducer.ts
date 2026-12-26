@@ -64,7 +64,7 @@ export interface CompanionMessage {
   failures?: TurnFailure[];
   /**
    * Solo en mensajes de Shiro: se cayó la conexión mientras lo decía. Se quita
-   * al volver a decirlo.
+   * cuando vuelve a sonar.
    */
   voiceCut?: true;
 }
@@ -88,6 +88,11 @@ export interface CompanionState {
   /** ¿El router/LLM está procesando? */
   thinking: boolean;
   pendingTurnIds: string[];
+  /**
+   * Turnos que estaban a medias al caerse la conexión. No se sabe cómo
+   * acabaron hasta que el servidor lo cuenta al volver (`memory:snapshot`).
+   */
+  interruptedTurnIds: string[];
   speakingTurnId: string | null;
   speakingAudioId: string | null;
   /** Un cliente silenciado puede anunciar el fin dentro de la entrega de `tts:audio`. */
@@ -145,6 +150,7 @@ export const INITIAL_STATE: CompanionState = {
   listening: false,
   thinking: false,
   pendingTurnIds: [],
+  interruptedTurnIds: [],
   speakingTurnId: null,
   speakingAudioId: null,
   earlyAudioEndId: null,
@@ -187,7 +193,8 @@ export type CompanionAction =
   /** El dueño quiere oír otra vez un mensaje de Shiro. */
   | { type: 'VOICE_REPEATED'; turnId: string; text: string }
   | { type: 'AUDIO_READY'; turnId: string; audioId: string }
-  | { type: 'SPEAK_END'; audioId?: string }
+  /** Con `turnId` y sin audio: ese turno se quedó sin voz. */
+  | { type: 'SPEAK_END'; audioId?: string; turnId?: string }
   | { type: 'LISTEN_END' }
   | { type: 'CONNECTION_LOST' }
   | { type: 'VOICE_CUT' }
@@ -197,8 +204,16 @@ export type CompanionAction =
   | { type: 'SENSE_CHANGED'; report: SenseReport }
   | { type: 'LIVE_CHANGED'; report: LiveReport }
   | { type: 'ACTIVITY_CHANGED'; mode: ActivityMode | null; scope: MemoryScope }
-  /** `scope` falta si lo manda un servidor anterior a los dos almacenes. */
-  | { type: 'HYDRATE_FROM_MEMORY'; entries: MemoryEntry[]; scope?: MemoryScope }
+  /**
+   * `scope` falta si lo manda un servidor anterior a los dos almacenes.
+   * `pendingTurnIds`: los turnos del dueño que siguen en marcha.
+   */
+  | {
+      type: 'HYDRATE_FROM_MEMORY';
+      entries: MemoryEntry[];
+      scope?: MemoryScope;
+      pendingTurnIds?: string[];
+    }
   /** Este cliente mandó la confirmación de un borrado de memoria. */
   | { type: 'MEMORY_CLEAR_SENT' }
   /** El servidor rechazó el borrado sin tocar nada. */
@@ -231,6 +246,9 @@ function entryToMessage(entry: MemoryEntry): CompanionMessage {
     }
     if (typeof meta.latencyMs === 'number') {
       message.latencyMs = meta.latencyMs;
+    }
+    if (typeof meta.turnId === 'string') {
+      message.turnId = meta.turnId;
     }
     if (meta.origin === 'shiro') {
       message.origin = 'shiro';
@@ -292,12 +310,47 @@ const isAsked =
   (message: CompanionMessage): boolean =>
     message.role === 'user' && message.turnId === turnId;
 
+const isReplyTo =
+  (turnId: string) =>
+  (message: CompanionMessage): boolean =>
+    message.role === 'shiro' && message.turnId === turnId;
+
+/** Un turno que falló sin que nadie dijera por qué. */
+const UNEXPLAINED: TurnFailure = { reason: 'unknown', tier: 'local' };
+
 const withAction =
   (report: ToolReport, timestamp: string) =>
   (message: CompanionMessage): CompanionMessage => ({
     ...message,
     actions: [...(message.actions ?? []), { ...report, timestamp }],
   });
+
+/**
+ * Cómo acabaron los turnos que un corte dejó a medias. Lo que hizo Shiro y lo
+ * que contestó salen de la memoria; los fallos, que no se guardan, son los que
+ * ya sabía este cliente.
+ */
+function catchUp(
+  history: CompanionMessage[],
+  interrupted: readonly string[],
+  saved: readonly CompanionMessage[],
+  running: readonly string[],
+): CompanionMessage[] {
+  let caughtUp = history;
+  for (const turnId of interrupted) {
+    // Pudo llegar en directo, justo antes que la instantánea.
+    const reply = caughtUp.some(isReplyTo(turnId)) ? undefined : saved.find(isReplyTo(turnId));
+    if (reply !== undefined) caughtUp = [...caughtUp, reply];
+    const actions = saved.find(isAsked(turnId))?.actions ?? [];
+    const lost = !running.includes(turnId) && !caughtUp.some(isReplyTo(turnId));
+    caughtUp = updateLast(caughtUp, isAsked(turnId), (message) => ({
+      ...message,
+      ...(actions.length > (message.actions?.length ?? 0) && { actions }),
+      ...(lost && message.failures === undefined && { failures: [UNEXPLAINED] }),
+    }));
+  }
+  return caughtUp;
+}
 
 function endSpeech(state: CompanionState): CompanionState {
   return {
@@ -376,9 +429,7 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         history:
           action.outcome === 'failed'
             ? updateLast(state.history, isAsked(action.turnId), (message) =>
-                message.failures === undefined
-                  ? { ...message, failures: [{ reason: 'unknown', tier: 'local' }] }
-                  : message,
+                message.failures === undefined ? { ...message, failures: [UNEXPLAINED] } : message,
               )
             : state.history,
         thinking: !state.speaking && pendingTurnIds.length > 0,
@@ -464,19 +515,25 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         speakingAudioId: null,
         earlyAudioEndId: null,
         subtitle: action.text,
-        history: updateLast(
-          state.history,
-          ({ role, text }) => role === 'shiro' && text === action.text,
-          ({ voiceCut: _cut, ...message }) => message,
-        ),
       };
 
     case 'AUDIO_READY':
       if (action.turnId !== state.speakingTurnId) return state;
       if (action.audioId === state.earlyAudioEndId) return endSpeech(state);
-      return { ...state, speakingAudioId: action.audioId, earlyAudioEndId: null };
+      return {
+        ...state,
+        speakingAudioId: action.audioId,
+        earlyAudioEndId: null,
+        // Si era lo que se quedó a medias, ya se está oyendo entero.
+        history: updateLast(
+          state.history,
+          ({ role, text }) => role === 'shiro' && text === state.subtitle,
+          ({ voiceCut: _cut, ...message }) => message,
+        ),
+      };
 
     case 'SPEAK_END':
+      if (action.turnId !== undefined && action.turnId !== state.speakingTurnId) return state;
       if (action.audioId !== undefined && action.audioId !== state.speakingAudioId) {
         return state.speaking && state.speakingAudioId === null
           ? { ...state, earlyAudioEndId: action.audioId }
@@ -490,12 +547,13 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       return { ...state, listening: false, sttLive: '' };
 
     case 'CONNECTION_LOST':
-      // Se cayó el bus: la respuesta en curso no va a llegar (R-068, R-082).
+      // Se cayó el bus: la respuesta en curso ya no llega sola (R-068, R-082).
       // Se apagan los indicadores de turno pero se conserva el historial.
       return {
         ...state,
         thinking: false,
         pendingTurnIds: [],
+        interruptedTurnIds: [...state.interruptedTurnIds, ...state.pendingTurnIds],
         speakingTurnId: null,
         speakingAudioId: null,
         earlyAudioEndId: null,
@@ -577,21 +635,30 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       }
       // Tras un cambio de ámbito, el historial del nuevo sustituye al que hay.
       const otherScope = action.scope !== undefined && action.scope !== state.historyScope;
-      // Idempotente: solo aplicamos el snapshot si el historial está
-      // vacío. Si el cliente ya tenía turnos en esta sesión (porque ya
-      // se hidrató o porque el usuario habló), ignoramos snapshots
-      // posteriores para no duplicar. RESET vuelve a habilitar la
-      // hidratación.
+      // Si el cliente ya tiene turnos en esta sesión (porque ya se hidrató
+      // o porque el usuario habló), de la instantánea solo toma cómo
+      // acabaron los que dejó a medias un corte: lo demás se duplicaría.
+      // RESET vuelve a habilitar la hidratación.
       //
       // La excepción: se mandó un borrado y su respuesta no llegó (se cayó
       // la conexión). El chat no sabe qué se borró; la instantánea de la
       // reconexión sí, y manda ella.
-      if (state.history.length > 0 && !state.memoryClearUnconfirmed && !otherScope) return state;
+      const keepsHistory = state.history.length > 0 && !state.memoryClearUnconfirmed && !otherScope;
+      const saved = toHistory(action.entries);
+      const running = action.pendingTurnIds ?? state.pendingTurnIds;
+      const history = keepsHistory
+        ? catchUp(state.history, state.interruptedTurnIds, saved, running)
+        : saved;
+      // Para el servidor un turno acaba con la voz; aquí, con la respuesta.
+      const pendingTurnIds = running.filter((turnId) => !history.some(isReplyTo(turnId)));
       return {
         ...state,
-        history: toHistory(action.entries),
+        history,
         historyScope: action.scope ?? state.historyScope,
         memoryClearUnconfirmed: false,
+        pendingTurnIds,
+        interruptedTurnIds: [],
+        thinking: !state.speaking && pendingTurnIds.length > 0,
       };
     }
 

@@ -32,6 +32,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { readFlag, writeFlag } from './layout/stored-flag';
 import { Sidebar, Header, type ScreenId, type ShiroTabId, type SystemTabId } from './layout';
 import { ConversationScreen, ShiroScreen, SystemScreen } from './screens';
+import { NO_DRAFTS } from './screens/Conversation/drafts';
 import { UpdateBanner } from './updater/UpdateBanner';
 import { ToolApprovalModal } from './components/ToolApproval';
 import { SelfDevStatus } from './components/SelfDev';
@@ -151,7 +152,7 @@ function AppShell({
   const [menuHidden, setMenuHidden] = useState(() => readFlag('menu-hidden', false));
   // Lo que hay a medio escribir sobrevive al cambio de pantalla, no a cerrar la
   // app: puede ser privado, así que no va al disco.
-  const savedDraft = useRef('');
+  const savedDrafts = useRef(NO_DRAFTS);
   const wakeUp = useWakeUp();
 
   function toggleMenu(): void {
@@ -192,7 +193,7 @@ function AppShell({
                 setSystemTab('keys');
                 setScreen('system');
               }}
-              savedDraft={savedDraft}
+              savedDrafts={savedDrafts}
             />
           )}
           {screen === 'shiro' && <ShiroScreen tab={shiroTab} onTabChange={setShiroTab} />}

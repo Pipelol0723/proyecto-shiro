@@ -228,8 +228,8 @@ acciones cuando el usuario actúa:
 | (cliente origina)       | `bus.emit('tts:audio-started')` cuando la voz empieza a sonar                                                                             | `tts:audio-started`     |
 | (sin acción)            | `bus.on('tts:audio')` → `useTtsPlayback` hace fetch + reproduce el blob                                                                   | `tts:audio`             |
 | (cliente origina)       | `bus.emit('tts:cancel')` cuando el usuario interrumpe a Shiro mid-speech                                                                  | `tts:cancel`            |
-| `SPEAK_END`             | `bus.on('tts:audio-ended')` — emitido por el cliente al `ended` del audio                                                                 | `tts:audio-ended`       |
-| `HYDRATE_FROM_MEMORY`   | `bus.on('memory:snapshot')` — server empuja al conectar y al cambiar de ámbito                                                            | `memory:snapshot`       |
+| `SPEAK_END`             | `bus.on('tts:audio-ended')` — el audio acabó (lo dice el cliente) o ese turno se quedó sin voz (lo dice el server)                        | `tts:audio-ended`       |
+| `HYDRATE_FROM_MEMORY`   | `bus.on('memory:snapshot')` — al conectar y al cambiar de ámbito; dice además cómo acabó lo que un corte dejó a medias                    | `memory:snapshot`       |
 | `ACTIVITY_CHANGED`      | `bus.on('presence:changed')` — el modo de actividad y su ámbito; al pasar a público el chat se vacía y la voz se calla                    | `presence:changed`      |
 | `MEMORY_CLEARED`        | `bus.on('memory:cleared')` — el dueño borró memoria: el chat pierde lo mismo                                                              | `memory:cleared`        |
 | `MEMORY_CLEAR_SENT`     | `bus.on('memory:clear')` — este cliente confirmó un borrado; si la respuesta se pierde, la instantánea de la reconexión sustituye al chat | `memory:clear`          |

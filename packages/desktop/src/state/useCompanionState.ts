@@ -28,7 +28,8 @@
  *   presence:changed → ACTIVITY_CHANGED (modo de actividad y ámbito del servidor)
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar y al
- *                      cambiar de ámbito)
+ *                      cambiar de ámbito, y dice cómo acabó lo que un corte
+ *                      dejó a medias)
  *   memory:cleared   → MEMORY_CLEARED (el dueño borró memoria: el chat pierde lo mismo)
  *   memory:clear     → MEMORY_CLEAR_SENT (lo emite este cliente al confirmar; si la
  *                      respuesta se pierde, la instantánea de la reconexión manda)
@@ -205,10 +206,14 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
 
   useBusEvent('memory:snapshot', (p) => {
     const scope: unknown = p.scope;
+    const pending: unknown = p.pendingTurnIds;
     dispatch({
       type: 'HYDRATE_FROM_MEMORY',
       entries: p.entries,
       ...(isMemoryScope(scope) ? { scope } : {}),
+      ...(Array.isArray(pending)
+        ? { pendingTurnIds: pending.filter((id): id is string => typeof id === 'string') }
+        : {}),
     });
   });
 

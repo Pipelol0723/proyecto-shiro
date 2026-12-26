@@ -571,9 +571,25 @@ describe('useCompanionState — lo que cuelga de un mensaje (RD-4)', () => {
     const { bus, state } = await asked();
     await act(() => bus.emit('tts:repeat', { turnId: 'r1', text: 'Tres cosas.', userId: 'me' }));
     expect(state()).toMatchObject({ speaking: true, subtitle: 'Tres cosas.' });
-    // Si no hay voz que dar, el servidor lo dice y deja de esperar.
-    await act(() => bus.emit('tts:audio-ended', { userId: 'me' }));
+    // El de otro turno sin voz no la calla; el suyo, sí.
+    await act(() => bus.emit('tts:audio-ended', { userId: 'me', turnId: 'otro' }));
+    expect(state().speaking).toBe(true);
+    await act(() => bus.emit('tts:audio-ended', { userId: 'me', turnId: 'r1' }));
     expect(state().speaking).toBe(false);
+  });
+
+  it('del historial toma los turnos en marcha, si los entiende', async () => {
+    const bus = makeBus();
+    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
+    const snapshot = { entries: [], userId: 'me' };
+    await act(async () => {
+      await bus.emit('memory:snapshot', { ...snapshot, pendingTurnIds: ['t1'] });
+      await bus.emit('memory:snapshot', {
+        ...snapshot,
+        pendingTurnIds: 'todos',
+      } as unknown as EventMap['memory:snapshot']);
+    });
+    expect(result.current[0]).toMatchObject({ thinking: true, pendingTurnIds: ['t1'] });
   });
 });
 

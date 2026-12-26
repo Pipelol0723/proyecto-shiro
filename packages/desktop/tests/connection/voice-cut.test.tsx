@@ -205,7 +205,7 @@ describe('caída de conexión mientras Shiro habla', () => {
     expect(document.querySelector('[data-announcer]')?.textContent).toBe('');
   });
 
-  it('se puede repetir en voz desde la propia fila, y entonces se va', async () => {
+  it('se puede repetir en voz desde la propia fila, que se va cuando suena', async () => {
     const { bus, source, speak } = setup();
     await speak();
     act(() => {
@@ -221,15 +221,25 @@ describe('caída de conexión mientras Shiro habla', () => {
       source.set('open');
     });
 
-    const asked = vi.fn();
+    const asked = vi.fn<(payload: EventMap['tts:repeat']) => void>();
     bus.on('tts:repeat', asked);
     await act(async () => {
       fireEvent.click(repeat());
       await Promise.resolve();
     });
     expect(asked).toHaveBeenCalledWith(expect.objectContaining({ text: 'hola' }));
-    expect(screen.queryByText(NOTICE)).toBeNull();
     expect(screen.getByText('Hablando')).toBeTruthy();
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+    await act(() =>
+      bus.emit('tts:audio', {
+        turnId: asked.mock.calls[0]?.[0].turnId ?? '',
+        audioId: 'a2',
+        url: '/audio/a2.mp3',
+        mimeType: 'audio/mpeg',
+        userId: 'me',
+      }),
+    );
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 
   it('el corte no emite tts:audio-ended ni vuelve a cortar al reconectar', async () => {

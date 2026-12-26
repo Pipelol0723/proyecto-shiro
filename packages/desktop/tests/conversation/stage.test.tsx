@@ -97,11 +97,17 @@ function mount(props: ScreenProps = {}, connection: TransportState = 'open') {
   });
   const sent = vi.fn();
   bus.on('user:message', sent);
+  let onConnection: ((state: TransportState) => void) | undefined;
+  const source = {
+    getState: () => connection,
+    onStateChange: (listener: (state: TransportState) => void) => {
+      onConnection = listener;
+      return () => undefined;
+    },
+  };
   const tree = (): JSX.Element => (
     <BusProvider bus={bus}>
-      <ConnectionProvider
-        source={{ getState: () => connection, onStateChange: () => () => undefined }}
-      >
+      <ConnectionProvider source={source}>
         <CompanionProvider>
           <AudioProvider>
             <ConversationScreen wakeUp={AWAKE} {...props} />
@@ -115,6 +121,10 @@ function mount(props: ScreenProps = {}, connection: TransportState = 'open') {
     bus,
     sent,
     unmount,
+    connection: (state: TransportState) => {
+      connection = state;
+      act(() => onConnection?.(state));
+    },
     again: () => {
       rerender(tree());
     },
@@ -508,6 +518,7 @@ describe('el historial en una ventana estrecha', () => {
 describe('un turno que falla', () => {
   const noKey = { ...user, turnId: 't1', reason: 'missing-key', tier: 'cloud' } as const;
   const ollamaDown = { ...user, turnId: 't1', reason: 'unavailable', tier: 'local' } as const;
+  const at = '2026-12-25T20:00:00.000Z';
   const thread = (): HTMLElement => screen.getByRole('log');
   const stage = (): HTMLElement => screen.getByRole('region', { name: 'Escenario' });
   /** Lo que oye quien usa un lector de pantalla. */
@@ -556,6 +567,46 @@ describe('un turno que falla', () => {
     expect(again.messageId).not.toBe('m1');
     expect(screen.getByText('No pude responder')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('volver a pulsar el micro no hace que un lector de pantalla lo oiga otra vez', async () => {
+    narrow = true;
+    const { bus } = mount();
+    await fail(bus);
+    await act(() => bus.emit('stt:listening', { userId: 'me' }));
+    expect(announced()).toMatch(/^No pude responder\./);
+    // A la vista sí se quita: ahora toca lo que se está dictando.
+    expect(within(stage()).queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('tras un corte, no se da por perdido hasta saber cómo acabó', async () => {
+    const { bus, connection } = mount();
+    await ask(bus);
+    await act(() => bus.emit('llm:failed', noKey));
+    connection('closed');
+    connection('open');
+    expect(within(thread()).queryByText('No pude responder')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+
+    await act(() =>
+      bus.emit('memory:snapshot', {
+        userId: 'me',
+        pendingTurnIds: [],
+        entries: [
+          { id: 't1', role: 'user', text: '¿Qué quedó pendiente?', timestamp: at, userId: 'me' },
+          {
+            id: 'r1',
+            role: 'assistant',
+            text: 'Tres cosas.',
+            timestamp: at,
+            userId: 'me',
+            metadata: { turnId: 't1', tier: 'local' },
+          },
+        ],
+      }),
+    );
+    expect(within(thread()).getByText('Contesté con el modelo local')).toBeDefined();
+    expect(within(thread()).getByText('Tres cosas.')).toBeDefined();
   });
 
   it('«Revisar la clave» solo sale si es eso lo que falla', async () => {
@@ -616,6 +667,36 @@ describe('repetir en voz', () => {
     expect(repeat().disabled).toBe(true);
     expect(repeat().title).toBe('Estoy silenciada en este dispositivo.');
   });
+});
+
+it('al cambiar de historial, el nuevo se abre por el final y no donde se leía el otro', async () => {
+  const { bus } = mount();
+  const show = (scope: 'public' | 'private', text: string): Promise<void> =>
+    act(async () => {
+      await bus.emit('presence:changed', {
+        state: 'awake',
+        reason: 'asked',
+        activity: scope === 'public' ? 'streaming' : 'none',
+        scope,
+        userId: 'me',
+      });
+      await bus.emit('memory:snapshot', {
+        userId: 'me',
+        scope,
+        entries: [
+          { id: text, role: 'user', text, timestamp: '2026-12-25T20:00:00.000Z', userId: 'me' },
+        ],
+      });
+    });
+  await show('public', 'hola, chat');
+  const log = screen.getByRole('log');
+  Object.defineProperties(log, { scrollHeight: { value: 900 }, clientHeight: { value: 100 } });
+  fireEvent.scroll(log);
+  expect(screen.getByRole('button', { name: 'Ir al último' })).toBeDefined();
+
+  await show('private', 'esto es privado');
+  expect(screen.getByText('esto es privado')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Ir al último' })).toBeNull();
 });
 
 describe('en la app', () => {

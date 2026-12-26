@@ -390,8 +390,7 @@ describe('companionReducer', () => {
         type: 'HYDRATE_FROM_MEMORY',
         entries,
       });
-      expect(result).toBe(stateConHistorial); // misma referencia, no toca nada
-      expect(result.history).toHaveLength(1);
+      expect(result.history).toBe(stateConHistorial.history);
     });
 
     it('acepta entries vacío sin tocar el state', () => {
@@ -562,7 +561,7 @@ describe('companionReducer', () => {
         entries: [entry('2', 'Otra cosa')],
         scope: 'public',
       });
-      expect(again).toBe(result);
+      expect(again.history).toBe(result.history);
     });
 
     it('al volver a privado, el historial privado sustituye a lo público', () => {
@@ -833,22 +832,153 @@ describe('companionReducer — lo que cuelga de un mensaje (RD-4)', () => {
     expect(state.history.map(({ voiceCut }) => voiceCut)).toEqual([true, undefined]);
   });
 
-  it('repetir en voz vuelve a hablar con ese texto y quita la marca de cortada', () => {
+  it('repetir en voz vuelve a hablar con ese texto, y la marca de cortada se va con la voz', () => {
     const cut = run([reply(), { type: 'VOICE_CUT' }, { type: 'CONNECTION_LOST' }]);
     const again = run([{ type: 'VOICE_REPEATED', turnId: 'r1', text: 'respondo' }], cut);
     expect(again).toMatchObject({ speaking: true, speakingTurnId: 'r1', subtitle: 'respondo' });
     expect(again.history).toHaveLength(1);
-    expect(again.history[0]).not.toHaveProperty('voiceCut');
+    // Pedirlo no es oírlo: si no hay voz, sigue a medias.
+    expect(again.history[0]?.voiceCut).toBe(true);
+    const voiceless = run([{ type: 'SPEAK_END', turnId: 'r1' }], again);
+    expect(voiceless.speaking).toBe(false);
+    expect(voiceless.history[0]?.voiceCut).toBe(true);
 
     // La voz que llega es la suya, y al acabar se calla.
-    const ended = run(
-      [
-        { type: 'AUDIO_READY', turnId: 'r1', audioId: 'a1' },
-        { type: 'SPEAK_END', audioId: 'a1' },
-      ],
-      again,
-    );
+    const heard = run([{ type: 'AUDIO_READY', turnId: 'r1', audioId: 'a1' }], again);
+    expect(heard.history[0]).not.toHaveProperty('voiceCut');
+    const ended = run([{ type: 'SPEAK_END', audioId: 'a1' }], heard);
     expect(ended).toMatchObject({ speaking: false, subtitle: '' });
+  });
+});
+
+describe('companionReducer — volver tras un corte (RD-4)', () => {
+  const at = '2026-12-25T20:00:00.000Z';
+  const run = (actions: CompanionAction[], state = baseState): CompanionState =>
+    actions.reduce(companionReducer, state);
+  const asked = (turnId: string, text = turnId): CompanionAction[] => [
+    { type: 'USER_SAID', text, userId: 'me', messageId: `m-${turnId}` },
+    { type: 'TURN_ACCEPTED', turnId, messageId: `m-${turnId}` },
+  ];
+  const entry = (over: Partial<MemoryEntry>): MemoryEntry => ({
+    id: 'x',
+    role: 'user',
+    text: 'hola',
+    timestamp: at,
+    userId: 'me',
+    ...over,
+  });
+  const question = (turnId: string): MemoryEntry => entry({ id: turnId, text: turnId });
+  const answer = (turnId: string, text = `a ${turnId}`): MemoryEntry =>
+    entry({ id: `r-${turnId}`, role: 'assistant', text, metadata: { tier: 'local', turnId } });
+  const action = (id: string): MemoryEntry =>
+    entry({
+      id,
+      role: 'tool',
+      text: '',
+      metadata: { kind: 'tool', toolId: 'fs:read', subject: id, ok: true, approved: null },
+    });
+  const back = (entries: MemoryEntry[], pendingTurnIds: string[] = []): CompanionAction => ({
+    type: 'HYDRATE_FROM_MEMORY',
+    entries,
+    pendingTurnIds,
+  });
+  const cut: CompanionAction = { type: 'CONNECTION_LOST' };
+  const cloudAuth = { reason: 'auth', tier: 'cloud' } as const;
+  const texts = (state: CompanionState): string[] => state.history.map(({ text }) => text);
+
+  it('hasta que el servidor lo cuente, no se sabe cómo acabó el turno', () => {
+    const state = run([...asked('t1'), cut]);
+    expect(state).toMatchObject({
+      thinking: false,
+      pendingTurnIds: [],
+      interruptedTurnIds: ['t1'],
+    });
+    // Otro corte antes de saberlo no lo olvida.
+    expect(run([cut], state).interruptedTurnIds).toEqual(['t1']);
+  });
+
+  it('si contestó durante el corte, la respuesta y lo que hizo aparecen, y el fallo se conserva', () => {
+    const state = run([
+      ...asked('t1'),
+      { type: 'TURN_FAILED', turnId: 't1', ...cloudAuth },
+      cut,
+      back([question('t1'), action('a.txt'), answer('t1')]),
+    ]);
+    expect(texts(state)).toEqual(['t1', 'a t1']);
+    expect(state.history[0]).toMatchObject({
+      failures: [cloudAuth],
+      actions: [{ subject: 'a.txt' }],
+    });
+    expect(state.history[1]).toMatchObject({ role: 'shiro', turnId: 't1', tier: 'local' });
+    expect(state).toMatchObject({ interruptedTurnIds: [], thinking: false });
+  });
+
+  it('si sigue en marcha, vuelve a pensar y la respuesta entra como siempre', () => {
+    const state = run([...asked('t1'), cut, back([question('t1')], ['t1'])]);
+    expect(state).toMatchObject({
+      thinking: true,
+      pendingTurnIds: ['t1'],
+      interruptedTurnIds: [],
+    });
+    expect(state.history[0]).not.toHaveProperty('failures');
+  });
+
+  it('si ya no sigue y no hay respuesta, cuenta como fallido', () => {
+    const state = run([...asked('t1'), cut, back([question('t1')])]);
+    expect(state.history[0]?.failures).toEqual([{ reason: 'unknown', tier: 'local' }]);
+    // Si ya se sabía por qué, no se añade otro motivo.
+    const known = run([
+      ...asked('t1'),
+      { type: 'TURN_FAILED', turnId: 't1', ...cloudAuth },
+      cut,
+      back([question('t1')]),
+    ]);
+    expect(known.history[0]?.failures).toEqual([cloudAuth]);
+  });
+
+  it('una respuesta que llegó en directo antes que el historial no se repite', () => {
+    const state = run([
+      ...asked('t1'),
+      cut,
+      { type: 'SHIRO_REPLY', text: 'a t1', emotion: 'neutral', latencyMs: 1, turnId: 't1' },
+      // El servidor aún prepara la voz: para él, el turno sigue.
+      back([question('t1'), answer('t1')], ['t1']),
+    ]);
+    expect(texts(state)).toEqual(['t1', 'a t1']);
+    expect(state).toMatchObject({ speaking: true, thinking: false, pendingTurnIds: [] });
+  });
+
+  it('con dos turnos a medias, cada uno lo suyo', () => {
+    const state = run([
+      ...asked('t1'),
+      ...asked('t2'),
+      cut,
+      back([question('t1'), answer('t1'), question('t2')], ['t2']),
+    ]);
+    expect(texts(state)).toEqual(['t1', 't2', 'a t1']);
+    expect(state).toMatchObject({ thinking: true, pendingTurnIds: ['t2'] });
+  });
+
+  it('sin nada a medias, el historial que ya hay se queda como está', () => {
+    const state = run([
+      ...asked('t1'),
+      { type: 'TURN_ENDED', turnId: 't1', outcome: 'silent' },
+      cut,
+    ]);
+    expect(run([back([question('otro')])], state).history).toBe(state.history);
+  });
+
+  it('al abrir la app a mitad de un turno, lo sabe', () => {
+    expect(run([back([question('t1')], ['t1'])])).toMatchObject({
+      thinking: true,
+      pendingTurnIds: ['t1'],
+      history: [{ text: 't1', turnId: 't1' }],
+    });
+    // Con la respuesta ya dada, aunque la voz no haya salido, no.
+    expect(run([back([question('t1'), answer('t1')], ['t1'])])).toMatchObject({
+      thinking: false,
+      pendingTurnIds: [],
+    });
   });
 });
 
@@ -960,6 +1090,13 @@ describe('companionReducer — turnos y voz (ADR 0036)', () => {
 
     state = companionReducer(state, { type: 'SPEAK_END', audioId: 'a1' });
     expect(state.speaking).toBe(false);
+  });
+
+  it('un turno que se quedó sin voz no calla a otro que está sonando', () => {
+    let state = companionReducer(INITIAL_STATE, reply);
+    state = companionReducer(state, { type: 'AUDIO_READY', turnId: 't1', audioId: 'a1' });
+    expect(companionReducer(state, { type: 'SPEAK_END', turnId: 'otro' })).toBe(state);
+    expect(companionReducer(state, { type: 'SPEAK_END', turnId: 't1' }).speaking).toBe(false);
   });
 
   it('con un turno esperando, el fin de la voz vuelve a «pensando»', () => {
