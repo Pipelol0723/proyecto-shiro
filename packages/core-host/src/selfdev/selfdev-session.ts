@@ -255,7 +255,7 @@ export class SelfDevSession {
             sessionId,
             topic,
             branch,
-            `El eval no pasó tras ${String(this.maxFixIterations)} reintentos (${verify.failed ?? 'checks'} en rojo). Dejé la rama ${branch} en el worktree por si querés mirarla.`,
+            `El eval no pasó tras ${String(this.maxFixIterations)} reintentos (${verify.failed ?? 'checks'} en rojo). Dejé la rama ${branch} en el worktree por si quieres mirarla.`,
             log,
           );
           return;
@@ -291,7 +291,7 @@ export class SelfDevSession {
           sessionId,
           topic,
           branch,
-          `No aprobaste el PR. Dejé la rama ${branch} pusheada por si la querés revisar o abrir el PR a mano.`,
+          `No aprobaste el PR. Dejé la rama ${branch} pusheada por si la quieres revisar o abrir el PR a mano.`,
           log,
         );
         return;
@@ -323,7 +323,7 @@ export class SelfDevSession {
       });
       log.info(`sesión OK — PR: ${pr.url ?? branch}`);
       await this.announce(
-        `Listo, abrí el PR sobre "${topic}": ${pr.url ?? branch}. Cuando puedas, revisalo y mergealo vos.`,
+        `Listo, abrí el PR sobre "${topic}": ${pr.url ?? branch}. Cuando puedas, revísalo y fusiónalo tú.`,
         'divertida',
       );
       this.persist({ topic, ok: true, branch, prUrl: pr.url, summary: genSummary });
