@@ -26,6 +26,11 @@
   opacity: 0.7;
 }
 
+/* Una novedad. */
+.news {
+  background: var(--glow);
+}
+
 .busy,
 .brand {
   display: inline-flex;

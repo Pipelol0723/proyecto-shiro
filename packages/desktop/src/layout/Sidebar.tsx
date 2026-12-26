@@ -8,7 +8,7 @@
  */
 
 import { IconChat, IconOverlay, IconShiro, IconSystem } from '../components/Icons';
-import { BrandMark } from '../components/Marks';
+import { BrandMark, NewsMark } from '../components/Marks';
 import { SCREENS, type ScreenId } from './types';
 import styles from './Sidebar.module.css';
 
@@ -25,9 +25,17 @@ export interface SidebarProps {
   onChange: (next: ScreenId) => void;
   hidden: boolean;
   onToggle: () => void;
+  /** «2 avisos», si los hay: se marca en Conversación cuando se mira otra cosa. */
+  notices?: string | undefined;
 }
 
-export function Sidebar({ active, onChange, hidden, onToggle }: SidebarProps): JSX.Element {
+export function Sidebar({
+  active,
+  onChange,
+  hidden,
+  onToggle,
+  notices,
+}: SidebarProps): JSX.Element {
   return (
     <div className={hidden ? styles.corner : styles.sidebar}>
       <button
@@ -44,17 +52,25 @@ export function Sidebar({ active, onChange, hidden, onToggle }: SidebarProps): J
         <nav className={styles.nav} aria-label="Secciones">
           {SCREENS.map((s) => {
             const Icon = ICONS[s.id];
+            const flagged = s.id === 'chat' && active !== 'chat' && notices !== undefined;
             return (
               <button
                 key={s.id}
                 type="button"
                 className={`${styles.item} ${active === s.id ? styles.active : ''}`}
                 aria-current={active === s.id ? 'page' : undefined}
+                aria-label={flagged ? `${s.label}, ${notices}` : undefined}
+                title={flagged ? notices : undefined}
                 onClick={() => {
                   onChange(s.id);
                 }}
               >
                 <Icon />
+                {flagged && (
+                  <span className={styles.flag}>
+                    <NewsMark />
+                  </span>
+                )}
                 <span className={styles.label}>{s.label}</span>
               </button>
             );

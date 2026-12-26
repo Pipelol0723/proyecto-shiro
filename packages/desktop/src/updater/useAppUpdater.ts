@@ -36,7 +36,9 @@ export interface AvailableUpdate {
 export interface UseAppUpdaterResult {
   phase: UpdaterPhase;
   update: AvailableUpdate | null;
-  /** Descarga, instala y reinicia. Solo válido en fase `available`. */
+  /** Lo que dijo el instalador al fallar, tal cual. */
+  failure: string | null;
+  /** Descarga, instala y reinicia. Vale en `available` y, para reintentar, en `error`. */
   install: () => void;
   /** Oculta el aviso de esta sesión (no vuelve a molestar hasta reabrir). */
   dismiss: () => void;
@@ -45,6 +47,7 @@ export interface UseAppUpdaterResult {
 export function useAppUpdater(): UseAppUpdaterResult {
   const [phase, setPhase] = useState<UpdaterPhase>(isTauri() ? 'checking' : 'unsupported');
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const updateRef = useRef<Update | null>(null);
 
   useEffect(() => {
@@ -67,8 +70,8 @@ export function useAppUpdater(): UseAppUpdaterResult {
         // no haya ningún release publicado (el feed `latest.json` da 404) o
         // que no haya red. En ambos casos no hay nada que el usuario pueda
         // "reintentar", así que resolvemos en silencio (`none`) en vez de
-        // alarmar con el banner rojo. El banner de error queda reservado a
-        // un fallo de instalación de una update que el usuario sí aceptó.
+        // alarmar. El aviso de error queda reservado a un fallo de
+        // instalación de una update que el usuario sí aceptó.
         if (cancelled) return;
         setPhase('none');
       }
@@ -82,6 +85,7 @@ export function useAppUpdater(): UseAppUpdaterResult {
     const found = updateRef.current;
     if (found === null) return;
     setPhase('downloading');
+    setFailure(null);
     void (async () => {
       try {
         await found.downloadAndInstall();
@@ -89,7 +93,8 @@ export function useAppUpdater(): UseAppUpdaterResult {
         // retorna (el proceso se reemplaza); el catch cubre el caso raro.
         const { relaunch } = await import('@tauri-apps/plugin-process');
         await relaunch();
-      } catch {
+      } catch (error) {
+        setFailure(error instanceof Error ? error.message : String(error));
         setPhase('error');
       }
     })();
@@ -99,5 +104,5 @@ export function useAppUpdater(): UseAppUpdaterResult {
     setPhase('none');
   }, []);
 
-  return { phase, update, install, dismiss };
+  return { phase, update, failure, install, dismiss };
 }

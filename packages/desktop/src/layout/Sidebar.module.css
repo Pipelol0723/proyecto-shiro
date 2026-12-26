@@ -49,6 +49,7 @@
 }
 
 .item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -75,6 +76,14 @@
   background: var(--accent-soft);
   border-color: var(--surface-border);
   color: var(--accent);
+}
+
+/* Hay avisos en Conversación y se está mirando otra cosa. */
+.flag {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  line-height: 0;
 }
 
 /* El sitio del overlay: se ve que está reservado y que aún no se puede usar. */

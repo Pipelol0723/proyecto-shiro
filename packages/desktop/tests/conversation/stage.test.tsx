@@ -691,6 +691,8 @@ it('al cambiar de historial, el nuevo se abre por el final y no donde se leía e
   await show('public', 'hola, chat');
   const log = screen.getByRole('log');
   Object.defineProperties(log, { scrollHeight: { value: 900 }, clientHeight: { value: 100 } });
+  await show('public', 'hola otra vez');
+  log.scrollTop = 0;
   fireEvent.scroll(log);
   expect(screen.getByRole('button', { name: 'Ir al último' })).toBeDefined();
 

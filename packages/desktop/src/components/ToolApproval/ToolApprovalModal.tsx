@@ -5,8 +5,8 @@
  * permiso explícito al usuario. Aprobación **por acción** — no hay opción de
  * "recordar" (cada acción se confirma individualmente).
  *
- * Se monta una vez en el root (`AppShell`), junto a `<UpdateBanner />`, para
- * que cubra cualquier pantalla. Invisible mientras no hay petición pendiente.
+ * Se monta una vez en el root (`AppShell`), para que cubra cualquier pantalla.
+ * Invisible mientras no hay petición pendiente.
  *
  * Esc cancela; foco inicial en Cancelar; Space/Enter ignorados 500 ms (R-030),
  * para que una pulsación por reflejo mientras el usuario escribe nunca apruebe.

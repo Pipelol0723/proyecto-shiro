@@ -25,6 +25,7 @@ import { useAudio } from '../../audio/use-audio';
 import { ChatPanel } from './ChatPanel';
 import { CircuitLine } from './CircuitLine';
 import { Composer } from './Composer';
+import type { DockNotice } from './dock-notices';
 import { draftScope, isDrafting, NO_DRAFTS, type Drafts } from './drafts';
 import { Notice } from './Notice';
 import { StageWords } from './StageWords';
@@ -57,6 +58,8 @@ export interface ConversationScreenProps {
   onCheckKey?: () => void;
   /** Dónde se guarda lo que hay a medio escribir mientras se mira otra pantalla. */
   savedDrafts?: MutableRefObject<Drafts>;
+  /** Los avisos que van al pie del historial. */
+  notices?: readonly DockNotice[] | undefined;
 }
 
 export function ConversationScreen({
@@ -65,6 +68,7 @@ export function ConversationScreen({
   onOpenSystem,
   onCheckKey,
   savedDrafts,
+  notices,
 }: ConversationScreenProps = {}): JSX.Element {
   const bus = useBus();
   const [state, dispatch] = useCompanion();
@@ -388,6 +392,7 @@ export function ConversationScreen({
         open={chatOpen}
         onToggle={toggleChat}
         actions={actions}
+        notices={notices}
       />
     </div>
   );

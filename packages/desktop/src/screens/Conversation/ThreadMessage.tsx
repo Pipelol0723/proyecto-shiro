@@ -4,10 +4,11 @@
  * hacer con él.
  */
 
-import { memo, useEffect, useState } from 'react';
+import { memo } from 'react';
 import type { TriggerKind } from '@proyecto-shiro/core';
 import { BusyMark } from '../../components/Marks';
 import type { CompanionMessage, TurnStages } from '../../state/companion-reducer';
+import { CopyButton } from './CopyButton';
 import { RepeatButton, Time, type ThreadActions } from './ThreadRows';
 import styles from './ThreadMessage.module.css';
 
@@ -83,7 +84,7 @@ export const ThreadMessage = memo(function ThreadMessage({
       <div className={styles.body}>{msg.text}</div>
       {!own && <TechnicalTags message={msg} />}
       <div className={styles.tools}>
-        <CopyButton text={msg.text} />
+        <CopyButton text={msg.text} className={styles.copy} />
         {!own && <RepeatButton text={msg.text} actions={actions} />}
       </div>
     </li>
@@ -107,43 +108,5 @@ function TechnicalTags({
       )}
       {emotion !== undefined && <span>{emotion}</span>}
     </div>
-  );
-}
-
-/** Cuánto se queda dicho cómo fue la copia. */
-const COPIED_MS = 2_000;
-
-function CopyButton({ text }: { text: string }): JSX.Element {
-  const [label, setLabel] = useState('Copiar');
-  useEffect(() => {
-    if (label === 'Copiar') return;
-    const timer = setTimeout(() => {
-      setLabel('Copiar');
-    }, COPIED_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [label]);
-
-  async function copy(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-      setLabel('Copiado');
-    } catch {
-      // Sin permiso, o en una página que no es segura: allí no hay portapapeles.
-      setLabel('No pude copiar');
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      className={styles.copy}
-      onClick={() => {
-        void copy();
-      }}
-    >
-      {label}
-    </button>
   );
 }

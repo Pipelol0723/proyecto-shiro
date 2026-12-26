@@ -33,10 +33,11 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { readFlag, writeFlag } from './layout/stored-flag';
 import { Sidebar, Header, type ScreenId, type ShiroTabId, type SystemTabId } from './layout';
 import { ConversationScreen, ShiroScreen, SystemScreen } from './screens';
+import { countNotices } from './screens/Conversation/count-notices';
 import { draftScope, isDrafting, NO_DRAFTS, type Drafts } from './screens/Conversation/drafts';
-import { UpdateBanner } from './updater/UpdateBanner';
+import { DockAnnouncer } from './screens/Conversation/NoticeDock';
+import { useDockNotices } from './screens/Conversation/useDockNotices';
 import { ToolApprovalModal } from './components/ToolApproval';
-import { SelfDevStatus } from './components/SelfDev';
 import { ActivityChip } from './components/Activity';
 import { UsageChip } from './components/Usage';
 import styles from './App.module.css';
@@ -174,6 +175,7 @@ function AppShell({
   // app: puede ser privado, así que no va al disco.
   const savedDrafts = useRef(NO_DRAFTS);
   const wakeUp = useWakeUp();
+  const notices = useDockNotices(wakeUp.health);
 
   function toggleMenu(): void {
     writeFlag('menu-hidden', !menuHidden);
@@ -182,19 +184,21 @@ function AppShell({
 
   return (
     <div className={menuHidden ? `${styles.app} ${styles.menuHidden}` : styles.app}>
-      {/* Aviso de auto-update (ADR 0024 §4). Invisible fuera de Tauri
-          y cuando la app está al día. */}
-      <UpdateBanner />
-      {/* Aviso de conexión perdida con el core-host (P-07a). En Conversación lo
-          dice el propio escenario, sin tapar nada. */}
+      {/* Los avisos (self-dev, versión nueva y copia) van al pie del hilo. */}
+      <DockAnnouncer notices={notices} />
+      {/* La conexión no es uno de ellos (P-07a): en Conversación la dice el
+          escenario y, hasta que llegue el chip de estado, flota en las demás. */}
       <ConnectionBanner hidden={screen === 'chat'} />
       {/* Modal de aprobación de tools agénticas confirm (ADR 0022 §4).
           Invisible salvo cuando Shiro pide permiso para una acción. */}
       <ToolApprovalModal />
-      {/* Indicador de progreso de las sesiones de self-dev (ADR 0023).
-          Invisible salvo con una sesión en curso o un resultado sin cerrar. */}
-      <SelfDevStatus />
-      <Sidebar active={screen} onChange={setScreen} hidden={menuHidden} onToggle={toggleMenu} />
+      <Sidebar
+        active={screen}
+        onChange={setScreen}
+        hidden={menuHidden}
+        onToggle={toggleMenu}
+        notices={notices.length === 0 ? undefined : countNotices(notices.length)}
+      />
       <main className={styles.main}>
         <Header screen={screen}>
           <ActivityChip />
@@ -214,6 +218,7 @@ function AppShell({
                 setScreen('system');
               }}
               savedDrafts={savedDrafts}
+              notices={notices}
             />
           )}
           {screen !== 'chat' && <AwayDraft drafts={savedDrafts} onChange={onComposingChange} />}

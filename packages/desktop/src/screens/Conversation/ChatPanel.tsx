@@ -3,11 +3,13 @@
  *
  * Qué filas tiene lo decide `thread-view.ts`. Se abre por el último mensaje y
  * sigue a los nuevos, salvo que se haya subido a leer: entonces dice cuántos
- * hay y lleva abajo.
+ * hay y lleva abajo. Al pie, la zona de actividad (`NoticeDock`).
  */
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { threadItems, type ThreadInput, type ThreadItem } from './thread-view';
+import type { DockNotice } from './dock-notices';
+import { NoticeDock } from './NoticeDock';
 import { ThreadMessage } from './ThreadMessage';
 import { ActionRow, FailureRow, VoiceCutRow, type ThreadActions } from './ThreadRows';
 import { useToday } from './use-today';
@@ -17,7 +19,11 @@ export interface ChatPanelProps extends Omit<ThreadInput, 'today'> {
   open: boolean;
   onToggle: () => void;
   actions: ThreadActions;
+  /** Los avisos de la zona de actividad. */
+  notices?: readonly DockNotice[] | undefined;
 }
+
+const NO_NOTICES: readonly DockNotice[] = [];
 
 /** A cuánto del final se sigue contando como estar abajo. */
 const NEAR_END_PX = 40;
@@ -30,6 +36,7 @@ export const ChatPanel = memo(function ChatPanel({
   open,
   onToggle,
   actions,
+  notices = NO_NOTICES,
 }: ChatPanelProps): JSX.Element {
   const today = useToday();
   const items = useMemo(
@@ -41,11 +48,15 @@ export const ChatPanel = memo(function ChatPanel({
   const content = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const seen = useRef(0);
+  // Las alturas de la última vez que se miró dónde estaba.
+  const measured = useRef('');
   // Cuántos mensajes había al subir a leer. `null` estando abajo.
   const [leftAt, setLeftAt] = useState<number | null>(null);
 
   function follow(): void {
-    if (thread.current !== null) thread.current.scrollTop = thread.current.scrollHeight;
+    if (thread.current === null) return;
+    thread.current.scrollTop = thread.current.scrollHeight;
+    measured.current = heights(thread.current);
   }
 
   useLayoutEffect(() => {
@@ -98,6 +109,10 @@ export const ChatPanel = memo(function ChatPanel({
             aria-live="off"
             tabIndex={0}
             onScroll={({ currentTarget: el }) => {
+              // Este aviso llega tarde: si estando abajo cambió algún alto, no es
+              // que se haya subido a leer. El observador vuelve a bajar.
+              if (atEnd.current && measured.current !== heights(el)) return;
+              measured.current = heights(el);
               atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX;
               setLeftAt((before) => (atEnd.current ? null : (before ?? history.length)));
             }}
@@ -130,9 +145,14 @@ export const ChatPanel = memo(function ChatPanel({
           )}
         </div>
       )}
+      <NoticeDock notices={notices} open={open} onOpen={onToggle} />
     </aside>
   );
 });
+
+function heights(el: HTMLElement): string {
+  return `${String(el.clientHeight)}/${String(el.scrollHeight)}`;
+}
 
 function describeFresh(count: number): string {
   if (count === 0) return 'Ir al último';

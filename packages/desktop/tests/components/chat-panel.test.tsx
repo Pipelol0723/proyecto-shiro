@@ -164,6 +164,20 @@ describe('ChatPanel — por dónde se abre', () => {
     expect(pending()).toBe(0);
   });
 
+  // El desplazamiento se avisa un fotograma después: si mientras tanto llega un
+  // aviso a la zona de actividad, el panel ya es más bajo.
+  it('si el panel encoge antes de que se avise el desplazamiento, no es que hayas subido', () => {
+    render(panel(messages(19)));
+    thread().scrollTop = thread().scrollHeight - VIEW;
+    view = 150;
+    fireEvent.scroll(thread());
+    expect(jump()).toBeNull();
+    act(() => {
+      panelResized();
+    });
+    expect(pending()).toBe(0);
+  });
+
   it('si el texto crece al cargar su letra, el último mensaje sigue a la vista', () => {
     render(panel(messages(19)));
     thread().scrollTop = 1_000;

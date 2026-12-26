@@ -1,2 +1,2 @@
-export { BrandMark, BusyMark, StatusMark } from './Marks';
+export { BrandMark, BusyMark, NewsMark, StatusMark } from './Marks';
 export type { MarkState } from './Marks';
