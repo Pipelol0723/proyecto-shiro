@@ -1161,6 +1161,10 @@ describe('core-host bootstrap end-to-end', () => {
       };
 
       const first = connect();
+      let empty: EventMap['memory:snapshot'] | undefined;
+      first.bus.on('memory:snapshot', (payload) => {
+        empty ??= payload;
+      });
       let turnId = '';
       let ended = false;
       first.bus.on('turn:accepted', (payload) => {
@@ -1170,6 +1174,9 @@ describe('core-host bootstrap end-to-end', () => {
         ended = true;
       });
       await waitFor(() => first.transport.getState() === 'open');
+      // También con la memoria vacía: que no haya nada es una respuesta.
+      await waitFor(() => empty !== undefined);
+      expect(empty).toMatchObject({ entries: [], pendingTurnIds: [] });
       await first.bus.emit('user:message', { text: 'piénsalo', userId: 'me' });
       await waitFor(() => turnId !== '');
 

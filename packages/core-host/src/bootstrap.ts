@@ -411,8 +411,8 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   //     (idempotencia en el reducer). Ver ADR 0017 sección "Sync con cliente".
   //     Con dos almacenes (ADR 0037 §6) sale de la vista del ámbito vigente:
   //     con un modo público puesto, solo del almacén público. Se manda también
-  //     al cambiar de ámbito, y entonces aunque esté vacío: la app tiene que
-  //     quitar de la vista lo que enseñaba.
+  //     al cambiar de ámbito. Y aunque esté vacío: la app tiene que quitar de
+  //     la vista lo que ya no hay, y saber qué fue de lo que dejó a medias.
   const privateView = createPrivateMemoryView({
     privateStore: memoryManager,
     publicStore: publicMemory,
@@ -425,12 +425,11 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   const publicView = createPublicMemoryView({ publicStore: publicMemory });
   const memoryFor = (scope: MemoryScope): MemoryView =>
     scope === 'public' ? publicView : privateView;
-  const sendSnapshot = async (scope: MemoryScope, evenIfEmpty: boolean): Promise<void> => {
+  const sendSnapshot = async (scope: MemoryScope): Promise<void> => {
     try {
       const entries = await memoryFor(scope).getRecent(snapshotUserId, memoryReads.snapshotLimit);
       // El ámbito cambió mientras se leía: lo manda quien atiende el cambio.
       if (activity.scope() !== scope) return;
-      if (entries.length === 0 && !evenIfEmpty) return; // sin historial, nada que hidratar
       await bus.emit('memory:snapshot', {
         entries: toSnapshotEntries(entries),
         scope,
@@ -483,7 +482,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
       return turns.cancelScope('private');
     },
     onScopeChanged: (scope) => {
-      void sendSnapshot(scope, true);
+      void sendSnapshot(scope);
       void notes.announce();
       // Al quitar el modo público vuelven los datos de los sentidos. Al
       // ponerlo ya se anunciaron arriba sin ellos; repetirlo no cambia nada.
@@ -497,8 +496,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   const publicMode = (): boolean => activity.scope() === 'public';
   transport.onConnection(() => {
     void activity.announce();
-    // En público se manda aunque esté vacío: la app no se queda con lo privado.
-    void sendSnapshot(activity.scope(), publicMode());
+    void sendSnapshot(activity.scope());
   });
 
   // 4c bis. Borrar memoria a petición del dueño (P-11b): recuento y, con su
