@@ -526,51 +526,54 @@ describe('useCompanionState — turnos aceptados', () => {
   });
 });
 
-describe('useCompanionState — llm:failed', () => {
-  it('un llm:failed del bus queda anotado en el estado', async () => {
+describe('useCompanionState — lo que cuelga de un mensaje (RD-4)', () => {
+  const user = { userId: 'me', turnId: 't1' };
+  async function asked() {
     const bus = makeBus();
     const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
-
     await act(async () => {
-      await bus.emit('llm:failed', {
-        reason: 'quota',
-        tier: 'cloud',
-        userId: 'me',
-        turnId: 't1',
-      });
+      await bus.emit('user:message', { text: 'hola', userId: 'me', messageId: 'm1' });
+      await bus.emit('turn:accepted', { ...user, origin: 'user', messageId: 'm1' });
     });
+    return { bus, message: () => result.current[0].history[0], state: () => result.current[0] };
+  }
 
-    expect(result.current[0].turnFailures).toEqual([{ reason: 'quota', tier: 'cloud' }]);
+  it.each([
+    ['un fallo con su motivo', { reason: 'quota', tier: 'cloud' }, 'quota', 'cloud'],
+    ['un motivo que no conoce', { reason: 'inventado', tier: 'cloud' }, 'unknown', 'cloud'],
+    ['un nivel que no conoce, como local', { reason: 'empty', tier: 'otro' }, 'empty', 'local'],
+  ])('apunta %s', async (_what, payload, reason, tier) => {
+    const { bus, message } = await asked();
+    await act(() => bus.emit('llm:failed', { ...user, ...payload } as EventMap['llm:failed']));
+    expect(message()?.failures).toEqual([{ reason, tier }]);
   });
 
-  it('un motivo que no está en la lista cerrada se anota como «unknown»', async () => {
-    const bus = makeBus();
-    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
-
-    await act(async () => {
-      await bus.emit('llm:failed', {
-        reason: 'inventado',
-        tier: 'cloud',
-        userId: 'me',
-      } as unknown as EventMap['llm:failed']);
-    });
-
-    expect(result.current[0].turnFailures).toEqual([{ reason: 'unknown', tier: 'cloud' }]);
+  it('un turno que acaba fallido se apunta aunque nadie dijera por qué', async () => {
+    const { bus, message } = await asked();
+    await act(() => bus.emit('turn:ended', { ...user, origin: 'user', outcome: 'failed' }));
+    expect(message()?.failures).toEqual([{ reason: 'unknown', tier: 'local' }]);
   });
 
-  it('un nivel que no es «cloud» ni «local» se trata como local', async () => {
-    const bus = makeBus();
-    const { result } = renderHook(() => useCompanionState(), { wrapper: wrap(bus) });
-
+  it('apunta una acción, y no una con una forma que no entiende', async () => {
+    const { bus, message } = await asked();
+    const report = { toolId: 'fs:read', subject: 'a.txt', ok: true, approved: null };
     await act(async () => {
-      await bus.emit('llm:failed', {
-        reason: 'unavailable',
-        tier: 'otro',
-        userId: 'me',
-      } as unknown as EventMap['llm:failed']);
+      await bus.emit('tool:reported', { ...user, ...report });
+      await bus.emit('tool:reported', {
+        ...user,
+        toolId: 7,
+      } as unknown as EventMap['tool:reported']);
     });
+    expect(message()?.actions).toEqual([{ ...report, timestamp: expect.any(String) as string }]);
+  });
 
-    expect(result.current[0].turnFailures).toEqual([{ reason: 'unavailable', tier: 'local' }]);
+  it('pedir que repita la pone a hablar con ese texto', async () => {
+    const { bus, state } = await asked();
+    await act(() => bus.emit('tts:repeat', { turnId: 'r1', text: 'Tres cosas.', userId: 'me' }));
+    expect(state()).toMatchObject({ speaking: true, subtitle: 'Tres cosas.' });
+    // Si no hay voz que dar, el servidor lo dice y deja de esperar.
+    await act(() => bus.emit('tts:audio-ended', { userId: 'me' }));
+    expect(state().speaking).toBe(false);
   });
 });
 

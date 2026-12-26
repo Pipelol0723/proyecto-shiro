@@ -154,6 +154,31 @@ describe('Navegación', () => {
     expect(screen.getByTestId('avatar')).toBeDefined();
   });
 
+  it('un mensaje a medio escribir sigue ahí al volver, y al enviarlo se va', () => {
+    render(<App />);
+    const field = (): HTMLTextAreaElement => screen.getByRole('textbox');
+    fireEvent.change(field(), { target: { value: 'te decía que' } });
+    go('Sistema');
+    go('Conversación');
+    expect(field().value).toBe('te decía que');
+
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    go('Shiro');
+    go('Conversación');
+    expect(field().value).toBe('');
+  });
+
+  it('«Revisar la clave», en un turno que falló, lleva a Sistema → Claves', async () => {
+    const bus = makeBus();
+    render(<App bus={bus} />);
+    await serverSays(bus, 'user:message', { text: 'hola', userId: 'me', messageId: 'm1' });
+    const turn = { userId: 'me', turnId: 't1' };
+    await serverSays(bus, 'turn:accepted', { ...turn, origin: 'user', messageId: 'm1' });
+    await serverSays(bus, 'llm:failed', { ...turn, reason: 'auth', tier: 'cloud' });
+    openTab('Revisar la clave');
+    expect(screen.getByRole('heading', { name: 'API keys' })).toBeDefined();
+  });
+
   it('una clave a medio escribir sigue ahí al mirar otro apartado de Sistema', () => {
     render(<App />);
     go('Sistema');

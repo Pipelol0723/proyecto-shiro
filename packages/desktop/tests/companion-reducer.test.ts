@@ -4,10 +4,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { Note } from '@proyecto-shiro/core';
+import type { MemoryEntry, Note } from '@proyecto-shiro/core';
 import {
   companionReducer,
   INITIAL_STATE,
+  type CompanionAction,
   type CompanionState,
 } from '../src/state/companion-reducer';
 import { readOpenNotes } from '../src/state/open-notes';
@@ -367,6 +368,8 @@ describe('companionReducer', () => {
         role: 'user',
         text: 'hola Shiro',
         timestamp: '2026-05-30T12:00:00.000Z',
+        // En la memoria, el mensaje del dueño se guarda con el id de su turno.
+        turnId: 'm1',
       });
       expect(result.history[1]).toEqual({
         role: 'shiro',
@@ -399,25 +402,48 @@ describe('companionReducer', () => {
       expect(result.history).toEqual([]);
     });
 
-    it('filtra los turnos tool del snapshot (memoria interna, no chat)', () => {
-      const conTool = [
-        entries[0]!,
-        {
-          id: 'tool-1',
-          role: 'tool' as const,
-          text: 'Ejecuté fs:read con {"path":"a.txt"}',
-          timestamp: '2026-05-30T12:00:03.000Z',
-          userId: 'pipe',
-          metadata: { kind: 'tool', toolId: 'fs:read', approved: null },
-        },
-        entries[1]!,
-      ];
-      const result = companionReducer(baseState, {
-        type: 'HYDRATE_FROM_MEMORY',
-        entries: conTool,
+    describe('las acciones guardadas', () => {
+      const timestamp = '2026-05-30T12:00:03.000Z';
+      const tool = (metadata?: Record<string, unknown>) => ({
+        id: 'tool-1',
+        role: 'tool' as const,
+        text: 'Ejecuté fs:read con {"path":"a.txt"}',
+        timestamp,
+        userId: 'pipe',
+        ...(metadata === undefined ? {} : { metadata }),
       });
-      expect(result.history).toHaveLength(2);
-      expect(result.history.map((m) => m.role)).toEqual(['user', 'shiro']);
+      const report = { toolId: 'fs:read', subject: 'a.txt', ok: true, approved: null };
+      const hydrate = (list: MemoryEntry[]): CompanionState =>
+        companionReducer(baseState, { type: 'HYDRATE_FROM_MEMORY', entries: list });
+
+      it('no son mensajes: cuelgan del mensaje que las pidió', () => {
+        const { history } = hydrate([entries[0]!, tool({ kind: 'tool', ...report }), entries[1]!]);
+        expect(history.map((m) => m.role)).toEqual(['user', 'shiro']);
+        expect(history[0]?.actions).toEqual([{ ...report, timestamp }]);
+      });
+
+      it.each([
+        ['sin metadata, de un servidor anterior o de self-dev', undefined],
+        ['con una forma rara', { toolId: 7, ok: 'sí', approved: null }],
+        ['sin decir cómo acabó', { toolId: 'fs:read', approved: null }],
+      ])('%s, no se cuenta', (_what, metadata) => {
+        const { history } = hydrate([entries[0]!, tool(metadata), entries[1]!]);
+        expect(history).toHaveLength(2);
+        expect(history[0]).not.toHaveProperty('actions');
+      });
+
+      it('si el mensaje que la pidió se quedó fuera del historial, tampoco', () => {
+        expect(hydrate([tool({ ...report }), entries[1]!]).history).toHaveLength(1);
+      });
+
+      it('borrar la memoria desde una hora quita también las acciones de después', () => {
+        const state = companionReducer(hydrate([entries[0]!, tool({ ...report })]), {
+          type: 'MEMORY_CLEARED',
+          since: '2026-05-30T12:00:01.000Z',
+        });
+        expect(state.history).toHaveLength(1);
+        expect(state.history[0]?.actions).toEqual([]);
+      });
     });
 
     it('no inyecta emotion/tier/latencyMs en mensajes de role user', () => {
@@ -713,77 +739,116 @@ describe('companionReducer — conexión (P-07a)', () => {
   });
 });
 
-describe('companionReducer — fallos del turno (TURN_FAILED)', () => {
+describe('companionReducer — lo que cuelga de un mensaje (RD-4)', () => {
   const cloudAuth = { reason: 'auth', tier: 'cloud' } as const;
   const localDown = { reason: 'unavailable', tier: 'local' } as const;
-
-  it('empieza sin fallos', () => {
-    expect(INITIAL_STATE.turnFailures).toEqual([]);
-  });
-
-  it('anota cada fallo, en orden', () => {
-    const one = companionReducer(baseState, { type: 'TURN_FAILED', ...cloudAuth });
-    const two = companionReducer(one, { type: 'TURN_FAILED', ...localDown });
-    expect(two.turnFailures).toEqual([cloudAuth, localDown]);
-  });
-
-  it('no repite el mismo fallo del mismo modelo', () => {
-    const one = companionReducer(baseState, { type: 'TURN_FAILED', ...cloudAuth });
-    const two = companionReducer(one, { type: 'TURN_FAILED', ...cloudAuth });
-    expect(two.turnFailures).toEqual([cloudAuth]);
-  });
-
-  it('la respuesta de Shiro no borra el aviso: llega después del fallo, en el mismo turno', () => {
-    const failed = companionReducer(baseState, { type: 'TURN_FAILED', ...cloudAuth });
-    const replied = companionReducer(failed, {
+  const run = (actions: CompanionAction[], state = baseState): CompanionState =>
+    actions.reduce(companionReducer, state);
+  const asked = (turnId = 't1'): CompanionAction[] => [
+    { type: 'USER_SAID', text: 'hola', userId: 'me', messageId: `m-${turnId}` },
+    { type: 'TURN_ACCEPTED', turnId, messageId: `m-${turnId}` },
+  ];
+  const reply = (over: Partial<Extract<CompanionAction, { type: 'SHIRO_REPLY' }>> = {}) =>
+    ({
       type: 'SHIRO_REPLY',
-      text: 'respondo en local',
+      text: 'respondo',
       emotion: 'neutral',
       tier: 'local',
       latencyMs: 10,
-    });
-    expect(replied.turnFailures).toEqual([cloudAuth]);
+      turnId: 't1',
+      ...over,
+    }) as const;
+
+  it('un fallo se apunta en el mensaje de su turno, una vez y en orden', () => {
+    const state = run([
+      ...asked('t1'),
+      ...asked('t2'),
+      { type: 'TURN_FAILED', ...cloudAuth, turnId: 't1' },
+      { type: 'TURN_FAILED', ...cloudAuth, turnId: 't1' },
+      { type: 'TURN_FAILED', ...localDown, turnId: 't1' },
+    ]);
+    expect(state.history.map(({ failures }) => failures)).toEqual([
+      [cloudAuth, localDown],
+      undefined,
+    ]);
   });
 
-  it('el turno siguiente lo borra, se escriba o se hable', () => {
-    const failed = companionReducer(baseState, { type: 'TURN_FAILED', ...cloudAuth });
-    expect(
-      companionReducer(failed, { type: 'USER_SAID', text: 'otra', userId: 'me' }).turnFailures,
-    ).toEqual([]);
-    expect(companionReducer(failed, { type: 'LISTEN_START' }).turnFailures).toEqual([]);
+  it('se queda ahí: ni la respuesta, ni el turno siguiente, ni una caída lo borran', () => {
+    const state = run([
+      ...asked(),
+      { type: 'TURN_FAILED', ...cloudAuth, turnId: 't1' },
+      reply(),
+      { type: 'LISTEN_START' },
+      ...asked('t2'),
+      { type: 'CONNECTION_LOST' },
+    ]);
+    expect(state.history[0]?.failures).toEqual([cloudAuth]);
   });
 
-  it('perder la conexión lo borra: al volver sería el aviso de un turno muerto', () => {
-    const failed = companionReducer(baseState, { type: 'TURN_FAILED', ...cloudAuth });
-    expect(companionReducer(failed, { type: 'CONNECTION_LOST' }).turnFailures).toEqual([]);
+  it('un fallo de un turno que este cliente no tiene no se le cuelga a otro', () => {
+    const state = run([...asked(), { type: 'TURN_FAILED', ...cloudAuth, turnId: 'ajeno' }]);
+    expect(state.history[0]).not.toHaveProperty('failures');
   });
 
-  const reply = {
-    type: 'SHIRO_REPLY',
-    text: 'respondo',
-    emotion: 'neutral',
-    tier: 'local',
-    latencyMs: 10,
-  } as const;
-
-  it('en el orden real del turno, el aviso sigue ahí tras la respuesta', () => {
-    const said = companionReducer(baseState, { type: 'USER_SAID', text: 'hola', userId: 'me' });
-    const failed = companionReducer(said, { type: 'TURN_FAILED', ...cloudAuth });
-    expect(companionReducer(failed, reply).turnFailures).toEqual([cloudAuth]);
+  it('un turno que acaba fallido sin decir por qué también se cuenta, y deja de pensar', () => {
+    const state = run([...asked(), { type: 'TURN_ENDED', turnId: 't1', outcome: 'failed' }]);
+    expect(state.thinking).toBe(false);
+    expect(state.history[0]?.failures).toEqual([{ reason: 'unknown', tier: 'local' }]);
   });
 
-  it('una segunda respuesta sin turno nuevo lo borra: ya no habla de ese fallo', () => {
-    const failed = companionReducer(baseState, { type: 'TURN_FAILED', ...cloudAuth });
-    const answered = companionReducer(failed, reply);
-    expect(companionReducer(answered, reply).turnFailures).toEqual([]);
+  it('si ya se sabía por qué, no se añade otro motivo; y uno que acaba bien no falla', () => {
+    const failed = run([
+      ...asked(),
+      { type: 'TURN_FAILED', ...localDown, turnId: 't1' },
+      { type: 'TURN_ENDED', turnId: 't1', outcome: 'failed' },
+    ]);
+    expect(failed.history[0]?.failures).toEqual([localDown]);
+    const fine = run([...asked(), { type: 'TURN_ENDED', turnId: 't1', outcome: 'replied' }]);
+    expect(fine.history[0]).not.toHaveProperty('failures');
   });
 
-  it('un fallo que llega tras la respuesta empieza una lista nueva', () => {
-    const failed = companionReducer(baseState, { type: 'TURN_FAILED', ...cloudAuth });
-    const answered = companionReducer(failed, reply);
-    const again = companionReducer(answered, { type: 'TURN_FAILED', ...localDown });
-    expect(again.turnFailures).toEqual([localDown]);
-    expect(companionReducer(again, reply).turnFailures).toEqual([localDown]);
+  const report = { toolId: 'fs:read', subject: 'a.txt', ok: true, approved: null } as const;
+
+  it('una acción se apunta en el mensaje que la pidió, con su hora', () => {
+    const state = run([
+      ...asked('t1'),
+      ...asked('t2'),
+      { type: 'TOOL_REPORTED', turnId: 't1', report },
+      { type: 'TOOL_REPORTED', turnId: 'ajeno', report },
+    ]);
+    expect(state.history).toHaveLength(2);
+    expect(state.history[0]?.actions).toEqual([
+      { ...report, timestamp: expect.any(String) as string },
+    ]);
+    expect(state.history[1]).not.toHaveProperty('actions');
+  });
+
+  it('la voz cortada se apunta en el mensaje que sonaba, no en el último', () => {
+    const state = run([
+      reply({ text: 'esta suena' }),
+      { type: 'USER_SAID', text: 'hola', userId: 'me' },
+      { type: 'VOICE_CUT' },
+      { type: 'CONNECTION_LOST' },
+    ]);
+    expect(state.history.map(({ voiceCut }) => voiceCut)).toEqual([true, undefined]);
+  });
+
+  it('repetir en voz vuelve a hablar con ese texto y quita la marca de cortada', () => {
+    const cut = run([reply(), { type: 'VOICE_CUT' }, { type: 'CONNECTION_LOST' }]);
+    const again = run([{ type: 'VOICE_REPEATED', turnId: 'r1', text: 'respondo' }], cut);
+    expect(again).toMatchObject({ speaking: true, speakingTurnId: 'r1', subtitle: 'respondo' });
+    expect(again.history).toHaveLength(1);
+    expect(again.history[0]).not.toHaveProperty('voiceCut');
+
+    // La voz que llega es la suya, y al acabar se calla.
+    const ended = run(
+      [
+        { type: 'AUDIO_READY', turnId: 'r1', audioId: 'a1' },
+        { type: 'SPEAK_END', audioId: 'a1' },
+      ],
+      again,
+    );
+    expect(ended).toMatchObject({ speaking: false, subtitle: '' });
   });
 });
 

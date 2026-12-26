@@ -11,11 +11,12 @@
  * microservicio Whisper) y se consumen los eventos que el servidor devuelve.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { Avatar } from '../../components/Avatar';
 import { useBus } from '../../use-bus';
 import { useConnectionState } from '../../connection/use-connection';
 import type { WakeUp } from '../../health/use-wake-up';
+import { readFlag, writeFlag } from '../../layout/stored-flag';
 import { newMessageId } from '../../state/message-id';
 import { LOCAL_USER_ID } from '../../state/local-user';
 import { useCompanion } from '../../state/use-companion';
@@ -26,8 +27,9 @@ import { CircuitLine } from './CircuitLine';
 import { Composer } from './Composer';
 import { Notice } from './Notice';
 import { StageWords } from './StageWords';
-import { TurnFailureNotices } from './TurnFailureNotices';
+import { FailureRow, VoiceCutRow, type ThreadActions } from './ThreadRows';
 import { stageView } from './stage-view';
+import { announceTail, threadTail } from './thread-view';
 import { useNarrowWindow } from './use-narrow-window';
 import styles from './ConversationScreen.module.css';
 
@@ -50,23 +52,38 @@ export interface ConversationScreenProps {
   wakeUp?: WakeUp;
   /** Lleva a Sistema, donde se ve qué está apagado. */
   onOpenSystem?: () => void;
+  /** Lleva a donde se ponen las claves. */
+  onCheckKey?: () => void;
+  /** Dónde se guarda lo que hay a medio escribir mientras se mira otra pantalla. */
+  savedDraft?: MutableRefObject<string>;
 }
 
 export function ConversationScreen({
   onComposingChange,
   wakeUp = AWAKE,
   onOpenSystem,
+  onCheckKey,
+  savedDraft,
 }: ConversationScreenProps = {}): JSX.Element {
   const bus = useBus();
   const [state, dispatch] = useCompanion();
   // Sin conexión abierta no se puede escribir ni hablar (P-07a, R-068).
   const connected = useConnectionState() === 'open';
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(savedDraft?.current ?? '');
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   // En una ventana estrecha el historial empieza plegado; cada ancho recuerda
   // lo suyo.
-  const narrow = useNarrowWindow();
-  const [chatOpen, setChatOpen] = useState({ wide: true, narrow: false });
-  const width = narrow ? 'narrow' : 'wide';
+  const width = useNarrowWindow() ? 'narrow' : 'wide';
+  const [chatsOpen, setChatsOpen] = useState(() => ({
+    wide: readFlag('chat-open:wide', true),
+    narrow: readFlag('chat-open:narrow', false),
+  }));
+  const chatOpen = chatsOpen[width];
+  const toggleChat = useCallback((): void => {
+    writeFlag(`chat-open:${width}`, !chatOpen);
+    setChatsOpen((open) => ({ ...open, [width]: !chatOpen }));
+  }, [width, chatOpen]);
   const stageRef = useRef<HTMLElement | null>(null);
   const figureRef = useRef<HTMLDivElement | null>(null);
   const meterRef = useRef<HTMLSpanElement | null>(null);
@@ -74,16 +91,17 @@ export function ConversationScreen({
 
   // Un mensaje a medias, escrito o dictándose: lo lleva el informe de
   // presencia (ADR 0036, §4) como un sí o un no. Al salir de la pantalla el
-  // borrador se pierde, así que deja de contar.
+  // borrador se guarda y sigue contando; el dictado, no: se corta.
   const composing = draft.trim().length > 0 || state.listening;
   useEffect(() => {
     onComposingChange?.(composing);
   }, [composing, onComposingChange]);
   useEffect(() => {
     return () => {
-      onComposingChange?.(false);
+      if (savedDraft !== undefined) savedDraft.current = draftRef.current;
+      onComposingChange?.(savedDraft !== undefined && draftRef.current.trim().length > 0);
     };
-  }, [onComposingChange]);
+  }, [savedDraft, onComposingChange]);
   useEffect(() => {
     return () => {
       // Al salir se desmonta el micro y su dictado se corta sin transcripción:
@@ -132,11 +150,11 @@ export function ConversationScreen({
     cancelVoice(speakingTurnId);
     if (speaking) dispatch({ type: 'SPEAK_END' });
   }, [cancelVoice, speakingTurnId, speaking, dispatch]);
-  function beginInput(): boolean {
+  const beginInput = useCallback((): boolean => {
     if (!connected || thinking) return false;
     stopSpeaking();
     return true;
-  }
+  }, [connected, thinking, stopSpeaking]);
   useEffect(() => {
     if (!speaking) return;
     function onKeyDown(e: KeyboardEvent): void {
@@ -194,21 +212,39 @@ export function ConversationScreen({
     if (whisperFailed) void bus.emit('system:health-check', {});
   }, [bus, whisperFailed]);
 
-  async function sendMessage(text: string): Promise<void> {
-    if (!text.trim() || !beginInput()) return;
-    await bus.emit('user:message', {
-      text: text.trim(),
-      userId: LOCAL_USER_ID,
-      messageId: newMessageId(),
-    });
-  }
+  const sendMessage = useCallback(
+    (text: string): boolean => {
+      if (text.trim() === '' || !beginInput()) return false;
+      void bus.emit('user:message', {
+        text: text.trim(),
+        userId: LOCAL_USER_ID,
+        messageId: newMessageId(),
+      });
+      return true;
+    },
+    [bus, beginInput],
+  );
 
-  function send(): void {
-    const text = draft.trim();
-    if (!text || thinking || !connected) return;
-    setDraft('');
-    void sendMessage(text);
-  }
+  const { muted } = ttsPlayback;
+  const repeatBlocked = (() => {
+    if (muted) return 'Estoy silenciada en este dispositivo.';
+    if (!connected) return 'Sin conexión no puedo.';
+    if (state.listening || dictating) return 'Te estoy escuchando.';
+    if (thinking) return 'Estoy pensando: espera un momento.';
+    return speaking ? 'Ya estoy hablando.' : undefined;
+  })();
+  const canSend = connected && !thinking;
+  const actions = useMemo<ThreadActions>(
+    () => ({
+      repeat: (text) => {
+        void bus.emit('tts:repeat', { turnId: newMessageId(), text, userId: LOCAL_USER_ID });
+      },
+      repeatBlocked,
+      retry: canSend ? sendMessage : undefined,
+      checkKey: onCheckKey,
+    }),
+    [bus, repeatBlocked, canSend, sendMessage, onCheckKey],
+  );
 
   const view = stageView({
     connected,
@@ -220,7 +256,12 @@ export function ConversationScreen({
     unheard: state.unheard,
     hasHistory: state.history.length > 0,
   });
-  const lastMessage = state.history.at(-1);
+  const { history, pendingTurnIds, subtitle } = state;
+  const lastMessage = history.at(-1);
+  // Lo último que salió mal, hasta que se empieza otro turno. No depende del día.
+  const tail = state.listening
+    ? undefined
+    : threadTail({ history, pendingTurnIds, subtitle, today: '' });
 
   // Whisper ha vuelto: el aviso de que no contestaba ya no es verdad. Solo si
   // consta que estuvo caído; otros fallos suyos no se arreglan así.
@@ -267,19 +308,22 @@ export function ConversationScreen({
           heard={state.sttLive}
           finishing={finishing}
           question={lastMessage?.role === 'user' ? lastMessage.text : undefined}
-          subtitle={state.subtitle}
+          subtitle={subtitle}
           reply={lastMessage?.role === 'shiro' ? lastMessage : undefined}
-          chatOpen={chatOpen[width]}
-          muted={ttsPlayback.muted}
+          chatOpen={chatOpen}
+          muted={muted}
           connected={connected}
           meterRef={meterRef}
         />
 
+        {/* Con el historial abierto esto se ve en el hilo; aquí, si está plegado.
+            A un lector de pantalla se lo dice siempre este sitio. */}
+        <div className={styles.announcer} aria-live="polite" aria-atomic="true" data-announcer>
+          {tail !== undefined && announceTail(tail)}
+        </div>
         <div className={styles.notices}>
-          {state.voiceCutByConnection && (
-            <Notice>Hay un problema con la conexión: se cortó lo que estaba diciendo.</Notice>
-          )}
-          <TurnFailureNotices failures={state.turnFailures} />
+          {!chatOpen && tail?.kind === 'failure' && <FailureRow item={tail} actions={actions} />}
+          {!chatOpen && tail?.kind === 'voice-cut' && <VoiceCutRow item={tail} actions={actions} />}
           {ptt.state === 'error' && ptt.error !== null ? (
             <Notice role="alert" action={ptt.whisperFailed ? openSystem : undefined}>
               {ptt.error}
@@ -298,7 +342,9 @@ export function ConversationScreen({
         <Composer
           draft={draft}
           onDraftChange={setDraft}
-          onSend={send}
+          onSend={() => {
+            if (sendMessage(draft)) setDraft('');
+          }}
           onStop={stopSpeaking}
           placeholder={view.placeholder}
           connected={connected}
@@ -316,17 +362,18 @@ export function ConversationScreen({
               if (micActive) void ptt.stop();
             },
           }}
-          muted={ttsPlayback.muted}
+          muted={muted}
           onMutedChange={ttsPlayback.setMuted}
         />
       </section>
 
       <ChatPanel
-        history={state.history}
-        open={chatOpen[width]}
-        onToggle={() => {
-          setChatOpen((open) => ({ ...open, [width]: !open[width] }));
-        }}
+        history={history}
+        pendingTurnIds={pendingTurnIds}
+        subtitle={subtitle}
+        open={chatOpen}
+        onToggle={toggleChat}
+        actions={actions}
       />
     </div>
   );

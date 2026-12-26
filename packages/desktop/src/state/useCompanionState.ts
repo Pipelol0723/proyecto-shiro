@@ -16,6 +16,9 @@
  *   user:message     → USER_SAID (añade el mensaje del usuario al historial)
  *   turn:accepted    → TURN_ACCEPTED (solo turnos del dueño)
  *   turn:ended       → TURN_ENDED
+ *   llm:failed       → TURN_FAILED (en el mensaje del dueño de ese turno)
+ *   tool:reported    → TOOL_REPORTED (igual: lo que Shiro hizo para contestarlo)
+ *   tts:repeat       → VOICE_REPEATED (lo emite este cliente: quiere oírlo otra vez)
  *   router:routed    → ROUTED
  *   llm:responded    → SHIRO_REPLY (con el origen y el disparo conocido)
  *   initiative:changed → INITIATIVE_CHANGED (nivel y tope del servidor)
@@ -73,6 +76,7 @@ import { newMessageId } from './message-id';
 import { readOpenNotes } from './open-notes';
 import { readLiveReport } from './live-report';
 import { readSenseReport } from './sense-report';
+import { readToolReport } from './tool-action';
 
 export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAction>] {
   const bus = useBus();
@@ -110,7 +114,9 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
   });
 
   useBusEvent('turn:ended', (p) => {
-    if (p.origin === 'user') dispatch({ type: 'TURN_ENDED', turnId: p.turnId });
+    if (p.origin === 'user') {
+      dispatch({ type: 'TURN_ENDED', turnId: p.turnId, outcome: p.outcome });
+    }
   });
 
   useBusEvent('router:routed', (p) => {
@@ -122,7 +128,7 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
       type: 'SHIRO_REPLY',
       text: p.text,
       emotion: p.emotion,
-      // Un aviso del sistema o la frase de un fallo no traen `tier`.
+      // Un aviso del sistema no trae `tier`.
       ...(p.tier !== undefined && { tier: p.tier }),
       latencyMs: p.latencyMs,
       turnId: p.turnId,
@@ -175,7 +181,18 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
     // El motivo viene del servidor; si no es de la lista cerrada (un servidor
     // más nuevo, o un frame raro), se muestra el aviso genérico.
     const reason = isTurnFailureReason(p.reason) ? p.reason : 'unknown';
-    dispatch({ type: 'TURN_FAILED', reason, tier: p.tier === 'cloud' ? 'cloud' : 'local' });
+    const tier = p.tier === 'cloud' ? 'cloud' : 'local';
+    dispatch({ type: 'TURN_FAILED', turnId: p.turnId, reason, tier });
+  });
+
+  useBusEvent('tool:reported', (p) => {
+    // Llega de un bus sin token: se comprueba antes de guardarlo.
+    const report = readToolReport(p);
+    if (report !== undefined) dispatch({ type: 'TOOL_REPORTED', turnId: p.turnId, report });
+  });
+
+  useBusEvent('tts:repeat', (p) => {
+    dispatch({ type: 'VOICE_REPEATED', turnId: p.turnId, text: p.text });
   });
 
   useBusEvent('tts:audio', (p) => {

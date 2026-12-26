@@ -22,12 +22,17 @@ import {
   type MemoryEntry,
   type MemoryScope,
   type Note,
+  type ToolReport,
   type TurnFailureReason,
   type TurnOrigin,
+  type TurnOutcome,
   type TurnTrigger,
 } from '@proyecto-shiro/core';
 import type { LiveReport } from './live-report';
 import { MAX_SENSES, type SenseReport } from './sense-report';
+import { readToolReport, type ToolAction } from './tool-action';
+
+export type { ToolAction } from './tool-action';
 
 export type LLMTier = 'local' | 'cloud';
 
@@ -53,12 +58,21 @@ export interface CompanionMessage {
   voiceReadyMs?: number;
   /** ms por etapa del turno (`turn:measured`). */
   stages?: TurnStages;
+  /** Solo en mensajes del dueño: lo que Shiro hizo con herramientas para contestarlo. */
+  actions?: ToolAction[];
+  /** Solo en mensajes del dueño: los modelos que no pudieron contestarlo. */
+  failures?: TurnFailure[];
+  /**
+   * Solo en mensajes de Shiro: se cayó la conexión mientras lo decía. Se quita
+   * al volver a decirlo.
+   */
+  voiceCut?: true;
 }
 
 /** Lo que tardó cada etapa de un turno, como llega en `turn:measured`. */
 export type TurnStages = EventMap['turn:measured']['stages'];
 
-/** Un LLM que no pudo responder en el turno en curso (`llm:failed`). */
+/** Un modelo que no pudo contestar a un mensaje (`llm:failed`). */
 export interface TurnFailure {
   reason: TurnFailureReason;
   tier: LLMTier;
@@ -86,25 +100,6 @@ export interface CompanionState {
   unheard: boolean;
   /** Subtítulo de Shiro mientras habla (vacío cuando no). */
   subtitle: string;
-  /**
-   * Se cortó la voz de Shiro porque se cayó la conexión mientras hablaba.
-   * Se mantiene hasta que empieza el turno siguiente (el usuario escribe o
-   * habla, o llega una respuesta nueva).
-   */
-  voiceCutByConnection: boolean;
-  /**
-   * Fallos de LLM del turno en curso, para explicar qué pasó. Se borran al
-   * empezar el turno siguiente o al perder la conexión. La respuesta de Shiro
-   * de ese turno no los borra, porque llega después del fallo; la siguiente
-   * respuesta sí (ver `turnFailuresAnswered`).
-   */
-  turnFailures: TurnFailure[];
-  /**
-   * Ya llegó la respuesta del turno de esos fallos. Otra respuesta sin turno
-   * nuevo por medio (un reporte de self-dev, el turno de otro cliente) ya no
-   * habla de ellos, así que los borra.
-   */
-  turnFailuresAnswered: boolean;
   /** Historial completo de conversación. */
   history: CompanionMessage[];
   /**
@@ -157,9 +152,6 @@ export const INITIAL_STATE: CompanionState = {
   sttLive: '',
   unheard: false,
   subtitle: '',
-  voiceCutByConnection: false,
-  turnFailures: [],
-  turnFailuresAnswered: false,
   history: [],
   initiative: null,
   notes: null,
@@ -176,13 +168,13 @@ export type CompanionAction =
   | { type: 'STT_FINAL'; text: string; userId: string }
   | { type: 'USER_SAID'; text: string; userId: string; messageId?: string }
   | { type: 'TURN_ACCEPTED'; turnId: string; messageId?: string }
-  | { type: 'TURN_ENDED'; turnId: string }
+  | { type: 'TURN_ENDED'; turnId: string; outcome: TurnOutcome }
   | { type: 'ROUTED'; tier: LLMTier }
   | {
       type: 'SHIRO_REPLY';
       text: string;
       emotion: Emotion;
-      /** Falta si el texto no lo escribió un modelo (aviso o frase de error). */
+      /** Falta si el texto no lo escribió un modelo (un aviso). */
       tier?: LLMTier;
       latencyMs: number;
       turnId?: string;
@@ -190,7 +182,10 @@ export type CompanionAction =
       trigger?: TurnTrigger;
     }
   | { type: 'TURN_MEASURED'; turnId: string; stages: TurnStages; totalMs: number }
-  | { type: 'TURN_FAILED'; reason: TurnFailureReason; tier: LLMTier }
+  | { type: 'TURN_FAILED'; turnId: string; reason: TurnFailureReason; tier: LLMTier }
+  | { type: 'TOOL_REPORTED'; turnId: string; report: ToolReport }
+  /** El dueño quiere oír otra vez un mensaje de Shiro. */
+  | { type: 'VOICE_REPEATED'; turnId: string; text: string }
   | { type: 'AUDIO_READY'; turnId: string; audioId: string }
   | { type: 'SPEAK_END'; audioId?: string }
   | { type: 'LISTEN_END' }
@@ -215,10 +210,9 @@ export type CompanionAction =
 /**
  * Mapea un `MemoryEntry` (server-side) a un `CompanionMessage` (UI). El
  * cambio sutil: `MemoryEntry.role` es `'user' | 'assistant' | 'tool'` y el
- * chat de la UI usa `'user' | 'shiro'`. Los turnos `tool` (acciones agénticas,
- * ADR 0022 §6) son memoria interna y se filtran antes de llegar aquí. La
- * metadata rica (emoción, tier, latencia, origen y disparo) viaja en `MemoryEntry.metadata`;
- * aquí la desempacamos.
+ * chat de la UI usa `'user' | 'shiro'`. Los turnos `tool` no llegan aquí (ver
+ * `toHistory`). La metadata rica (emoción, tier, latencia, origen y disparo)
+ * viaja en `MemoryEntry.metadata`; aquí la desempacamos.
  */
 function entryToMessage(entry: MemoryEntry): CompanionMessage {
   const role: 'user' | 'shiro' = entry.role === 'assistant' ? 'shiro' : 'user';
@@ -242,9 +236,68 @@ function entryToMessage(entry: MemoryEntry): CompanionMessage {
       message.origin = 'shiro';
       if (isTurnTrigger(meta.trigger)) message.trigger = meta.trigger;
     }
+  } else {
+    // El servidor guarda el mensaje del dueño con el id de su turno: así un
+    // turno que sigue en marcha tras recargar encuentra su mensaje.
+    message.turnId = entry.id;
   }
   return message;
 }
+
+/**
+ * El historial de la memoria. Los turnos `tool` no son mensajes: cada uno
+ * cuelga del mensaje del dueño que lo pidió, que es el anterior.
+ */
+function toHistory(entries: readonly MemoryEntry[]): CompanionMessage[] {
+  let history: CompanionMessage[] = [];
+  for (const entry of entries) {
+    if (entry.role !== 'tool') {
+      history.push(entryToMessage(entry));
+      continue;
+    }
+    const report = readToolReport(entry.metadata);
+    if (report === undefined) continue;
+    history = updateLast(
+      history,
+      ({ role }) => role === 'user',
+      withAction(report, entry.timestamp),
+    );
+  }
+  return history;
+}
+
+/** Cambia el último mensaje que cumple algo. Si no hay nada que cambiar, la lista es la misma. */
+function updateLast(
+  history: CompanionMessage[],
+  matches: (message: CompanionMessage) => boolean,
+  change: (message: CompanionMessage) => CompanionMessage,
+): CompanionMessage[] {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const message = history[index];
+    if (message === undefined || !matches(message)) continue;
+    const changed = change(message);
+    if (changed === message) return history;
+    return [...history.slice(0, index), changed, ...history.slice(index + 1)];
+  }
+  return history;
+}
+
+/** Con la misma lista, el mismo estado: no hay nada que repintar. */
+function withHistory(state: CompanionState, history: CompanionMessage[]): CompanionState {
+  return history === state.history ? state : { ...state, history };
+}
+
+const isAsked =
+  (turnId: string) =>
+  (message: CompanionMessage): boolean =>
+    message.role === 'user' && message.turnId === turnId;
+
+const withAction =
+  (report: ToolReport, timestamp: string) =>
+  (message: CompanionMessage): CompanionMessage => ({
+    ...message,
+    actions: [...(message.actions ?? []), { ...report, timestamp }],
+  });
 
 function endSpeech(state: CompanionState): CompanionState {
   return {
@@ -267,9 +320,6 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         sttLive: '',
         unheard: false,
         subtitle: '',
-        voiceCutByConnection: false,
-        turnFailures: [],
-        turnFailuresAnswered: false,
       };
 
     case 'STT_PARTIAL':
@@ -287,9 +337,6 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       return {
         ...state,
         unheard: false,
-        voiceCutByConnection: false,
-        turnFailures: [],
-        turnFailuresAnswered: false,
         history: [
           ...state.history,
           {
@@ -324,6 +371,16 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       return {
         ...state,
         pendingTurnIds,
+        // Falló y nadie dijo por qué: que el mensaje no se quede sin contestar
+        // y sin explicación.
+        history:
+          action.outcome === 'failed'
+            ? updateLast(state.history, isAsked(action.turnId), (message) =>
+                message.failures === undefined
+                  ? { ...message, failures: [{ reason: 'unknown', tier: 'local' }] }
+                  : message,
+              )
+            : state.history,
         thinking: !state.speaking && pendingTurnIds.length > 0,
         routedTo: state.pendingTurnIds[0] === action.turnId ? null : state.routedTo,
       };
@@ -343,11 +400,6 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         speakingAudioId: null,
         earlyAudioEndId: null,
         routedTo: null,
-        voiceCutByConnection: false,
-        // La primera respuesta tras un fallo es la de ese turno: el aviso se
-        // queda. La siguiente ya es de otra cosa: se borra.
-        turnFailures: state.turnFailuresAnswered ? [] : state.turnFailures,
-        turnFailuresAnswered: !state.turnFailuresAnswered && state.turnFailures.length > 0,
         emotion: action.emotion,
         subtitle: action.text,
         history: [
@@ -366,36 +418,58 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         ],
       };
 
-    case 'TURN_MEASURED': {
+    case 'TURN_MEASURED':
       // Los tiempos van a la respuesta de ESE turno, no a la última: con dos
       // turnos solapados la última puede ser de otro, y un cliente que
       // conecta a mitad de turno recibe medidas de respuestas que no vio.
-      let index = state.history.length - 1;
-      while (
-        index >= 0 &&
-        (state.history[index]?.role !== 'shiro' || state.history[index]?.turnId !== action.turnId)
-      )
-        index -= 1;
-      const reply = state.history[index];
-      if (reply === undefined) return state;
-      const history = [...state.history];
-      history[index] = { ...reply, voiceReadyMs: action.totalMs, stages: action.stages };
-      return { ...state, history };
-    }
+      return withHistory(
+        state,
+        updateLast(
+          state.history,
+          ({ role, turnId }) => role === 'shiro' && turnId === action.turnId,
+          (reply) => ({ ...reply, voiceReadyMs: action.totalMs, stages: action.stages }),
+        ),
+      );
 
     case 'TURN_FAILED': {
-      const failure: TurnFailure = { reason: action.reason, tier: action.tier };
-      // Un fallo tras la respuesta es de un turno nuevo que este cliente no
-      // vio empezar: la lista vuelve a empezar.
-      if (state.turnFailuresAnswered) {
-        return { ...state, turnFailures: [failure], turnFailuresAnswered: false };
-      }
-      const repeated = state.turnFailures.some(
-        (f) => f.reason === failure.reason && f.tier === failure.tier,
+      const { reason, tier } = action;
+      return withHistory(
+        state,
+        updateLast(state.history, isAsked(action.turnId), (message) => {
+          const failures = message.failures ?? [];
+          if (failures.some((known) => known.reason === reason && known.tier === tier)) {
+            return message;
+          }
+          return { ...message, failures: [...failures, { reason, tier }] };
+        }),
       );
-      if (repeated) return state;
-      return { ...state, turnFailures: [...state.turnFailures, failure] };
     }
+
+    case 'TOOL_REPORTED':
+      return withHistory(
+        state,
+        updateLast(
+          state.history,
+          isAsked(action.turnId),
+          withAction(action.report, new Date().toISOString()),
+        ),
+      );
+
+    case 'VOICE_REPEATED':
+      // Como una respuesta, pero sin mensaje nuevo: la voz tarda en llegar.
+      return {
+        ...state,
+        speaking: true,
+        speakingTurnId: action.turnId,
+        speakingAudioId: null,
+        earlyAudioEndId: null,
+        subtitle: action.text,
+        history: updateLast(
+          state.history,
+          ({ role, text }) => role === 'shiro' && text === action.text,
+          ({ voiceCut: _cut, ...message }) => message,
+        ),
+      };
 
     case 'AUDIO_READY':
       if (action.turnId !== state.speakingTurnId) return state;
@@ -432,9 +506,6 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
         // Lo que se estaba dictando se pierde: al volver hay que decirlo.
         unheard: state.listening,
         subtitle: '',
-        // Al volver, el aviso sería el de un turno que ya no existe.
-        turnFailures: [],
-        turnFailuresAnswered: false,
         // Lo que saben los sentidos caduca en segundos, y el servidor los
         // anuncia otra vez al conectar: puede haber vuelto con otros.
         senses: [],
@@ -443,9 +514,16 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       };
 
     case 'VOICE_CUT':
-      // Lo emite `AudioProvider` tras cortar un audio al caer la conexión;
-      // `CONNECTION_LOST` no lo toca (conserva el aviso).
-      return { ...state, voiceCutByConnection: true };
+      // Lo emite `AudioProvider` tras cortar un audio al caer la conexión,
+      // antes de que `CONNECTION_LOST` borre el subtítulo.
+      return withHistory(
+        state,
+        updateLast(
+          state.history,
+          ({ role, text }) => role === 'shiro' && text === state.subtitle,
+          (message) => ({ ...message, voiceCut: true }),
+        ),
+      );
 
     case 'SET_EMOTION':
       return { ...state, emotion: action.emotion };
@@ -511,7 +589,7 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       if (state.history.length > 0 && !state.memoryClearUnconfirmed && !otherScope) return state;
       return {
         ...state,
-        history: action.entries.filter((e) => e.role !== 'tool').map(entryToMessage),
+        history: toHistory(action.entries),
         historyScope: action.scope ?? state.historyScope,
         memoryClearUnconfirmed: false,
       };
@@ -532,12 +610,19 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
       // Sin un instante que se pueda leer no se sabe qué quitar: no se quita
       // nada. Lo mismo con un mensaje sin fecha legible: se queda.
       if (Number.isNaN(from)) return settled;
+      const stays = ({ timestamp }: { timestamp: string }): boolean => {
+        const at = Date.parse(timestamp);
+        return Number.isNaN(at) || at < from;
+      };
       return {
         ...settled,
-        history: state.history.filter((message) => {
-          const at = Date.parse(message.timestamp);
-          return Number.isNaN(at) || at < from;
-        }),
+        history: state.history
+          .filter(stays)
+          .map((message) =>
+            message.actions === undefined
+              ? message
+              : { ...message, actions: message.actions.filter(stays) },
+          ),
       };
     }
 

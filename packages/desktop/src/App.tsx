@@ -18,7 +18,7 @@
  * `BusProvider` cae al default `InProcessTransport`.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { EventMap, IEventBus } from '@proyecto-shiro/core';
 import { BusProvider } from './bus-context';
 import { ConnectionProvider, type ConnectionSource } from './connection/connection-context';
@@ -29,7 +29,7 @@ import { usePresenceReporter } from './state/use-presence-reporter';
 import { SystemNotices } from './notices/SystemNotices';
 import { AudioProvider } from './audio/audio-context';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { readMenuHidden, writeMenuHidden } from './layout/menu-preference';
+import { readFlag, writeFlag } from './layout/stored-flag';
 import { Sidebar, Header, type ScreenId, type ShiroTabId, type SystemTabId } from './layout';
 import { ConversationScreen, ShiroScreen, SystemScreen } from './screens';
 import { UpdateBanner } from './updater/UpdateBanner';
@@ -148,11 +148,14 @@ function AppShell({
   const [screen, setScreen] = useState<ScreenId>('chat');
   const [shiroTab, setShiroTab] = useState<ShiroTabId>('profile');
   const [systemTab, setSystemTab] = useState<SystemTabId>('status');
-  const [menuHidden, setMenuHidden] = useState(readMenuHidden);
+  const [menuHidden, setMenuHidden] = useState(() => readFlag('menu-hidden', false));
+  // Lo que hay a medio escribir sobrevive al cambio de pantalla, no a cerrar la
+  // app: puede ser privado, así que no va al disco.
+  const savedDraft = useRef('');
   const wakeUp = useWakeUp();
 
   function toggleMenu(): void {
-    writeMenuHidden(!menuHidden);
+    writeFlag('menu-hidden', !menuHidden);
     setMenuHidden(!menuHidden);
   }
 
@@ -185,6 +188,11 @@ function AppShell({
                 setSystemTab('status');
                 setScreen('system');
               }}
+              onCheckKey={() => {
+                setSystemTab('keys');
+                setScreen('system');
+              }}
+              savedDraft={savedDraft}
             />
           )}
           {screen === 'shiro' && <ShiroScreen tab={shiroTab} onTabChange={setShiroTab} />}

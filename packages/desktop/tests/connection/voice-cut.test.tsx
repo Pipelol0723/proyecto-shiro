@@ -1,11 +1,11 @@
 /**
  * Decisión del dueño (2026-11-13): si la conexión se cae mientras Shiro habla,
  * la voz se corta en local y el usuario ve un aviso claro. El aviso no sale si
- * no había voz sonando (para eso ya está el banner) y dura hasta el turno
- * siguiente.
+ * no había voz sonando (de eso ya habla el escenario). Desde RD-4 es una fila
+ * del hilo, bajo lo que estaba diciendo, y se queda hasta que lo repite.
  */
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EventBus,
@@ -24,7 +24,7 @@ vi.mock('../../src/components/Avatar', () => ({
   Avatar: () => <div data-testid="avatar" />,
 }));
 
-const NOTICE = 'Hay un problema con la conexión: se cortó lo que estaba diciendo.';
+const NOTICE = 'Me quedé a medias';
 
 // Como el navegador: asignar una cadena vacía a un audio con fuente dispara `error`.
 class FakeAudio {
@@ -175,31 +175,14 @@ describe('caída de conexión mientras Shiro habla', () => {
     act(() => {
       source.set('closed');
     });
-    const notice = screen.getByText(NOTICE);
-    expect(notice.getAttribute('role')).toBe('status');
+    expect(screen.getByText(NOTICE).closest('li')?.previousElementSibling?.textContent).toContain(
+      'hola',
+    );
+    // También lo oye quien usa un lector de pantalla.
+    expect(document.querySelector('[data-announcer]')?.textContent).toMatch(/^Me quedé a medias\./);
   });
 
-  it('el aviso sigue al reconectar y se va al enviar un mensaje', async () => {
-    const { source, speak } = setup();
-    await speak();
-    act(() => {
-      source.set('closed');
-    });
-    act(() => {
-      source.set('open');
-    });
-    expect(screen.getByText(NOTICE)).toBeTruthy();
-
-    const input = screen.getByRole('textbox');
-    fireEvent.change(input, { target: { value: 'hola' } });
-    await act(async () => {
-      fireEvent.submit(input.closest('form')!);
-      await Promise.resolve();
-    });
-    expect(screen.queryByText(NOTICE)).toBeNull();
-  });
-
-  it('el aviso se va cuando llega una respuesta nueva de Shiro', async () => {
+  it('al reconectar sigue ahí, y con otro turno se queda como constancia', async () => {
     const { bus, source, speak } = setup();
     await speak();
     act(() => {
@@ -208,9 +191,8 @@ describe('caída de conexión mientras Shiro habla', () => {
     act(() => {
       source.set('open');
     });
-    expect(screen.getByText(NOTICE)).toBeTruthy();
-
     await act(async () => {
+      await bus.emit('user:message', { text: 'sigue', userId: 'me' });
       await bus.emit('llm:responded', {
         text: 'otra',
         emotion: 'neutral',
@@ -218,22 +200,36 @@ describe('caída de conexión mientras Shiro habla', () => {
         latencyMs: 5,
       } as EventMap['llm:responded']);
     });
-    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+    // Pero ya no es lo último: no se anuncia otra vez.
+    expect(document.querySelector('[data-announcer]')?.textContent).toBe('');
   });
 
-  it('el aviso se va cuando el usuario empieza a hablar', async () => {
+  it('se puede repetir en voz desde la propia fila, y entonces se va', async () => {
     const { bus, source, speak } = setup();
     await speak();
     act(() => {
       source.set('closed');
     });
+    const repeat = (): HTMLButtonElement =>
+      within(screen.getByText(NOTICE).closest('li')!).getByRole('button', {
+        name: 'Repetir en voz',
+      });
+    expect(repeat().title).toBe('Sin conexión no puedo.');
+    expect(repeat().disabled).toBe(true);
     act(() => {
       source.set('open');
     });
+
+    const asked = vi.fn();
+    bus.on('tts:repeat', asked);
     await act(async () => {
-      await bus.emit('stt:listening', { userId: 'me' });
+      fireEvent.click(repeat());
+      await Promise.resolve();
     });
+    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ text: 'hola' }));
     expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.getByText('Hablando')).toBeTruthy();
   });
 
   it('el corte no emite tts:audio-ended ni vuelve a cortar al reconectar', async () => {

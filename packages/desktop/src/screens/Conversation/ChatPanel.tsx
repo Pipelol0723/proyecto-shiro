@@ -1,63 +1,51 @@
 /**
- * ChatPanel — historial de conversación colapsable.
+ * ChatPanel — el hilo de la conversación, a la derecha y plegable.
  *
- * Lateral derecho. Lista los mensajes (user + shiro) con un chip
- * indicando origen, tier, latencia y emoción si están disponibles. Se abre
- * por el último mensaje y sigue a los nuevos, salvo que se haya subido a leer.
+ * Qué filas tiene lo decide `thread-view.ts`. Se abre por el último mensaje y
+ * sigue a los nuevos, salvo que se haya subido a leer: entonces dice cuántos
+ * hay y lleva abajo.
  */
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { TriggerKind } from '@proyecto-shiro/core';
-import type { CompanionMessage, TurnStages } from '../../state/companion-reducer';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { threadItems, type ThreadInput, type ThreadItem } from './thread-view';
+import { ThreadMessage } from './ThreadMessage';
+import { ActionRow, FailureRow, VoiceCutRow, type ThreadActions } from './ThreadRows';
+import { useToday } from './use-today';
 import styles from './ChatPanel.module.css';
 
-export interface ChatPanelProps {
-  history: readonly CompanionMessage[];
+export interface ChatPanelProps extends Omit<ThreadInput, 'today'> {
   open: boolean;
   onToggle: () => void;
-}
-
-/** Nombre de cada etapa del turno, en el orden en que ocurren. */
-const STAGE_LABELS: [keyof TurnStages, string][] = [
-  ['route', 'elegir modelo'],
-  ['context', 'memoria'],
-  ['llm', 'respuesta'],
-  ['persist', 'guardar'],
-  ['tts', 'voz'],
-];
-
-const TRIGGER_TITLES: Record<TriggerKind, string> = {
-  greeting: 'Lo dijo por su cuenta, al abrir la app.',
-  return: 'Lo dijo por su cuenta, al verte volver.',
-  silence: 'Lo dijo por su cuenta, tras un rato de silencio.',
-  date: 'Lo dijo por su cuenta, por una fecha que tenía apuntada.',
-  topic: 'Lo dijo por su cuenta, para retomar algo que tenía apuntado.',
-  opinion: 'Lo dijo por su cuenta, para opinar sobre lo que hablabais.',
-  break: 'Lo dijo por su cuenta, para proponerte un descanso.',
-  improve: 'Lo dijo por su cuenta, para proponer una mejora de sí misma.',
-  reminder: 'Un aviso que le pediste.',
-};
-
-/** El desglose del turno para el texto emergente: «elegir modelo 120 ms · memoria 35 ms · …». */
-function describeStages(stages: TurnStages | undefined, totalMs: number): string {
-  const intro = 'Tiempo hasta tener lista la voz de la respuesta';
-  if (stages === undefined) return intro;
-  const parts = STAGE_LABELS.filter(([stage]) => stages[stage] !== undefined).map(
-    ([stage, label]) => `${label} ${String(stages[stage])} ms`,
-  );
-  // Lo que no es de ninguna etapa, para que la suma cuadre con el total.
-  const measured = STAGE_LABELS.reduce((sum, [stage]) => sum + (stages[stage] ?? 0), 0);
-  if (totalMs > measured) parts.push(`resto ${String(totalMs - measured)} ms`);
-  return parts.length === 0 ? intro : `${intro}: ${parts.join(' · ')}`;
+  actions: ThreadActions;
 }
 
 /** A cuánto del final se sigue contando como estar abajo. */
 const NEAR_END_PX = 40;
 
-export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Element {
-  const list = useRef<HTMLOListElement>(null);
+/** Memorizado: la pantalla se repinta con cada tecla que se escribe en el campo. */
+export const ChatPanel = memo(function ChatPanel({
+  history,
+  pendingTurnIds,
+  subtitle,
+  open,
+  onToggle,
+  actions,
+}: ChatPanelProps): JSX.Element {
+  const today = useToday();
+  const items = useMemo(
+    () => threadItems({ history, pendingTurnIds, subtitle, today }),
+    [history, pendingTurnIds, subtitle, today],
+  );
+
+  const thread = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const seen = useRef(0);
+  // Cuántos mensajes había al subir a leer. `null` estando abajo.
+  const [leftAt, setLeftAt] = useState<number | null>(null);
+
+  function follow(): void {
+    if (thread.current !== null) thread.current.scrollTop = thread.current.scrollHeight;
+  }
 
   useLayoutEffect(() => {
     // Al abrirlo, con la lista vacía y al mandar un mensaje se va al final aunque
@@ -66,22 +54,27 @@ export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Elem
     const sent = history.length > seen.current && history.at(-1)?.role === 'user';
     if (!open || history.length === 0 || sent) atEnd.current = true;
     seen.current = history.length;
-    if (list.current !== null && atEnd.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [history, open]);
+    if (!atEnd.current) return;
+    follow();
+    setLeftAt(null);
+  }, [history, items, open]);
 
   // Si el panel encoge, el navegador conserva la posición y el último mensaje
   // se queda por debajo del borde.
   useEffect(() => {
-    const el = list.current;
+    const el = thread.current;
     if (el === null) return;
     const observer = new ResizeObserver(() => {
-      if (atEnd.current) el.scrollTop = el.scrollHeight;
+      if (atEnd.current) follow();
     });
     observer.observe(el);
     return () => {
       observer.disconnect();
     };
   }, [open]);
+
+  const fresh =
+    leftAt === null ? 0 : history.slice(leftAt).filter(({ role }) => role === 'shiro').length;
 
   return (
     <aside
@@ -93,56 +86,79 @@ export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Elem
         <span className={styles.count}>{history.length}</span>
       </button>
       {open && (
-        <ol
-          ref={list}
-          className={styles.list}
-          onScroll={({ currentTarget: el }) => {
-            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX;
-          }}
-        >
-          {history.length === 0 && (
-            <li className={styles.empty}>Aquí irá quedando lo que hablemos.</li>
-          )}
-          {history.map((msg, i) => (
-            <li
-              // Histórico es append-only; índice es suficiente como key.
-              key={`${msg.timestamp}-${String(i)}`}
-              className={`${styles.msg} ${msg.role === 'user' ? styles.user : styles.shiro}`}
+        <div className={styles.thread}>
+          {/* Lo nuevo lo lee el escenario, que está siempre a la vista: si lo
+              anunciara también el hilo, se oiría dos veces. */}
+          <div
+            ref={thread}
+            className={styles.scroll}
+            role="log"
+            aria-label="Mensajes"
+            aria-live="off"
+            tabIndex={0}
+            onScroll={({ currentTarget: el }) => {
+              atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX;
+              setLeftAt((before) => (atEnd.current ? null : (before ?? history.length)));
+            }}
+          >
+            {history.length === 0 ? (
+              <p className={styles.empty}>Lo que digamos se queda aquí y en mi memoria.</p>
+            ) : (
+              <ol className={styles.list}>
+                {items.map((item) => (
+                  <Row key={item.key} item={item} actions={actions} />
+                ))}
+              </ol>
+            )}
+          </div>
+          {leftAt !== null && (
+            <button
+              type="button"
+              className={styles.jump}
+              onClick={() => {
+                atEnd.current = true;
+                follow();
+                setLeftAt(null);
+                thread.current?.focus();
+              }}
             >
-              <div className={styles.head}>
-                <span className={styles.role}>{msg.role === 'user' ? 'Tú' : 'Shiro'}</span>
-                {msg.role === 'shiro' && msg.origin === 'shiro' && (
-                  <span
-                    className={styles.tag}
-                    title={
-                      msg.trigger === undefined
-                        ? 'Lo dijo por su cuenta, sin que le escribieras.'
-                        : TRIGGER_TITLES[msg.trigger.kind]
-                    }
-                  >
-                    {msg.trigger?.kind === 'reminder' ? 'recordatorio' : 'por su cuenta'}
-                  </span>
-                )}
-                {msg.tier && <span className={styles.tag}>{msg.tier}</span>}
-                {msg.latencyMs !== undefined && (
-                  <span className={styles.tag} title="Tiempo hasta tener el texto de la respuesta">
-                    {msg.latencyMs}ms
-                  </span>
-                )}
-                {msg.voiceReadyMs !== undefined && (
-                  <span className={styles.tag} title={describeStages(msg.stages, msg.voiceReadyMs)}>
-                    voz {msg.voiceReadyMs}ms
-                  </span>
-                )}
-                {msg.emotion && msg.role === 'shiro' && (
-                  <span className={styles.tag}>{msg.emotion}</span>
-                )}
-              </div>
-              <div className={styles.body}>{msg.text}</div>
-            </li>
-          ))}
-        </ol>
+              {describeFresh(fresh)}
+            </button>
+          )}
+        </div>
       )}
     </aside>
   );
+});
+
+function describeFresh(count: number): string {
+  if (count === 0) return 'Ir al último';
+  return count === 1 ? '1 mensaje nuevo' : `${String(count)} mensajes nuevos`;
+}
+
+function Row({ item, actions }: { item: ThreadItem; actions: ThreadActions }): JSX.Element {
+  switch (item.kind) {
+    case 'day':
+      return <li className={styles.day}>{item.label}</li>;
+    case 'message':
+      return <ThreadMessage message={item.message} sounding={item.sounding} actions={actions} />;
+    case 'action':
+      return (
+        <li>
+          <ActionRow action={item.action} />
+        </li>
+      );
+    case 'failure':
+      return (
+        <li>
+          <FailureRow item={item} actions={actions} />
+        </li>
+      );
+    case 'voice-cut':
+      return (
+        <li>
+          <VoiceCutRow item={item} actions={actions} />
+        </li>
+      );
+  }
 }

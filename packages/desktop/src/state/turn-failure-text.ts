@@ -1,23 +1,19 @@
 /**
- * Texto del aviso cuando un LLM no pudo responder (`llm:failed`).
+ * Por qué un modelo no pudo contestar (`llm:failed`).
  *
  * El servidor manda solo el motivo, de una lista cerrada; lo que se le dice
  * a la persona se escribe aquí, en primera persona y con lo que puede hacer.
- * Ver la nota del 2026-11-14 en ADR 0016.
+ * Es solo la causa: si al final contestó con otro modelo o no, lo dice la fila
+ * del hilo (`thread-view.ts`). Ver las notas del 2026-11-14 y del 2026-12-25 en
+ * ADR 0016.
  */
 
 import type { TurnFailureReason } from '@proyecto-shiro/core';
 import type { TurnFailure } from './companion-reducer';
 
-/**
- * Tras un fallo de la nube el turno sigue en local. Se dice que se prueba, no
- * que responderá: el local también puede fallar, y entonces sale su aviso.
- */
-const CLOUD_FALLBACK = 'Pruebo con el modelo local.';
-
 const CLOUD_TEXT: Record<TurnFailureReason, string> = {
-  'missing-key': 'No tengo clave para el modelo de la nube. Puedes ponerla en Sistema → Claves.',
-  auth: 'La nube rechazó mi clave: puede estar mal escrita o caducada. Revísala en Sistema → Claves.',
+  'missing-key': 'No tengo clave para el modelo de la nube.',
+  auth: 'La nube rechazó mi clave: puede estar mal escrita o caducada.',
   quota: 'La nube dice que llegué al límite de uso o que no queda saldo.',
   unavailable: 'No pude conectar con el modelo de la nube.',
   timeout: 'El modelo de la nube tardó demasiado en contestar.',
@@ -43,6 +39,6 @@ const LOCAL_TEXT: Partial<Record<TurnFailureReason, string>> = {
 };
 
 export function describeTurnFailure(failure: TurnFailure): string {
-  if (failure.tier === 'cloud') return `${CLOUD_TEXT[failure.reason]} ${CLOUD_FALLBACK}`;
+  if (failure.tier === 'cloud') return CLOUD_TEXT[failure.reason];
   return LOCAL_TEXT[failure.reason] ?? LOCAL_FALLBACK;
 }

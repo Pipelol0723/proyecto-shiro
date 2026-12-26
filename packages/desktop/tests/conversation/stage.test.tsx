@@ -110,10 +110,11 @@ function mount(props: ScreenProps = {}, connection: TransportState = 'open') {
       </ConnectionProvider>
     </BusProvider>
   );
-  const { rerender } = render(tree());
+  const { rerender, unmount } = render(tree());
   return {
     bus,
     sent,
+    unmount,
     again: () => {
       rerender(tree());
     },
@@ -121,10 +122,14 @@ function mount(props: ScreenProps = {}, connection: TransportState = 'open') {
 }
 
 const user = { userId: 'me', origin: 'user' } as const;
-async function ask(bus: EventBus<EventMap>, text = '¿Qué quedó pendiente?'): Promise<void> {
+async function ask(
+  bus: EventBus<EventMap>,
+  text = '¿Qué quedó pendiente?',
+  [messageId, turnId] = ['m1', 't1'],
+): Promise<void> {
   await act(async () => {
-    await bus.emit('user:message', { text, userId: 'me', messageId: 'm1' });
-    await bus.emit('turn:accepted', { ...user, turnId: 't1', messageId: 'm1' });
+    await bus.emit('user:message', { text, userId: 'me', messageId });
+    await bus.emit('turn:accepted', { ...user, turnId, messageId });
   });
 }
 async function reply(bus: EventBus<EventMap>): Promise<void> {
@@ -478,6 +483,138 @@ describe('el historial en una ventana estrecha', () => {
       onNarrowChange();
     });
     expect(opened()).toBe('true');
+  });
+
+  it('recuerda cómo lo dejaste al volver a abrir la app, cada ancho lo suyo', () => {
+    const first = mount();
+    fireEvent.click(screen.getByRole('button', { name: /Cerrar chat/ }));
+    first.unmount();
+
+    mount();
+    expect(opened()).toBe('false');
+    narrow = true;
+    act(() => {
+      onNarrowChange();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Abrir chat/ }));
+    narrow = false;
+    act(() => {
+      onNarrowChange();
+    });
+    expect(opened()).toBe('false');
+  });
+});
+
+describe('un turno que falla', () => {
+  const noKey = { ...user, turnId: 't1', reason: 'missing-key', tier: 'cloud' } as const;
+  const ollamaDown = { ...user, turnId: 't1', reason: 'unavailable', tier: 'local' } as const;
+  const thread = (): HTMLElement => screen.getByRole('log');
+  const stage = (): HTMLElement => screen.getByRole('region', { name: 'Escenario' });
+  /** Lo que oye quien usa un lector de pantalla. */
+  const announced = (): string | null | undefined =>
+    stage().querySelector('[data-announcer]')?.textContent;
+  async function fail(bus: EventBus<EventMap>): Promise<void> {
+    await ask(bus);
+    await act(async () => {
+      await bus.emit('llm:failed', noKey);
+      await bus.emit('llm:failed', ollamaDown);
+      await bus.emit('turn:ended', { ...user, turnId: 't1', outcome: 'failed' });
+    });
+  }
+
+  it('queda en el hilo, no en el escenario, y vuelve a escuchar', async () => {
+    const { bus } = mount();
+    await fail(bus);
+    expect(within(thread()).getByText('No pude responder')).toBeDefined();
+    expect(within(thread()).getByText(/Ollama/)).toBeDefined();
+    expect(within(stage()).queryByRole('button', { name: 'Reintentar' })).toBeNull();
+    expect(announced()).toMatch(/^No pude responder\..*clave.*Ollama/);
+    expect(screen.getByRole('status').textContent).toBe('En reposo');
+  });
+
+  it('con el historial plegado se ve bajo Shiro, con sus botones, hasta el turno siguiente', async () => {
+    narrow = true;
+    const { bus } = mount();
+    await fail(bus);
+    expect(within(stage()).getByText('No pude responder')).toBeDefined();
+    expect(within(stage()).getByRole('button', { name: 'Reintentar' })).toBeDefined();
+    await ask(bus, 'otra', ['m2', 't2']);
+    expect(within(stage()).queryByText('No pude responder')).toBeNull();
+  });
+
+  it('«Reintentar» vuelve a mandar el mismo mensaje, y el fallo se queda como constancia', async () => {
+    const { bus, sent } = mount();
+    await fail(bus);
+    sent.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+      await Promise.resolve();
+    });
+    expect(sent).toHaveBeenCalledTimes(1);
+    const again = sent.mock.calls[0]?.[0] as EventMap['user:message'];
+    expect(again.text).toBe('¿Qué quedó pendiente?');
+    expect(again.messageId).not.toBe('m1');
+    expect(screen.getByText('No pude responder')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('«Revisar la clave» solo sale si es eso lo que falla', async () => {
+    const onCheckKey = vi.fn();
+    const { bus } = mount({ onCheckKey });
+    await ask(bus);
+    await act(() => bus.emit('llm:failed', ollamaDown));
+    expect(screen.queryByRole('button', { name: 'Revisar la clave' })).toBeNull();
+    await act(() => bus.emit('llm:failed', noKey));
+    fireEvent.click(screen.getByRole('button', { name: 'Revisar la clave' }));
+    expect(onCheckKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('mientras el modelo local lo intenta, lo cuenta; con su respuesta, no lo repite', async () => {
+    const { bus } = mount();
+    await ask(bus);
+    await act(() => bus.emit('llm:failed', noKey));
+    expect(within(thread()).getByText('Pruebo con el modelo local')).toBeDefined();
+    expect(announced()).toMatch(/^Pruebo con el modelo local\./);
+    await reply(bus);
+    expect(within(thread()).getByText('Contesté con el modelo local')).toBeDefined();
+    expect(announced()).toBe('');
+  });
+});
+
+describe('repetir en voz', () => {
+  const repeat = (): HTMLButtonElement => screen.getByRole('button', { name: 'Repetir en voz' });
+
+  it('pide otra vez ese texto y lo dice como cualquier otra frase', async () => {
+    const { bus } = mount();
+    await ask(bus);
+    await reply(bus);
+    expect(repeat().title).toBe('Ya estoy hablando.');
+    fireEvent.click(screen.getByRole('button', { name: 'Detener' }));
+    expect(repeat().disabled).toBe(false);
+
+    const asked = vi.fn();
+    bus.on('tts:repeat', asked);
+    await act(async () => {
+      fireEvent.click(repeat());
+      await Promise.resolve();
+    });
+    expect(asked).toHaveBeenCalledWith({
+      turnId: expect.any(String) as string,
+      text: 'Tres cosas.',
+      userId: 'me',
+    });
+    expect(screen.getByRole('status').textContent).toBe('Hablando');
+    expect(document.querySelector('[data-caption]')?.textContent).toBe('Tres cosas.');
+  });
+
+  it('silenciada no puede, y lo dice', async () => {
+    window.localStorage.setItem('shiro:tts:muted', 'true');
+    const { bus } = mount();
+    await ask(bus);
+    await reply(bus);
+    await act(() => bus.emit('tts:audio-ended', { userId: 'me' }));
+    expect(repeat().disabled).toBe(true);
+    expect(repeat().title).toBe('Estoy silenciada en este dispositivo.');
   });
 });
 

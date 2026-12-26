@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { turnTrigger, type TriggerKind } from '@proyecto-shiro/core';
-import { ChatPanel } from '../../src/screens/Conversation/ChatPanel';
+import { ChatPanel, type ChatPanelProps } from '../../src/screens/Conversation/ChatPanel';
 import type { CompanionMessage } from '../../src/state/companion-reducer';
 
 /** Avisa al panel de que cambió de alto. jsdom no trae `ResizeObserver`. */
@@ -22,6 +22,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** El panel abierto y con conexión, salvo que la prueba diga otra cosa. */
+function panel(history: CompanionMessage[], over: Partial<ChatPanelProps> = {}): JSX.Element {
+  return (
+    <ChatPanel
+      open
+      onToggle={vi.fn()}
+      history={history}
+      pendingTurnIds={[]}
+      subtitle=""
+      actions={{ repeat: vi.fn(), retry: vi.fn() }}
+      {...over}
+    />
+  );
+}
+
 it.each([
   ['greeting', 'por su cuenta', 'Lo dijo por su cuenta, al abrir la app.'],
   ['return', 'por su cuenta', 'Lo dijo por su cuenta, al verte volver.'],
@@ -39,31 +54,27 @@ it.each([
   (kind, label, title) => {
     const timestamp = '2026-12-05T12:00:00.000Z';
     render(
-      <ChatPanel
-        open
-        onToggle={vi.fn()}
-        history={[
-          {
-            role: 'shiro',
-            origin: 'shiro',
-            text: 'Hola',
-            timestamp,
-            ...(kind !== undefined ? { trigger: turnTrigger(kind) } : {}),
-          },
-          { role: 'shiro', origin: 'user', text: 'Bien, ¿y tú?', timestamp },
-          { role: 'user', text: 'Todo bien', timestamp },
-        ]}
-      />,
+      panel([
+        {
+          role: 'shiro',
+          origin: 'shiro',
+          text: 'Hola',
+          timestamp,
+          ...(kind !== undefined ? { trigger: turnTrigger(kind) } : {}),
+        },
+        { role: 'shiro', origin: 'user', text: 'Bien, ¿y tú?', timestamp },
+        { role: 'user', text: 'Todo bien', timestamp },
+      ]),
     );
     const marker = screen.getByText(label);
     expect(marker.title).toBe(title);
     expect(marker.previousElementSibling?.textContent).toBe('Shiro');
-    expect(marker.closest('li')).toBe(screen.getAllByRole('listitem')[0]);
+    expect(marker.closest('li')?.textContent).toContain('Hola');
   },
 );
 
 describe('ChatPanel — por dónde se abre', () => {
-  // jsdom no calcula alturas: cada mensaje mide 100 px y el panel enseña 300.
+  // jsdom no calcula alturas: cada fila mide 100 px y el panel enseña 300.
   const ROW = 100;
   const VIEW = 300;
   let view = VIEW;
@@ -72,7 +83,7 @@ describe('ChatPanel — por dónde se abre', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
       this: HTMLElement,
     ) {
-      return this.children.length * ROW;
+      return this.querySelectorAll('li').length * ROW;
     });
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => view);
   });
@@ -88,21 +99,17 @@ describe('ChatPanel — por dónde se abre', () => {
     }));
   }
 
-  function panel(history: CompanionMessage[], open = true): JSX.Element {
-    return <ChatPanel open={open} onToggle={vi.fn()} history={history} />;
-  }
+  const thread = (): HTMLElement => screen.getByRole('log');
 
   /** Cuánto queda por bajar: 0 es el último mensaje a la vista. */
   function pending(): number {
-    const list = screen.getByRole('list');
-    return Math.max(0, list.scrollHeight - list.scrollTop - view);
+    return Math.max(0, thread().scrollHeight - thread().scrollTop - view);
   }
 
   /** El dueño sube a leer lo de antes. */
   function scrollUp(): void {
-    const list = screen.getByRole('list');
-    list.scrollTop = 200;
-    fireEvent.scroll(list);
+    thread().scrollTop = 200;
+    fireEvent.scroll(thread());
   }
 
   it('abre en el último mensaje, no en el primero', () => {
@@ -121,7 +128,7 @@ describe('ChatPanel — por dónde se abre', () => {
     const history = messages(19);
     const { rerender } = render(panel(history));
     scrollUp();
-    rerender(panel(history, false));
+    rerender(panel(history, { open: false }));
     rerender(panel(history));
     expect(pending()).toBe(0);
   });
@@ -135,7 +142,7 @@ describe('ChatPanel — por dónde se abre', () => {
   it('estando abajo, si la ventana encoge el último mensaje sigue a la vista', () => {
     render(panel(messages(19)));
     // El navegador no deja pasar del final; jsdom, sí.
-    screen.getByRole('list').scrollTop = 19 * ROW - VIEW;
+    thread().scrollTop = thread().scrollHeight - VIEW;
     view = 200;
     expect(pending()).toBe(100);
     act(() => {
@@ -151,14 +158,14 @@ describe('ChatPanel — por dónde se abre', () => {
     act(() => {
       resized();
     });
-    expect(screen.getByRole('list').scrollTop).toBe(200);
+    expect(thread().scrollTop).toBe(200);
   });
 
   it('si has subido a leer, una respuesta nueva no te mueve', () => {
     const { rerender } = render(panel(messages(19)));
     scrollUp();
     rerender(panel(messages(20)));
-    expect(screen.getByRole('list').scrollTop).toBe(200);
+    expect(thread().scrollTop).toBe(200);
   });
 
   it('al mandar un mensaje vuelve abajo, aunque hubieras subido', () => {
@@ -174,7 +181,7 @@ describe('ChatPanel — por dónde se abre', () => {
     scrollUp();
     // Al aceptarse el turno la lista es otra, con los mismos mensajes.
     rerender(panel(sent.map((message) => ({ ...message, turnId: 't1' }))));
-    expect(screen.getByRole('list').scrollTop).toBe(200);
+    expect(thread().scrollTop).toBe(200);
   });
 
   it('si el historial se vacía mientras lees, el que llegue después se abre por el final', () => {
@@ -183,5 +190,152 @@ describe('ChatPanel — por dónde se abre', () => {
     rerender(panel([]));
     rerender(panel(messages(12)));
     expect(pending()).toBe(0);
+  });
+
+  const jump = (): HTMLElement | null =>
+    screen.queryByRole('button', { name: /Ir al último|mensajes? nuevos?/ });
+
+  it('abajo no hay a dónde ir; al subir aparece «Ir al último» y te lleva', () => {
+    render(panel(messages(19)));
+    expect(jump()).toBeNull();
+    scrollUp();
+    expect(jump()?.textContent).toBe('Ir al último');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ir al último' }));
+    expect(pending()).toBe(0);
+    expect(jump()).toBeNull();
+    // El botón se va: quien lo pulsa con el teclado se queda en el hilo.
+    expect(document.activeElement).toBe(thread());
+  });
+
+  it('cuenta lo que Shiro dice mientras lees, y lo olvida al bajar', () => {
+    const { rerender } = render(panel(messages(19)));
+    scrollUp();
+    rerender(panel(messages(20)));
+    expect(jump()?.textContent).toBe('1 mensaje nuevo');
+    rerender(panel(messages(21)));
+    expect(jump()?.textContent).toBe('2 mensajes nuevos');
+
+    thread().scrollTop = thread().scrollHeight - VIEW;
+    fireEvent.scroll(thread());
+    expect(jump()).toBeNull();
+    scrollUp();
+    expect(jump()?.textContent).toBe('Ir al último');
+  });
+
+  it('una fila que crece abajo no se queda a medias: sigue a la vista', () => {
+    const asked = { ...messages(19, 'user').at(-1)!, turnId: 't1' };
+    const failed = { ...asked, failures: [{ reason: 'missing-key', tier: 'cloud' } as const] };
+    const { rerender } = render(panel([asked], { pendingTurnIds: ['t1'] }));
+    rerender(panel([failed], { pendingTurnIds: ['t1'] }));
+    expect(pending()).toBe(0);
+  });
+});
+
+describe('ChatPanel — cada mensaje', () => {
+  const at = (hour: number, minute: number): string =>
+    new Date(2026, 11, 25, hour, minute).toISOString();
+  const said: CompanionMessage = {
+    role: 'shiro',
+    text: 'Tres cosas.',
+    timestamp: at(21, 5),
+    tier: 'local',
+    emotion: 'neutral',
+  };
+  const row = (text: string): HTMLElement => {
+    const item = screen.getByText(text).closest('li');
+    if (item === null) throw new Error(`no hay una fila con «${text}»`);
+    return item;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 25, 23, 59, 0) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lleva su hora, y los días van aparte; a medianoche «Hoy» pasa a «Ayer»', () => {
+    render(panel([said]));
+    expect(within(row('Tres cosas.')).getByText('21:05').getAttribute('datetime')).toBe(
+      said.timestamp,
+    );
+    expect(screen.getByText('Hoy')).toBeDefined();
+    act(() => {
+      vi.advanceTimersByTime(2 * 60_000);
+    });
+    expect(screen.queryByText('Hoy')).toBeNull();
+    expect(screen.getByText('Ayer')).toBeDefined();
+  });
+
+  it('el que suena se marca', () => {
+    render(panel([said, { ...said, text: 'Otra.' }], { subtitle: 'Tres cosas.' }));
+    const marked = screen
+      .getAllByRole('listitem')
+      .filter((item) => item.getAttribute('aria-current') === 'true');
+    expect(marked).toEqual([row('Tres cosas.')]);
+    expect(row('Tres cosas.').querySelector('[data-mark="busy"]')).not.toBeNull();
+  });
+
+  it('copiar lo dice un momento, y también si no pudo', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    render(panel([said]));
+    const copy = (name: string) => within(row('Tres cosas.')).getByRole('button', { name });
+    await act(async () => {
+      fireEvent.click(copy('Copiar'));
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('Tres cosas.');
+    expect(copy('Copiado')).toBeDefined();
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+
+    writeText.mockRejectedValueOnce(new Error('sin permiso'));
+    await act(async () => {
+      fireEvent.click(copy('Copiar'));
+      await Promise.resolve();
+    });
+    expect(copy('No pude copiar')).toBeDefined();
+  });
+
+  it('«Repetir en voz» está solo en los de Shiro, y si no puede dice por qué', () => {
+    const repeat = vi.fn();
+    const history: CompanionMessage[] = [{ ...said, role: 'user', text: 'hola' }, said];
+    const { rerender } = render(panel(history, { actions: { repeat } }));
+    expect(within(row('hola')).queryByRole('button', { name: 'Repetir en voz' })).toBeNull();
+    const button = (): HTMLButtonElement =>
+      within(row('Tres cosas.')).getByRole('button', { name: 'Repetir en voz' });
+    fireEvent.click(button());
+    expect(repeat).toHaveBeenCalledWith('Tres cosas.');
+
+    rerender(panel(history, { actions: { repeat, repeatBlocked: 'Estoy silenciada.' } }));
+    expect(button().disabled).toBe(true);
+    expect(button().title).toBe('Estoy silenciada.');
+  });
+
+  it('una acción es una fila aparte, contada por ella', () => {
+    const action = {
+      toolId: 'fs:write',
+      subject: 'notas/pendientes.md',
+      ok: true,
+      approved: true,
+      timestamp: at(21, 1),
+    };
+    render(panel([{ ...said, role: 'user', text: 'apúntalo', actions: [action] }, said]));
+    expect(row('notas/pendientes.md').textContent).toBe(
+      'Escribí notas/pendientes.md con tu permiso21:01',
+    );
+  });
+
+  it('sin nada que enseñar, dice qué será esto', () => {
+    render(panel([]));
+    expect(screen.getByText('Lo que digamos se queda aquí y en mi memoria.')).toBeDefined();
+  });
+
+  it('el hilo no anuncia nada: lo nuevo lo lee el escenario', () => {
+    render(panel([said]));
+    expect(screen.getByRole('log', { name: 'Mensajes' }).getAttribute('aria-live')).toBe('off');
   });
 });

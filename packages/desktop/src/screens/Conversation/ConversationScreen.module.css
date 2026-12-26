@@ -63,6 +63,16 @@
   display: none;
 }
 
+/* Solo para el lector de pantalla. */
+.announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .aside {
   margin: 0;
   text-align: center;

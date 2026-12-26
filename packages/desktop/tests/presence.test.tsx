@@ -101,13 +101,17 @@ describe('presence:reported', () => {
     ]);
   });
 
-  it('cuenta el dictado en conversación y deja de informar composición al salir', async () => {
+  it('al salir, el dictado deja de contar y un mensaje a medio escribir no', async () => {
     const { bus, report } = setup();
     await act(async () => {
       await bus.emit('stt:listening', { userId: 'me' });
     });
     expect(report).toHaveBeenLastCalledWith({ ...initialReport, composing: true });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Sistema' }));
+    expect(report).toHaveBeenLastCalledWith(initialReport);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conversación' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Borrador' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sistema' }));
     fireEvent.click(screen.getByRole('button', { name: 'Conversación' }));
@@ -115,6 +119,7 @@ describe('presence:reported', () => {
       [initialReport],
       [{ ...initialReport, composing: true }],
       [initialReport],
+      [{ ...initialReport, composing: true }],
     ]);
   });
 });
