@@ -21,7 +21,7 @@ import { BusProvider } from '../../src/bus-context';
 import { CompanionProvider } from '../../src/state/companion-context';
 import { AudioProvider } from '../../src/audio/audio-context';
 import { useAudio } from '../../src/audio/use-audio';
-import { AvatarScreen } from '../../src/screens/Avatar/AvatarScreen';
+import { AppearanceTab } from '../../src/screens/Shiro/AppearanceTab';
 import { ConversationScreen } from '../../src/screens/Conversation/ConversationScreen';
 
 // El Avatar mockeado deja ver qué `audioElement` recibe (riesgo B11).
@@ -195,13 +195,13 @@ describe('AudioProvider', () => {
     });
   });
 
-  it('AvatarScreen dentro de AudioProvider pasa el audio que suena al Avatar', async () => {
+  it('AppearanceTab dentro de AudioProvider pasa el audio que suena al Avatar', async () => {
     const bus = makeBus();
     render(
       <BusProvider bus={bus}>
         <CompanionProvider>
           <AudioProvider>
-            <AvatarScreen />
+            <AppearanceTab />
           </AudioProvider>
         </CompanionProvider>
       </BusProvider>,

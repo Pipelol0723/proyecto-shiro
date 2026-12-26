@@ -16,8 +16,8 @@ import type { TurnFailure } from './companion-reducer';
 const CLOUD_FALLBACK = 'Pruebo con el modelo local.';
 
 const CLOUD_TEXT: Record<TurnFailureReason, string> = {
-  'missing-key': 'No tengo clave para el modelo de la nube. Puedes ponerla en Setup.',
-  auth: 'La nube rechazó mi clave: puede estar mal escrita o caducada. Revísala en Setup.',
+  'missing-key': 'No tengo clave para el modelo de la nube. Puedes ponerla en Sistema → Claves.',
+  auth: 'La nube rechazó mi clave: puede estar mal escrita o caducada. Revísala en Sistema → Claves.',
   quota: 'La nube dice que llegué al límite de uso o que no queda saldo.',
   unavailable: 'No pude conectar con el modelo de la nube.',
   timeout: 'El modelo de la nube tardó demasiado en contestar.',

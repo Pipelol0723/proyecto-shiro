@@ -12,15 +12,15 @@ import { WhisperSttError, type SttFailureCode } from './whisper-stt-client.js';
 
 const STT_TEXT: Record<SttFailureCode, string> = {
   connect:
-    'No pude conectar con Whisper, que es quien me transcribe. Comprueba en Setup que está en marcha.',
+    'No pude conectar con Whisper, que es quien me transcribe. Comprueba en Sistema que está en marcha.',
   'connect-timeout':
-    'Whisper no contesta, y es quien me transcribe. Comprueba en Setup que está en marcha.',
+    'Whisper no contesta, y es quien me transcribe. Comprueba en Sistema que está en marcha.',
   'final-timeout':
-    'Whisper no terminó de transcribir lo que dijiste. Inténtalo otra vez; si se repite, mira su estado en Setup.',
+    'Whisper no terminó de transcribir lo que dijiste. Inténtalo otra vez; si se repite, mira su estado en Sistema.',
   closed: 'Se cortó la conexión con Whisper mientras te escuchaba. Inténtalo otra vez.',
   // También llega antes de hablar (el modelo aún carga): no da nada por dicho.
   server:
-    'Whisper contestó con un error y no pudo transcribir. Inténtalo otra vez en unos segundos; si se repite, mira su estado en Setup.',
+    'Whisper contestó con un error y no pudo transcribir. Inténtalo otra vez en unos segundos; si se repite, mira su estado en Sistema.',
 };
 
 /** Fallos de `getUserMedia`, por el `name` que les pone el navegador. */

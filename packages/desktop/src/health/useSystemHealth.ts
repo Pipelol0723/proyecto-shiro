@@ -4,7 +4,7 @@
  * `system:health-check`.
  *
  * El chequeo lo hace el core-host (server-side, sin CORS — ADR 0024 §6);
- * este hook solo recibe el reporte y lo expone para que el setup wizard
+ * este hook solo recibe el reporte y lo expone para que Sistema
  * lo renderice. Al montar pide un chequeo fresco; el server además lo
  * empuja al conectar.
  */
@@ -56,7 +56,7 @@ export function useSystemHealth(options: UseSystemHealthOptions): UseSystemHealt
       setTimedOut(false);
     });
     // Pide un chequeo al montar. El server también lo empuja al conectar,
-    // así que con cualquiera de los dos el wizard se llena.
+    // así que con cualquiera de los dos la pantalla se llena.
     refresh();
     return () => {
       unsubscribe();

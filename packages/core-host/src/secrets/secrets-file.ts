@@ -3,8 +3,8 @@
  *
  * En `npm run dev` las keys vienen del `.env` de la raíz (cargado por
  * `--env-file-if-exists`). Pero el binario Tauri no tiene un `.env` al
- * lado, así que el usuario las mete por el wizard de Setup → el `core-host`
- * las escribe a un `secrets.env` en su **cwd** (que en el sidecar es el
+ * lado, así que el usuario las mete en Sistema → Claves y el `core-host` las
+ * escribe a un `secrets.env` en su **cwd** (que en el sidecar es el
  * `app_local_data_dir`, fijado por el lanzador Tauri — ver ADR 0024 §2/§6).
  *
  * Al arrancar, `loadSecretsEnv` lee ese archivo y rellena `process.env`
@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 
 export const SECRETS_FILENAME = 'secrets.env';
 
-/** Las keys que el wizard escribe por el bus. */
+/** Las keys que la app manda por el bus. */
 export const MANAGED_KEYS = ['ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY'] as const;
 export type ManagedKey = (typeof MANAGED_KEYS)[number];
 

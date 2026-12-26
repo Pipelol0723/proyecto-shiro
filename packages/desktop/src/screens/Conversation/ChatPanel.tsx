@@ -2,9 +2,11 @@
  * ChatPanel — historial de conversación colapsable.
  *
  * Lateral derecho. Lista los mensajes (user + shiro) con un chip
- * indicando origen, tier, latencia y emoción si están disponibles.
+ * indicando origen, tier, latencia y emoción si están disponibles. Se abre
+ * por el último mensaje y sigue a los nuevos, salvo que se haya subido a leer.
  */
 
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { TriggerKind } from '@proyecto-shiro/core';
 import type { CompanionMessage, TurnStages } from '../../state/companion-reducer';
 import styles from './ChatPanel.module.css';
@@ -49,7 +51,38 @@ function describeStages(stages: TurnStages | undefined, totalMs: number): string
   return parts.length === 0 ? intro : `${intro}: ${parts.join(' · ')}`;
 }
 
+/** A cuánto del final se sigue contando como estar abajo. */
+const NEAR_END_PX = 40;
+
 export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Element {
+  const list = useRef<HTMLOListElement>(null);
+  const atEnd = useRef(true);
+  const seen = useRef(0);
+
+  useLayoutEffect(() => {
+    // Al abrirlo, con la lista vacía y al mandar un mensaje se va al final aunque
+    // se hubiera subido. Que el servidor acepte el mensaje también cambia la
+    // lista, pero no la alarga: eso no mueve a quien está leyendo.
+    const sent = history.length > seen.current && history.at(-1)?.role === 'user';
+    if (!open || history.length === 0 || sent) atEnd.current = true;
+    seen.current = history.length;
+    if (list.current !== null && atEnd.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [history, open]);
+
+  // Si el panel encoge, el navegador conserva la posición y el último mensaje
+  // se queda por debajo del borde.
+  useEffect(() => {
+    const el = list.current;
+    if (el === null) return;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [open]);
+
   return (
     <aside
       className={`${styles.panel} ${open ? styles.open : styles.closed}`}
@@ -60,7 +93,13 @@ export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Elem
         <span className={styles.count}>{history.length}</span>
       </button>
       {open && (
-        <ol className={styles.list}>
+        <ol
+          ref={list}
+          className={styles.list}
+          onScroll={({ currentTarget: el }) => {
+            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX;
+          }}
+        >
           {history.length === 0 && (
             <li className={styles.empty}>Aún no hay mensajes. Probá hablar o escribir.</li>
           )}

@@ -3,7 +3,7 @@
  * encima del switch de pantallas.
  *
  * **El bug que arregla**: antes `useCompanionState` se llamaba dentro de
- * cada pantalla (ConversationScreen, AvatarScreen). Eso ataba el reducer —
+ * cada pantalla (ConversationScreen, AppearanceTab). Eso ataba el reducer —
  * y con él TODO el historial de chat y la suscripción a `memory:snapshot` —
  * al ciclo de vida de la pantalla. Al cambiar de pantalla, React desmontaba
  * el screen, el `useReducer` se destruía y el historial se perdía; al

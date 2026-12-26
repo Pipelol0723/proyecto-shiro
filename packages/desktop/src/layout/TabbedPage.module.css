@@ -1,0 +1,67 @@
+.page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tabs {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 28px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.tab {
+  padding: 10px 12px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  transition: color 160ms var(--ease-out);
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+/* El foco va por dentro: por fuera lo taparía la línea de debajo. */
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.tab.active {
+  color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  /* A lo ancho no se desplaza: el halo del avatar se sale de su sitio. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 20px 28px 28px;
+}
+
+/* Lo primero de cada apartado: una o dos frases que dicen qué hay en él. */
+.lead {
+  max-width: 720px;
+  margin: 0 0 24px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-mute);
+}
+
+.lead code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--accent-2);
+}

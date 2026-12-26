@@ -310,7 +310,7 @@ describe('useMicrophonePTT — Whisper no contesta', () => {
     expect(capture.closeContext).toHaveBeenCalled();
     expect(FakeWebSocket.last().closed).toBe(true);
     expect(result.current.error).toMatch(/Whisper/);
-    expect(result.current.error).toMatch(/Setup/);
+    expect(result.current.error).toMatch(/Sistema/);
     expect(result.current.error).not.toContain('ws://');
   });
 

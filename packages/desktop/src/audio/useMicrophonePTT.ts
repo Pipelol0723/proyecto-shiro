@@ -37,6 +37,11 @@
  *   si no.
  * - **Suprimir cuando el foco está en un input/textarea**: nadie quiere
  *   que Space active el micro mientras está escribiendo.
+ * - **Y en un control al que se llegó con el teclado**: ahí Space es lo que
+ *   lo pulsa. Tras un clic de ratón el foco se queda en el botón, pero Space
+ *   sigue sirviendo para hablar. En el botón del micro (`data-ptt`), siempre.
+ *   `:focus-visible` no vale para distinguirlos: Chromium lo da por bueno en
+ *   cuanto se toca una tecla, también en un botón pulsado con el ratón.
  *
  * Ver ADR 0019, decisión 4 (push-to-talk como activación primaria).
  */
@@ -109,6 +114,40 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return false;
 }
 
+/** Un control que no es la página entera ni el botón del micro. */
+function isOtherControl(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement) || target === document.body) return false;
+  return target.closest('[data-ptt]') === null;
+}
+
+/** Dice si el foco está donde está por el teclado, y no por un clic. */
+function useKeyboardFocus(enabled: boolean): { readonly current: boolean } {
+  const byKeyboard = useRef(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let lastWasKey = false;
+    const onPointer = (): void => {
+      lastWasKey = false;
+      byKeyboard.current = false;
+    };
+    const onKey = (): void => {
+      lastWasKey = true;
+    };
+    const onFocus = (): void => {
+      byKeyboard.current = lastWasKey;
+    };
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('focusin', onFocus, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('focusin', onFocus, true);
+    };
+  }, [enabled]);
+  return byKeyboard;
+}
+
 function microphoneSupported(): boolean {
   return (
     typeof navigator !== 'undefined' &&
@@ -136,6 +175,8 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     microphoneSupported() ? 'idle' : 'unsupported',
   );
   const [error, setError] = useState<string | null>(null);
+
+  const keyboardFocus = useKeyboardFocus(enabled);
 
   // Refs (no causan re-render). El estado en `state` es solo para UI;
   // la lógica decide qué hacer leyendo los refs, que se actualizan
@@ -404,6 +445,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       if (e.code !== activationKey) return;
       if (e.repeat) return;
       if (isTypingTarget(e.target)) return;
+      if (keyboardFocus.current && isOtherControl(e.target)) return;
       e.preventDefault();
       void start();
     }
@@ -419,7 +461,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [activationKey, enabled, start, state, stop]);
+  }, [activationKey, enabled, keyboardFocus, start, state, stop]);
 
   // Limpieza si el componente se desmonta a mitad de turno.
   useEffect(() => {

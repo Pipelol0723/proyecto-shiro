@@ -44,7 +44,7 @@ layout with these tokens:
 | Elevation     | `--shadow-md` (only for what floats)                                                                                                                                                                                   |
 | Easing        | `--ease-out`, `--ease-in-out`                                                                                                                                                                                          |
 
-Icons (`IconChat`, `IconModules`, `IconCharacter`, `IconAvatar`, `IconSetup`,
+Icons (`IconChat`, `IconShiro`, `IconSystem`, `IconOverlay`,
 `IconMic`, `IconSend`) are line glyphs that draw in `currentColor` and take a
 `size` prop — set their color via the parent's `color` (e.g. `var(--accent)`).
 

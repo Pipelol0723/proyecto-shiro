@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { EventBus, InProcessTransport, Logger, type EventMap } from '@proyecto-shiro/core';
-import { ActivitySection, type ActivitySectionProps } from '../src/screens/Setup/ActivitySection';
+import { ActivitySection, type ActivitySectionProps } from '../src/screens/System/ActivitySection';
 
 const PUBLIC_NOTICE =
   'Ahora lo que habláis es público: va a una memoria aparte. Shiro no usa tu memoria privada ni tus apuntes, los recordatorios esperan y la memoria no se puede vaciar.';

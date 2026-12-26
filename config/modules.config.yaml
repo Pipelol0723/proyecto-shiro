@@ -434,7 +434,7 @@ senses:
     # Tras una pausa tarda hasta medio minuto en dar la música por parada.
     # Con el binario instalado todavía no funciona: solo con `npm run dev`.
     enabled: false
-    # false: no llega a ningún modelo; solo se ve en Setup → Sentidos.
+    # false: no llega a ningún modelo; solo se ve en Sistema.
     # in_context: true
     # Cada cuántos segundos se le pregunta al sistema. Mínimo 5.
     # every_seconds: 10
@@ -497,7 +497,7 @@ live:
   # Directos (ADR 0039): Shiro en público. Todo viene apagado y se enciende
   # solo aquí. Por ahora (paso D-1) solo mira: se conecta al chat de tu canal
   # mientras tengas puesto un modo público («en directo») y cuenta cuántos
-  # mensajes llegan por minuto, que la app enseña en Setup. Lo que se dice
+  # mensajes llegan por minuto, que la app enseña en Sistema. Lo que se dice
   # no se guarda: el texto del chat no llega a un modelo, a la memoria ni al
   # registro. Tampoco escribe en el chat.
   # false: no se conecta a nada.
@@ -521,7 +521,7 @@ notices:
   desktop:
     # La notificación del sistema (en Windows, la del centro de
     # notificaciones). El servidor la pide y la enseña cada copia de la app
-    # que la tenga activada, en Setup → Avisos: vienen sin activar.
+    # que la tenga activada, en Sistema (Avisos): vienen sin activar.
     # false: el servidor no se la pide a ninguna copia.
     enabled: true
     # Desde qué importancia sale: low, normal o high. Un recordatorio es

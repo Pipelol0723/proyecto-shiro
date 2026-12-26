@@ -1,5 +1,5 @@
 /**
- * Sección Memoria de Setup (P-11b): pedir que se borre lo de hoy, lo de la
+ * Sección Memoria de Sistema (P-11b): pedir que se borre lo de hoy, lo de la
  * última semana o todo. Dos pasos: el recuento y la confirmación.
  */
 
@@ -12,7 +12,7 @@ import {
   type EventMap,
   type IEventBus,
 } from '@proyecto-shiro/core';
-import { MemorySection } from '../src/screens/Setup/MemorySection';
+import { MemorySection } from '../src/screens/System/MemorySection';
 
 function makeBus(): IEventBus<EventMap> {
   return new EventBus<EventMap>({

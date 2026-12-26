@@ -32,8 +32,8 @@ describe('describeMicError', () => {
   });
 
   it.each<[SttFailureCode, RegExp]>([
-    ['connect', /Setup/],
-    ['connect-timeout', /Setup/],
+    ['connect', /Sistema/],
+    ['connect-timeout', /Sistema/],
     ['final-timeout', /otra vez/i],
     ['closed', /otra vez/i],
     ['server', /otra vez/i],
@@ -47,7 +47,7 @@ describe('describeMicError', () => {
   it('un error del servicio no da por hecho que se dijo algo: también llega antes de hablar', () => {
     const text = describeMicError(new WhisperSttError('server', 'modelo aún cargando'));
     expect(text).not.toMatch(/lo que dijiste/);
-    expect(text).toMatch(/Setup/);
+    expect(text).toMatch(/Sistema/);
   });
 
   it('conectar y no terminar de transcribir no dicen lo mismo', () => {

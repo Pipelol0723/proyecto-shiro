@@ -1,0 +1,1 @@
+export { ShiroScreen } from './ShiroScreen';

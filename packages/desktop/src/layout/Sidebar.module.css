@@ -3,21 +3,49 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 14px 0;
-  gap: 4px;
   background: var(--surface);
   border-right: 1px solid var(--border-soft);
   backdrop-filter: var(--backdrop-blur);
   -webkit-backdrop-filter: var(--backdrop-blur);
 }
 
+/* Con el menú oculto quedan los tres cuadrados, sobre la cabecera y en el
+   mismo sitio: se saca con otro clic sin mover el ratón. */
+.corner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: var(--sidebar-w);
+  display: flex;
+  justify-content: center;
+}
+
+/* Centrado en la altura de la cabecera, en línea con el título. */
 .logo {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 40px;
-  margin-bottom: 12px;
+  width: 56px;
+  height: 36px;
+  margin: calc((var(--header-h) - 36px) / 2) 0;
+  border-radius: var(--radius-sm);
+  transition: background 160ms var(--ease-out);
+}
+
+.logo:hover {
+  background: var(--surface-hover);
+}
+
+.nav {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 4px;
+  gap: 4px;
 }
 
 .item {
@@ -25,8 +53,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 56px;
-  padding: 10px 4px;
+  /* «Conversación» entera, con aire dentro del recuadro activo. */
+  width: 80px;
+  min-height: 56px;
+  padding: 6px 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--ink-mute);
@@ -36,7 +66,7 @@
     color 160ms var(--ease-out);
 }
 
-.item:hover {
+.item:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--ink);
 }
@@ -47,9 +77,20 @@
   color: var(--accent);
 }
 
+/* El sitio del overlay: se ve que está reservado y que aún no se puede usar. */
+.item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Lo de abajo, separado de los destinos. */
+.spacer {
+  flex: 1;
+}
+
 .label {
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1.2;
   font-weight: 500;
-  letter-spacing: 0.02em;
 }

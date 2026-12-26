@@ -54,7 +54,7 @@ export type ServiceStatus = 'ok' | 'down';
 /**
  * Reporte de salud del sistema que el `core-host` produce chequeando los
  * servicios externos (Ollama, Letta, Whisper) y la presencia de las API
- * keys. Lo consume el setup wizard del cliente para mostrar qué falta y
+ * keys. Lo consume Sistema, en el cliente, para mostrar qué falta y
  * cómo arreglarlo. El chequeo es **server-side** (el sidecar tiene acceso
  * de red directo y conoce `process.env`), evitando problemas de CORS si
  * el webview intentara los fetches.
@@ -152,7 +152,7 @@ export interface EventMap {
   /**
    * Reporte de salud del sistema. El `core-host` lo emite al arrancar,
    * al conectar un cliente nuevo, y en respuesta a `system:health-check`.
-   * El setup wizard del cliente lo renderiza. Ver ADR 0024 §6.
+   * El cliente lo enseña en Sistema. Ver ADR 0024 §6.
    */
   'system:health': SystemHealthReport;
 

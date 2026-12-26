@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { LiveSection, type LiveSectionProps } from '../src/screens/Setup/LiveSection';
+import { LiveSection, type LiveSectionProps } from '../src/screens/System/LiveSection';
 import { readLiveReport, type LiveReport } from '../src/state/live-report';
 import type { SenseReport } from '../src/state/sense-report';
 
