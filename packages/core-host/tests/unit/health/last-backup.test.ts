@@ -7,13 +7,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { Logger } from '@proyecto-shiro/core';
-import {
-  BACKUP_WARN_DAYS,
-  backupNotice,
-  logBackupNotice,
-  readLastBackup,
-} from '../../../src/health/last-backup.js';
+import { BACKUP_WARN_DAYS, Logger } from '@proyecto-shiro/core';
+import { backupNotice, logBackupNotice, readLastBackup } from '../../../src/health/last-backup.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'shiro-last-backup-'));
 afterAll(() => {

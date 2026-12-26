@@ -67,6 +67,10 @@ export * from './config/index.js';
 export * from './usage/prices.js';
 export * from './usage/cost.js';
 
+// Cuándo la copia de la memoria está atrasada (P-11a).
+export { BACKUP_WARN_DAYS, backupAge, daysSince } from './backup/backup-age.js';
+export type { BackupAge } from './backup/backup-age.js';
+
 // Schemas + builder del personaje (browser-safe). El CharacterLoader
 // vive en `@proyecto-shiro/core/node`.
 export * from './character/index.js';

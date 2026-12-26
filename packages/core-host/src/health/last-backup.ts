@@ -10,15 +10,16 @@
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { LastBackupInfo, Logger } from '@proyecto-shiro/core';
+import {
+  BACKUP_WARN_DAYS,
+  backupAge,
+  daysSince,
+  type LastBackupInfo,
+  type Logger,
+} from '@proyecto-shiro/core';
 
 /** Nombre de la anotación; el mismo que escribe `scripts/backup/memory-backup.mjs`. */
 export const LAST_BACKUP_FILE = 'last-backup.json';
-
-/** Días sin copia a partir de los que se avisa. */
-export const BACKUP_WARN_DAYS = 14;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Dónde se explica cómo hacer la copia; la app instalada no tiene `npm` al lado. */
 const HOW_TO = 'cómo hacerla: RESTORE.md del repositorio (`npm run backup`)';
@@ -56,10 +57,6 @@ export function readLastBackup(dbPath: string): LastBackupInfo | undefined {
   return { at, complete, lastCompleteAt: isDate(lastCompleteAt) ? lastCompleteAt : null };
 }
 
-function daysSince(iso: string, now: Date): number {
-  return Math.floor((now.getTime() - Date.parse(iso)) / DAY_MS);
-}
-
 /**
  * Qué decir de la copia de seguridad, o `undefined` si está al día.
  *
@@ -72,25 +69,23 @@ export function backupNotice(
   info: LastBackupInfo | undefined,
   now: Date,
 ): BackupNotice | undefined {
-  if (info === undefined) {
+  const age = backupAge(info, now);
+  if (info === undefined || age.state === 'none') {
     return {
       level: 'warn',
       message: `no hay ninguna copia de seguridad de la memoria anotada; ${HOW_TO}`,
     };
   }
-  const days = daysSince(info.at, now);
-  // Un día de margen para relojes desajustados. Más allá, la fecha no se
-  // cree: una anotación del mes que viene callaría el aviso hasta entonces.
-  if (days < -1) {
+  if (age.state === 'future') {
     return {
       level: 'warn',
       message: `la última copia de seguridad de la memoria tiene una fecha del futuro (${info.at}): revisa el reloj y haz otra; ${HOW_TO}`,
     };
   }
-  if (days >= BACKUP_WARN_DAYS) {
+  if (age.state === 'stale') {
     return {
       level: 'warn',
-      message: `la última copia de seguridad de la memoria es de hace ${String(days)} días; ${HOW_TO}`,
+      message: `la última copia de seguridad de la memoria es de hace ${String(age.days)} días; ${HOW_TO}`,
     };
   }
   if (info.lastCompleteAt === null) {
