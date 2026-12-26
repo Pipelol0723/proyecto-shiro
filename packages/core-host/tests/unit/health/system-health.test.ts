@@ -281,13 +281,34 @@ describe('checkSystemHealth', () => {
 
     const withBackup = await checkSystemHealth({
       ...targets,
-      lastBackup,
+      readLastBackup: () => lastBackup,
       fetchImpl: makeFetch(() => 200),
     });
-    const without = await checkSystemHealth({ ...targets, fetchImpl: makeFetch(() => 200) });
+    const without = await checkSystemHealth({
+      ...targets,
+      readLastBackup: () => undefined,
+      fetchImpl: makeFetch(() => 200),
+    });
 
     expect(withBackup.lastBackup).toEqual(lastBackup);
     expect('lastBackup' in without).toBe(false);
+  });
+
+  // Un servicio lento no puede hacer que llegue, tarde, la copia de antes.
+  it('mira la copia después de los servicios', async () => {
+    const order: string[] = [];
+    await checkSystemHealth({
+      ...targets,
+      readLastBackup: () => {
+        order.push('copia');
+        return undefined;
+      },
+      fetchImpl: makeFetch(() => {
+        order.push('servicio');
+        return 200;
+      }),
+    });
+    expect(order).toEqual(['servicio', 'servicio', 'servicio', 'copia']);
   });
 });
 

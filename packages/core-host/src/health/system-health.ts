@@ -159,8 +159,11 @@ export interface CheckSystemHealthOptions extends Omit<HealthTargets, 'ollamaMod
   geminiVoice?: GeminiVoiceStatus;
   /** Lo que se sabe de la clave de la nube por los turnos (`watchCloudKey`). */
   cloudIssue?: ServiceReadiness['cloud'];
-  /** Última copia de seguridad de la memoria (`readLastBackup`). */
-  lastBackup?: LastBackupInfo;
+  /**
+   * Lee la última copia de seguridad de la memoria. Se llama al final: la copia
+   * se hace con la app en marcha, y un servicio lento no debe retrasar lo leído.
+   */
+  readLastBackup?: () => LastBackupInfo | undefined;
 }
 
 /**
@@ -194,13 +197,14 @@ export async function checkSystemHealth(
   const whisperState = whisperReadiness(whisper.body);
   if (whisperState !== undefined) readiness.whisper = whisperState;
   if (options.cloudIssue !== undefined) readiness.cloud = options.cloudIssue;
+  const lastBackup = options.readLastBackup?.();
 
   return {
     services: { ollama: ollama.status, letta: letta.status, whisper: whisper.status },
     secrets: readSecretPresence(),
     ...(options.geminiVoice !== undefined && { geminiVoice: options.geminiVoice }),
     ...(Object.keys(readiness).length > 0 && { readiness }),
-    ...(options.lastBackup !== undefined && { lastBackup: options.lastBackup }),
+    ...(lastBackup !== undefined && { lastBackup }),
     checkedAt: new Date().toISOString(),
   };
 }

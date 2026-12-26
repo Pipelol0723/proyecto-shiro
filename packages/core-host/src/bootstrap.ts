@@ -585,14 +585,12 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
   const checkAndEmitHealth = (): void => {
     void (async (): Promise<void> => {
       try {
-        // Se relee en cada informe: la copia se hace con la app en marcha.
-        const lastBackup = readLastBackup(memoryDbPath);
         const report = await checkSystemHealth({
           ...healthTargets,
           logger,
           ...(geminiVoice !== undefined && { geminiVoice }),
           ...(cloudIssue !== undefined && { cloudIssue }),
-          ...(lastBackup !== undefined && { lastBackup }),
+          readLastBackup: () => readLastBackup(memoryDbPath),
         });
         await bus.emit('system:health', report);
       } catch (err) {
