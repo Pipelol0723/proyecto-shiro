@@ -259,3 +259,11 @@ Nota, sin cambio en este ADR. La anuncia el [ADR 0036](0036-turnos-propios-e-ini
 - **Es solo de palabra.** Ese turno no lleva herramientas: no tiene `selfdev:propose` y no lee el repositorio ni los logs. Su encargo le dice que no puede arreglarlo ni empezar nada.
 - **Arrancar self-dev sigue siendo del dueño**, en un turno suyo y con las dos aprobaciones de este ADR. Si contesta «vale, míralo», ese turno ya es del dueño y sigue el camino de siempre.
 - **No es el bucle de fondo que este ADR aplaza.** Lo único que se mira es una cuenta de turnos fallidos: nada busca por su cuenta qué arreglar.
+
+## Nota 2026-12-26 — el panel pasa a la zona de actividad (RD-5)
+
+Nota, sin cambio en este ADR. Es parte del paso RD-5 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **El panel flotante `SelfDevStatus` se retira.** Lo que contaba (la fase, el enlace del PR o el motivo del fallo) va en la zona de actividad, al pie del historial de la conversación. Los eventos `selfdev:progress` y `selfdev:done` no cambian.
+- **Si se corta la conexión a mitad de una sesión**, la app dice que no sabe si sigue, hasta el siguiente evento. El servidor no repite el estado al reconectar.
+- **No hay «Detener».** El servidor no sabe parar una sesión en marcha; hacerlo pediría enmendar este ADR.

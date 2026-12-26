@@ -177,19 +177,18 @@ packages/desktop/src/
 ├── layout/                      ← Sidebar, Header, TabbedPage y los destinos con sus apartados
 ├── state/                       ← companion-context, companion-reducer, useCompanionState
 ├── screens/
-│   ├── Conversation/            ← ConversationScreen (escenario: `stage-view.ts` decide el estado), Composer y ChatPanel (hilo: `thread-view.ts` decide las filas)
+│   ├── Conversation/            ← ConversationScreen (escenario: `stage-view.ts` decide el estado), Composer y ChatPanel (hilo: `thread-view.ts` decide las filas; al pie, `NoticeDock`, la zona de actividad)
 │   ├── Shiro/                   ← Ficha y Aspecto
 │   └── System/                  ← Estado (salud), Claves (API keys) y Módulos y ajustes
 ├── components/
 │   ├── Orb/                     ← Placeholder visual del avatar (fallback)
 │   ├── Avatar/                  ← Decide Orb vs Live2D + lip-sync + expresión
 │   ├── ToolApproval/            ← Modal de aprobación de tools `confirm`
-│   ├── SelfDev/                 ← Panel de estado del flujo self-dev
 │   ├── Marks/                   ← Cuadrados: estado, «en curso» y la marca
 │   ├── Icons/
 │   └── ErrorBoundary.tsx
 ├── audio/                       ← captura PTT (AudioWorklet) + useTtsPlayback
-├── updater/                     ← useAppUpdater + UpdateBanner (auto-updater)
+├── updater/                     ← useAppUpdater (auto-updater)
 ├── health/                      ← salud del sistema, useWakeUp (arranque y conexión) + useSecretsSave
 ├── styles/
 └── themes/                      ← tema único «Shiro» (CSS vars en :root)
@@ -657,7 +656,7 @@ graph LR
 - **`GEMINI_API_KEY` server-side**: como la de ElevenLabs, vive solo en `process.env` del `core-host` (en el modo empaquetado se guarda desde Sistema → Claves en `secrets.env`). Sin ella, `GeminiTTS` falla en cada turno y la cadena sigue con el siguiente eslabón. El informe de salud lleva solo su presencia.
 - **Contador mensual de `GeminiTTS`**: suma los segundos sintetizados, guarda el total del mes (hora local) en `data/tts-usage.json`, dentro del directorio de trabajo del `core-host`, y avisa en el log al pasar `monthly_warn_seconds` (por defecto 6000). Solo ve el uso de este proceso: la alerta de presupuesto de Google es la que manda.
 - **Aviso de caducidad de la voz de Gemini** (ADR 0034 §5): si `GeminiTTS` está en la cadena, el arranque consulta una vez, en segundo plano, la voz configurada y avisa en el log si caduca en menos de 30 días, ya caducó o no existe. El resultado viaja en el campo `geminiVoice` del informe `system:health`. La voz caduca al año; según lo observado, usarla renueva la fecha, pero Google no lo documenta. La receta y el script para recrearla (`npm run voices`) están en el repo.
-- **Aviso de copia de seguridad atrasada** (P-11a): `npm run backup` anota cada copia en `last-backup.json`, al lado de `memory.db`. El arranque avisa en el log si no hay ninguna o si la última tiene 14 días o más, y la fecha viaja en el campo `lastBackup` del informe `system:health`.
+- **Aviso de copia de seguridad atrasada** (P-11a): `npm run backup` anota cada copia en `last-backup.json`, al lado de `memory.db`. El arranque avisa en el log si no hay ninguna o si la última tiene 14 días o más, y la fecha viaja en el campo `lastBackup` del informe `system:health`. Con ese campo y la misma regla (`backupAge`, en core), la app lo dice en la zona de actividad.
 - **`ELEVENLABS_API_KEY` server-side**: vive solo en `process.env` del `core-host`. Sin ella, ElevenLabsTTS arranca con un `WARN` (no aborta) y todos los turnos caen al fallback.
 - **El bootstrap solo crea el AudioCache si `simulationSpeed !== 0`** — `simulationSpeed === 0` es la señal de "modo test" y mantiene el simulador legacy de `tts:audio-ended` para tests que no levantan red real.
 - **Sin auth en `GET /audio/`**: V1 local-only. CORS acotado: `403` a un `Origin` ajeno y eco exacto del permitido (ADR 0027, 2a); nunca `*`. Cuando llegue multi-device público, habrá que firmar/limitar las URLs.
@@ -704,7 +703,7 @@ graph TD
   - **cwd = `app_local_data_dir`**: el config usa `db_path: ./data/memory.db` _relativo_; fijando el cwd a `%LOCALAPPDATA%\com.pipelol.proyecto-shiro`, el WAL (y con él el `agent_id` de Letta) cae siempre en el mismo sitio escribible. Sin esto, cada arranque resolvía un `memory.db` distinto y provisionaba un agente nuevo → la memoria no continuaba.
   - **Best-effort**: si faltan los recursos del sidecar (modo dev sin `build:sidecar`), Rust loguea y sigue — el dev corre el `core-host` a mano. Y si el `:9876` ya está ocupado, el sidecar que llega tarde se aparta con código 0 en vez de crashear.
 - **Salud y claves en Sistema** (§6; el «setup wizard» del ADR): el `core-host` chequea **server-side** Ollama/Letta/Whisper (evita CORS del webview) y la _presencia_ (nunca el valor) de las API keys, y emite `system:health`; el cliente lo renderiza. Las **keys se introducen desde la app** → el cliente emite `secrets:save` → el `core-host` escribe `secrets.env` (`mode 0600`) en su cwd; al arrancar, `loadSecretsEnv` las mete en `process.env` **sin pisar** un `.env` o env vars reales. Aplican en el siguiente arranque (los módulos LLM/TTS leen las keys al construirse).
-- **Auto-updater** (§4): `tauri-plugin-updater` consulta un `latest.json` firmado con **ed25519** servido por **GitHub Releases**; el cliente (`useAppUpdater`) chequea al montar y, si hay versión nueva, ofrece descargar+reiniciar (`tauri-plugin-process`). Un check fallido (404 sin release aún, sin red) resuelve en silencio — el banner de error queda solo para fallos de instalación. La clave privada vive únicamente como secret de CI (`TAURI_SIGNING_PRIVATE_KEY`); el workflow `release.yml` (disparado por tag `v*.*.*`) construye, firma y publica el release con sus artefactos. Hasta hoy nunca ha servido una actualización: el único release (v0.1.0) sigue en borrador.
+- **Auto-updater** (§4): `tauri-plugin-updater` consulta un `latest.json` firmado con **ed25519** servido por **GitHub Releases**; el cliente (`useAppUpdater`) chequea al montar y, si hay versión nueva, ofrece descargar+reiniciar (`tauri-plugin-process`). Un check fallido (404 sin release aún, sin red) resuelve en silencio — el aviso de error queda solo para fallos de instalación. El aviso va en la zona de actividad, al pie del hilo. La clave privada vive únicamente como secret de CI (`TAURI_SIGNING_PRIVATE_KEY`); el workflow `release.yml` (disparado por tag `v*.*.*`) construye, firma y publica el release con sus artefactos. Hasta hoy nunca ha servido una actualización: el único release (v0.1.0) sigue en borrador.
 - **State del chat en el root**: el `CompanionProvider` monta el reducer del companion **una vez** por encima del switch de pantallas, así la conversación sobrevive a cambiar de pantalla y la suscripción a `memory:snapshot` está siempre viva para rehidratar al reconectar/recargar.
 - **Aplazado**: el **modo overlay** (ventana flotante always-on-top transparente estilo VTuber, §3), por decisión del dueño, y los iconos de branding definitivos.
 
@@ -972,8 +971,8 @@ inmutabilidad son estructurales; `git push` está acotado por regex a ramas
 `shiro/…` (nunca develop/main); el `HybridRouter` fuerza cloud para los gatillos
 de self-dev (`self-dev`, `PR`, `pull request`).
 
-**Cliente**: eventos `selfdev:progress`/`selfdev:done` → panel `SelfDevStatus`
-(fase en curso + link del PR o motivo del fallo). Los dos modales de aprobación
+**Cliente**: eventos `selfdev:progress`/`selfdev:done` → zona de actividad al
+pie del hilo (paso en curso + link del PR o motivo del fallo). Los dos modales de aprobación
 reusan el `ToolApprovalModal` del hito Agentic. Al terminar, Shiro lo anuncia
 por voz, con un aviso del sistema que pasa por la cola de turnos.
 

@@ -318,3 +318,17 @@ CONTRIBUTING.md               ← setup de signing key (nuevo)
   [plan de mejora](../plan-mejora-2026-11.md), apartado 8.1).
 - La interfaz todavía no lo enseña: llega con el chip de estado (RD-7) y la
   zona de actividad (RD-5).
+
+## Nota 2026-12-26 — los avisos, al pie del hilo (§4 y §6)
+
+- El aviso de versión nueva deja de flotar sobre la app: va en la zona de
+  actividad, al pie del historial (RD-5 del
+  [plan de mejora](../plan-mejora-2026-11.md)). Se sigue pidiendo permiso antes
+  de descargar. Si la instalación falla, enseña el error tal cual y deja
+  reintentar.
+- La misma zona enseña lo que dice `lastBackup`: que no hay ninguna copia, que
+  la última tiene 14 días o más, o que su fecha es del futuro. Da la orden para
+  hacerla; la app no la ejecuta.
+- La regla de los 14 días pasa del `core-host` a core (`backupAge`), para que
+  el log y la app no puedan decir cosas distintas.
+- Una copia reciente sin el volcado de Letta sigue siendo solo una nota en el log.
