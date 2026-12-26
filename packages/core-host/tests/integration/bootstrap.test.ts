@@ -994,6 +994,21 @@ describe('core-host bootstrap end-to-end', () => {
         userId: 'me',
       });
 
+      // Esa respuesta se puede volver a oír; algo que no dijo, no.
+      const ended: EventMap['turn:ended'][] = [];
+      clientBus.on('turn:ended', (p) => {
+        if (p.origin === 'system') ended.push(p);
+      });
+      const repeat = { text: 'respuesta del modelo falso', userId: 'me' };
+      await clientBus.emit('tts:repeat', { ...repeat, turnId: 'otra-vez' });
+      await clientBus.emit('tts:repeat', { ...repeat, turnId: 'nunca', text: 'no lo dije' });
+      await waitFor(() => ended.length === 2, { timeoutMs: 15_000 });
+      expect(ended).toMatchObject([
+        { turnId: 'otra-vez', outcome: 'replied' },
+        { turnId: 'nunca', outcome: 'silent' },
+      ]);
+      expect(responded).toHaveLength(1);
+
       await clientTransport.close();
     },
   );

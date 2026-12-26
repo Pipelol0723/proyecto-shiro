@@ -330,12 +330,16 @@ con `turn:ended` al acabar. El mensaje del dueño se guarda al empezar su
 turno, así que el segundo de dos mensajes seguidos ve la respuesta del
 primero. Si llega otro mensaje mientras un turno espera un permiso, el permiso
 se da por rechazado. Los eventos que produce un turno (`router:routed`,
-`llm:responded`, `llm:failed`, `tts:audio`, `turn:measured`) llevan su
-`turnId`, y la respuesta y la medición dicen además quién lo empezó. Por la
+`tool:reported`, `llm:responded`, `llm:failed`, `tts:audio`,
+`turn:measured`) llevan su `turnId`, y la respuesta y la medición dicen además
+quién lo empezó. Un turno que falla no contesta ni habla: salen `llm:failed`
+por cada modelo y `turn:ended` con `failed`, y contarlo es del cliente. Por la
 misma cola pasan los avisos del sistema (`system-notice.ts`): textos que arma
-el código, sin modelo, como el reporte hablado de self-dev. Un turno se puede
-parar con `turn:cancel`, esté en la cola o en marcha: corta la llamada al
-modelo, retira su permiso pendiente y no saca la voz. La voz de un turno
+el código, sin modelo, como el reporte hablado de self-dev. También pasa
+`tts:repeat` (`voice-repeat.ts`), con el que el dueño vuelve a oír algo que
+Shiro ya dijo: solo si consta en la memoria del ámbito en que lo pide. Un turno
+se puede parar con `turn:cancel`, esté en la cola o en marcha: corta la llamada
+al modelo, retira su permiso pendiente y no saca la voz. La voz de un turno
 tampoco sale si el dueño manda otro mensaje mientras ese turno está en marcha.
 
 Cada turno que llega al modelo lleva además, al final de su contexto, la
@@ -886,6 +890,7 @@ sequenceDiagram
         end
     end
     Loop->>Mem: save(turno role:'tool')
+    Loop->>Client: tool:reported
     Loop-->>Claude: tool_result
     Claude->>Claude: ...sigue hasta el respond final
 ```
@@ -905,8 +910,9 @@ Piezas clave:
   aprobación por acción, sin "remember".
 - **Memoria** (ADR 0022 §6): cada acción (ejecutada o cancelada) se persiste
   como turno `role:'tool'` por el mismo WAL + drainer, con los detalles en
-  `metadata` (`ToolTurnMetadata`). Así Shiro recuerda lo que hizo. Los turnos
-  `tool` se filtran del chat del cliente (memoria interna, no burbujas).
+  `metadata` (`ToolTurnMetadata`). Así Shiro recuerda lo que hizo. Al cliente
+  le llega solo un informe corto (`tool-report.ts`: herramienta, sobre qué,
+  cómo acabó y si tuvo permiso), con `tool:reported` y en la instantánea.
 - **Routing** (ADR 0022 §5): el `HybridRouter` gana la dimensión
   `requires_tools` (fast-path determinista + flag del clasificador) que fuerza
   cloud cuando el turno va a necesitar tools.

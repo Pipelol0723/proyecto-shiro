@@ -401,7 +401,7 @@ describe('turn:cancel — mientras el turno avisa de un fallo', () => {
     expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
   });
 
-  it('cancelado al avisar del fallo del modelo local, no dice la frase de error', async () => {
+  it('cancelado al avisar del fallo del modelo local, acaba como cancelado y no como fallido', async () => {
     const llmLocal = makeFakeLLM('llm:local-fake', { hold: broken });
     const { bus, responded, failed, ended, cancel } = setup({ llmLocal });
     bus.on('llm:failed', () => cancel());
@@ -411,28 +411,6 @@ describe('turn:cancel — mientras el turno avisa de un fallo', () => {
     expect(failed).toMatchObject([{ tier: 'local' }]);
     expect(responded).toEqual([]);
     expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
-  });
-
-  it('cancelado con la frase de error ya entregada, su voz no sale y acaba como cancelado', async () => {
-    const llmLocal = makeFakeLLM('llm:local-fake', { hold: broken });
-    const synthesize = vi.fn<ITTSModule['synthesize']>(() =>
-      Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
-    );
-    const { bus, responded, ended, audios, audioEnded, measured, cancel } = setup(
-      { llmLocal, tts: { id: 'tts:spy', synthesize } },
-      new AudioCache(),
-    );
-    bus.on('llm:responded', () => cancel());
-
-    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
-
-    expect(responded).toMatchObject([{ fallback: true }]);
-    // Ni siquiera se empieza a sintetizar.
-    expect(synthesize).not.toHaveBeenCalled();
-    expect(audios).toEqual([]);
-    expect(audioEnded).toEqual([{ userId: 'u1' }]);
-    expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
-    expect(measured).toEqual([]);
   });
 });
 

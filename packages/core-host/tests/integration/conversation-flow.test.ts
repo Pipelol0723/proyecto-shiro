@@ -332,58 +332,52 @@ describe('wireConversationFlow', () => {
     dispose();
   });
 
-  it('si el router falla, emite fallback con emoción neutral', async () => {
+  // Un error no se disfraza de respuesta (ADR 0016, nota del 2026-12-25): ni
+  // texto de Shiro, ni voz. Lo cuenta `llm:failed` y el turno acaba fallido.
+  it.each([
+    { what: 'el router', overrides: () => ({ router: makeRouter({ fail: true }) }) },
+    {
+      what: 'el modelo local',
+      overrides: () => ({ llmLocal: makeLLM('llm:local-mock', { fail: true }) }),
+    },
+  ])('si falla $what, no contesta ni habla: el turno acaba como fallido', async ({ overrides }) => {
     const bus = new EventBus<EventMap>({ logger: makeLogger() });
-    const modules = makeModules({ router: makeRouter({ fail: true }) });
-
-    const responded: EventMap['llm:responded'][] = [];
-    bus.on('llm:responded', (p) => {
-      responded.push(p);
+    const synthesize = vi.fn<ITTSModule['synthesize']>(() =>
+      Promise.resolve({ audio: Buffer.from([1]), mimeType: 'audio/mpeg' }),
+    );
+    const order: string[] = [];
+    for (const name of [
+      'llm:failed',
+      'llm:responded',
+      'tts:audio',
+      'tts:audio-ended',
+      'turn:measured',
+      'turn:ended',
+    ] as const) {
+      bus.on(name, () => {
+        order.push(name);
+      });
+    }
+    const ended: EventMap['turn:ended'][] = [];
+    bus.on('turn:ended', (p) => {
+      ended.push(p);
     });
 
     const dispose = wireConversationFlow({
       bus,
-      modules,
+      modules: makeModules({ tts: { id: 'tts:spy', synthesize }, ...overrides() }),
       systemPrompt: 'Eres Shiro.',
       logger: makeLogger(),
       simulationSpeed: 0,
+      audioCache: new AudioCache(),
     });
 
     await bus.emit('user:message', { text: 'hola', userId: 'u1' });
-    await flushPromises();
 
-    expect(responded).toHaveLength(1);
-    expect(responded[0]?.emotion).toBe('neutral');
-    expect(responded[0]?.text).toMatch(/algo sali/i);
-
-    dispose();
-  });
-
-  it('si el LLM falla, emite fallback con emoción neutral', async () => {
-    const bus = new EventBus<EventMap>({ logger: makeLogger() });
-    const modules = makeModules({
-      llmLocal: makeLLM('llm:local-mock', { fail: true }),
-    });
-
-    const responded: EventMap['llm:responded'][] = [];
-    bus.on('llm:responded', (p) => {
-      responded.push(p);
-    });
-
-    const dispose = wireConversationFlow({
-      bus,
-      modules,
-      systemPrompt: 'Eres Shiro.',
-      logger: makeLogger(),
-      simulationSpeed: 0,
-    });
-
-    await bus.emit('user:message', { text: 'hola', userId: 'u1' });
-    await flushPromises();
-
-    expect(responded).toHaveLength(1);
-    expect(responded[0]?.emotion).toBe('neutral');
-
+    // Lo que tardó en fallar sí se mide.
+    expect(order).toEqual(['llm:failed', 'turn:measured', 'turn:ended']);
+    expect(synthesize).not.toHaveBeenCalled();
+    expect(ended).toMatchObject([{ outcome: 'failed' }]);
     dispose();
   });
 
@@ -510,8 +504,8 @@ describe('wireConversationFlow', () => {
       },
     );
 
-    it('si también falla el local, avisa de cada modelo antes del fallback', async () => {
-      const { bus, order, failed, responded, dispose } = run(
+    it('si también falla el local, avisa de cada modelo y no contesta', async () => {
+      const { bus, order, failed, dispose } = run(
         makeModules({
           router: makeRouter({ tier: 'cloud' }),
           llmCloud: makeLLM('llm:cloud-mock', { error: cloudError(401) }),
@@ -531,8 +525,7 @@ describe('wireConversationFlow', () => {
           turnId: expect.any(String) as string,
         },
       ]);
-      expect(order).toEqual(['llm:failed', 'llm:failed', 'llm:responded']);
-      expect(responded[0]?.text).toMatch(/algo sali/i);
+      expect(order).toEqual(['llm:failed', 'llm:failed']);
       dispose();
     });
 
@@ -550,7 +543,7 @@ describe('wireConversationFlow', () => {
     });
 
     it('si falla el router, avisa con el nivel local y motivo desconocido', async () => {
-      const { bus, failed, responded, dispose } = run(
+      const { bus, order, failed, dispose } = run(
         makeModules({ router: makeRouter({ fail: true }) }),
       );
 
@@ -560,7 +553,7 @@ describe('wireConversationFlow', () => {
       expect(failed).toEqual([
         { reason: 'unknown', tier: 'local', userId: 'u1', turnId: expect.any(String) as string },
       ]);
-      expect(responded[0]?.text).toMatch(/algo sali/i);
+      expect(order).toEqual(['llm:failed']);
       dispose();
     });
 
@@ -1221,9 +1214,9 @@ describe('wireConversationFlow — tiempos del turno', () => {
     // No contestó ningún modelo: la medición no dice ninguno.
     expect(measured[0]).not.toHaveProperty('tier');
     expect(measured[0]?.stages.llm).toBeDefined();
-    expect(measured[0]?.stages.tts).toBeDefined();
-    // No llegó a guardar ninguna respuesta.
+    // No llegó a guardar ninguna respuesta ni a ponerle voz.
     expect(measured[0]?.stages.persist).toBeUndefined();
+    expect(measured[0]?.stages.tts).toBeUndefined();
 
     dispose();
   });
@@ -1271,11 +1264,11 @@ describe('wireConversationFlow — primer audio', () => {
   });
 });
 
-describe('wireConversationFlow — la voz dice de qué turno es', () => {
+describe('wireConversationFlow — la voz y el gasto de un turno', () => {
   it.each([
-    ['de una respuesta', false],
-    ['de la frase de error', true],
-  ])('la voz %s lleva el turnId y el turno anota el gasto en user', async (_name, fail) => {
+    ['con respuesta, la voz lleva el turnId y se anotan los dos gastos', false],
+    ['si el modelo falla, no hay voz y se anota solo lo que gastó el modelo', true],
+  ])('%s', async (_name, fail) => {
     const logger = makeLogger();
     const bus = new EventBus<EventMap>({ logger });
     const cache = new AudioCache();
@@ -1322,10 +1315,10 @@ describe('wireConversationFlow — la voz dice de qué turno es', () => {
     await bus.emit('user:message', { text: 'hola', userId: 'me' });
 
     expect(accepted).toHaveLength(1);
-    expect(audios.map((audio) => audio.turnId)).toEqual([accepted[0]?.turnId]);
+    expect(audios.map((audio) => audio.turnId)).toEqual(fail ? [] : [accepted[0]?.turnId]);
     expect(ledger.monthSummary().rows).toMatchObject([
       { origin: 'user', kind: 'llm', usd: 1 },
-      { origin: 'user', kind: 'tts', usd: 1 },
+      ...(fail ? [] : [{ origin: 'user', kind: 'tts', usd: 1 }]),
     ]);
     expect(reported).toHaveBeenCalledTimes(1);
 
@@ -1514,8 +1507,7 @@ describe('wireConversationFlow — respuesta vacía', () => {
     expect(failed).toEqual([
       { reason: 'empty', tier: 'local', userId: 'me', turnId: expect.any(String) as string },
     ]);
-    expect(responded).toHaveLength(1);
-    expect(responded[0]?.text.trim()).not.toBe('');
+    expect(responded).toEqual([]);
     expect(memory.saved.filter((entry) => entry.role === 'assistant')).toEqual([]);
 
     dispose();
@@ -1541,7 +1533,7 @@ describe('wireConversationFlow — respuesta vacía', () => {
     dispose();
   });
 
-  it('si la nube y el local contestan sin texto, salen los dos avisos y un solo mensaje de fallo', async () => {
+  it('si la nube y el local contestan sin texto, salen los dos avisos y ninguna respuesta', async () => {
     const memory = makeMemory();
     const { bus, failed, responded, dispose } = run(
       makeModules({
@@ -1562,8 +1554,7 @@ describe('wireConversationFlow — respuesta vacía', () => {
       { reason: 'empty', tier: 'cloud', userId: 'me', turnId: expect.any(String) as string },
       { reason: 'empty', tier: 'local', userId: 'me', turnId: expect.any(String) as string },
     ]);
-    expect(responded).toHaveLength(1);
-    expect(responded[0]?.text.trim()).not.toBe('');
+    expect(responded).toEqual([]);
     expect(memory.saved.filter((entry) => entry.role === 'assistant')).toEqual([]);
     expect(measured).toHaveLength(1);
 

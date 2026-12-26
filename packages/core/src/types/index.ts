@@ -57,6 +57,8 @@ export {
   noteDay,
 } from './notes.js';
 
+export type { ToolReport } from './tool-report.js';
+
 export type { ChannelState, ChannelStatus } from './live.js';
 export { CHANNEL_STATES } from './live.js';
 

@@ -246,3 +246,13 @@ Enmienda, implementada en el mismo PR. La pide el [ADR 0036](0036-turnos-propios
 - **Ninguna lanza.** Un error esperable (la hora ya pasó, el almacén está lleno) y un fallo del almacén vuelven al modelo como `ok: false`; los detalles del fallo van al log. Cada llamada queda en la memoria como un turno `tool`, como las demás.
 - **El texto lo escribe el modelo** y se dirá más tarde, en un turno que abre Shiro. Por eso ese turno lo recibe como dato delimitado y sin herramientas (nota del 2026-12-05).
 - **Frontera de confianza (SEC-19):** quien pueda hacer que un turno del dueño llegue a la nube con un texto suyo (cualquier cliente del bus, ADR 0027) puede crear, listar o cancelar recordatorios. No puede hacer más que eso: leer los que hay y dejar hasta 100 textos cortos que Shiro dirá en voz alta, con su tope de gasto.
+
+## Nota 2026-12-25 — las acciones se cuentan en el hilo
+
+Enmienda, implementada en el mismo PR. Es parte del paso RD-4 del [plan de mejora](../plan-mejora-2026-11.md). El §6 guardaba cada acción como un turno `tool` y el cliente no la enseñaba: lo que Shiro hacía solo se sabía por lo que ella contara.
+
+- **Evento nuevo, `tool:reported`**: sale al acabar cada acción de un turno del dueño, antes de su respuesta. Lleva la herramienta, sobre qué fue, si salió bien y si tuvo permiso (`approved`: `null` en las que no lo piden).
+- **«Sobre qué fue» es un dato corto**: la ruta, la orden con sus argumentos, el título o el texto, el primero que haya, en una línea y con 120 caracteres como mucho. Ni los argumentos enteros ni la salida, que pueden llevar el contenido de un archivo.
+- **`memory:snapshot` lleva lo mismo** en la metadata de los turnos `tool`, así que las acciones siguen en el hilo al recargar. Antes viajaban sin metadata.
+- **No se anuncian** las acciones de una sesión de self-dev, que tiene su propio progreso, ni la que acaba con el turno ya cancelado. Esa última queda en la memoria, así que aparece al recargar.
+- **Frontera de confianza (SEC-16):** el dato llega a todos los clientes del bus, como ya hacían `tool:requires-approval` (con más detalle) y la instantánea. No abre nada nuevo mientras el bus siga en loopback; con el token del [ADR 0027](0027-autenticacion-token-bus-stt-multicliente.md) entra en el mismo reparto.

@@ -168,7 +168,7 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied', 'replied']);
   });
 
-  it('si el modelo falla con otro mensaje ya esperando, la frase de error sale sin voz y el turno acaba como fallido', async () => {
+  it('si el modelo falla con otro mensaje ya esperando, el turno acaba como fallido y se oye la voz del segundo', async () => {
     const thinking = deferred();
     const llmGate = deferred();
     let calls = 0;
@@ -190,12 +190,11 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
     llmGate.resolve();
     await Promise.all([first, second]);
 
-    // La frase de error se entrega por escrito; la voz, solo la del segundo.
-    expect(ctx.responded).toMatchObject([{ fallback: true }, {}]);
+    expect(ctx.responded.map((reply) => reply.turnId)).toEqual([ctx.accepted[1]?.turnId]);
     expect(ctx.audios.map((audio) => audio.turnId)).toEqual([ctx.accepted[1]?.turnId]);
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    // Nadie esperaba oír nada del primero: no hay voz que dar por terminada.
+    expect(ctx.audioEnded).toEqual([]);
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['failed', 'replied']);
-    expect(ctx.measured.map((turn) => turn.turnId)).toEqual([ctx.accepted[1]?.turnId]);
   });
 
   it('un turno al que no le sigue ningún mensaje saca su voz', async () => {

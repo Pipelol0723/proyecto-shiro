@@ -275,3 +275,13 @@ Enmienda, implementada en el mismo PR. La anuncia el [ADR 0036](0036-turnos-prop
 - **No distingue clientes**: con dos conectados, el final que informa uno cierra esa voz para los dos.
 - **Una voz deja de contar a los dos minutos de emitirse**, aunque nadie informe de su final: un cliente que se cierra a media frase no deja a Shiro callada. Sin ningún cliente conectado, no cuenta ninguna.
 - **Lo que no cambia:** el contrato de `tts:audio`, `tts:audio-ended` y `tts:cancel`.
+
+## Nota 2026-12-25 — repetir en voz
+
+Enmienda, implementada en el mismo PR. Es parte del paso RD-4 del [plan de mejora](../plan-mejora-2026-11.md).
+
+- **Evento nuevo del cliente, `tts:repeat { turnId, text, userId }`**: el dueño quiere oír otra vez un mensaje de Shiro, porque la voz se cortó o porque sí. El `turnId` lo pone el cliente y vuelve en `tts:audio`.
+- **El servidor no dice cualquier texto.** Busca en la memoria reciente del ámbito en que se pide una entrada de Shiro con ese mismo texto; si no la hay, no habla y emite `tts:audio-ended`. Así un cliente no puede poner palabras en su boca, y con un modo público puesto no se repite algo privado ([ADR 0037](0037-memoria-con-tipos-y-ambitos.md) §6).
+- **Se busca por el texto y no por un id.** El cliente no conoce el id con que se guarda una respuesta: `llm:responded` lleva el del turno. Añadir otro obligaba a cambiar los cuatro sitios que hablan para ganar poco: dos mensajes con el mismo texto suenan igual.
+- **Pasa por la cola de turnos** como origen `system`, no emite `llm:responded`, no se guarda otra vez y se corta como cualquier voz: con `tts:cancel`, con `turn:cancel` o si el dueño escribe.
+- **Se vuelve a sintetizar**, con la emoción que quedó guardada: el audio anterior solo vive un minuto (decisión 3). Cuesta lo mismo que la primera vez y se anota al dueño.

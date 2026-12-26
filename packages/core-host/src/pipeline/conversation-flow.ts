@@ -23,6 +23,10 @@
  * seguidos, el `getRecent` del segundo necesita ver el reply del primero
  * en Letta.
  *
+ * Si el turno falla no hay respuesta: sale `llm:failed` con el motivo, el
+ * turno acaba como `failed` y Shiro no dice nada (ADR 0016, nota del
+ * 2026-12-25). El cliente lo cuenta en el hilo.
+ *
  * Errores de memoria nunca rompen el turno — el WAL del MemoryManager
  * garantiza que el user msg ya quedó en SQLite incluso si Letta hace
  * timeout. Si los reads de memoria tardan más del timeout, el turno
@@ -60,6 +64,7 @@ import type { TurnMemory } from '../memory/memory-views.js';
 import { formatTurnNotes, pickTurnNotes } from '../notes/turn-notes.js';
 import type { TurnUsage, UsageMeter } from '../usage/usage-meter.js';
 import { buildToolDefs, makeToolExecutor } from './tool-loop.js';
+import { toToolReport } from './tool-report.js';
 import { TurnTiming, formatTurnTiming } from './turn-timing.js';
 import { createApprovalGate } from './approval-gate.js';
 import { formatMoment } from './moment-context.js';
@@ -153,7 +158,6 @@ const MAX_PENDING_FIRST_AUDIO = 20;
 /** Un `messageId` vacío o más largo que esto no se devuelve: lo pone un cliente. */
 const MAX_MESSAGE_ID_LENGTH = 128;
 
-const FALLBACK_RESPONSE = 'Algo salió mal procesando tu mensaje. ¿Lo intentas de nuevo?';
 const MIN_SIMULATED_TTS_MS = 2_200;
 const MS_PER_CHARACTER = 45;
 
@@ -405,10 +409,19 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
                 child,
                 approvalGate,
                 // Persiste cada acción como turno `tool` (ADR 0022 §6).
-                // Fire-and-forget vía el WAL, igual que user/assistant.
+                // Fire-and-forget vía el WAL, igual que user/assistant. Y la
+                // cuenta, salvo que el turno ya esté cancelado: el cliente lo
+                // dejó atrás.
                 (entry) => {
                   recordedTool = true;
                   void persistEntry(memory, child, entry);
+                  const report = toToolReport(entry.metadata);
+                  if (report === undefined || cancelled()) return;
+                  void bus.emit('tool:reported', {
+                    turnId: userEntryId,
+                    userId: payload.userId,
+                    ...report,
+                  });
                 },
                 // Si llega otro mensaje del dueño, un permiso pendiente se
                 // da por rechazado: no para la cola cinco minutos. Si el
@@ -512,13 +525,12 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
       });
       return 'replied';
     } catch (err) {
-      // Cancelado: lo que falle al cortarlo no es un fallo del turno, y no
-      // hay frase de error.
+      // Cancelado: lo que falle al cortarlo no es un fallo del turno.
       if (cancelled()) return endCancelled();
       const reason = classifyTurnFailure(err);
       // Una respuesta sin texto es un caso esperable: aviso, sin traza.
-      if (reason === 'empty') child.warn('el modelo contestó sin texto, emitiendo fallback');
-      else child.error('error procesando turno, emitiendo fallback', { err });
+      if (reason === 'empty') child.warn('el modelo contestó sin texto: el turno falla');
+      else child.error('error procesando turno', { err });
       // Un fallo de la nube ya se anunció arriba y el turno siguió en local:
       // lo que llega aquí es del modelo local o de un paso anterior a él.
       await bus.emit('llm:failed', {
@@ -527,35 +539,8 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
         userId: payload.userId,
         turnId: userEntryId,
       });
-      // Cancelado mientras salía el aviso: no hay frase de error.
+      // Cancelado mientras salía el aviso: acaba como cancelado.
       if (cancelled()) return endCancelled();
-      const latencyMs = Date.now() - startTime;
-      // La frase no la escribe ningún modelo: va sin `tier` y marcada.
-      await bus.emit('llm:responded', {
-        text: FALLBACK_RESPONSE,
-        emotion: 'neutral',
-        userId: payload.userId,
-        latencyMs,
-        turnId: userEntryId,
-        origin: 'user',
-        fallback: true,
-      });
-      const muted = await timing.measure('tts', () =>
-        dispatchTTS(
-          bus,
-          tts,
-          audioCache,
-          FALLBACK_RESPONSE,
-          'neutral',
-          payload.userId,
-          userEntryId,
-          simulationSpeed,
-          child,
-          onAudio,
-          mute,
-        ),
-      );
-      if (muted) return cancelled() ? endCancelled() : 'failed';
       await reportTurnTiming(bus, child, timing, {
         turnId: userEntryId,
         origin: 'user',
@@ -619,8 +604,8 @@ function assertHasText(response: LLMResponse): void {
 
 /**
  * Deja en el log una línea con los tiempos del turno y los emite por el bus
- * (`turn:measured`). Va al final del turno, con la voz ya sintetizada. Sin
- * `tier`, el turno acabó con la frase de error.
+ * (`turn:measured`). Va al final del turno, con la voz ya sintetizada; sin
+ * `tier`, el turno falló: cuenta lo que tardó en fallar.
  */
 async function reportTurnTiming(
   bus: IEventBus<EventMap>,

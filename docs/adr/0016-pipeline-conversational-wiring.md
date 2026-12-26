@@ -261,3 +261,17 @@ Enmienda, implementada en el mismo PR. La decide el [ADR 0036](0036-turnos-propi
 - **Antes de abrirlo se comprueba**, por este orden, que el regulador admite ese tipo de disparo, que el tope de gasto no se alcanzó (y que se sabe cuánto se lleva gastado), que hay algún cliente conectado y que la cola está vacía. Si algo no se cumple, no hay turno ni evento.
 
 **Queda para IN-5:** quién llama a esa función. En IN-4 no hay disparos, así que Shiro todavía no habla por su cuenta.
+
+## Nota 2026-12-25 — un turno que falla no contesta
+
+Enmienda, implementada en el mismo PR. Es parte del paso RD-4 del [plan de mejora](../plan-mejora-2026-11.md), que sigue el §4.1 de la [propuesta de rediseño](../design/propuesta-rediseno-escritorio.md).
+
+Hasta ahora, si fallaban los dos modelos, el servidor entregaba una frase fija («Algo salió mal procesando tu mensaje…») como si fuera una respuesta de Shiro, y la decía en voz alta. Desde la nota del 2026-11-14 el motivo de verdad ya viaja en `llm:failed`, así que la frase solo añadía ruido: ocupaba el sitio de una respuesta, no decía la causa y gastaba voz.
+
+- **Un turno del dueño que falla no emite `llm:responded` ni voz.** Salen un `llm:failed` por cada modelo que falló y `turn:ended` con `failed`. Contarlo es del cliente, que lo enseña como una fila del hilo con la causa y lo que se puede hacer.
+- **Tampoco emite `tts:audio-ended`**: no hay ninguna voz que esperar. Un cliente que dependía de ese evento para dejar de «pensar» tiene que mirar `turn:ended`, que ya existe desde el 2026-12-02.
+- **`turn:measured` se mantiene**, sin `tier` y sin la etapa de la voz: dice cuánto se tardó en fallar.
+- **`fallback` sigue en `llm:responded`**, solo para el texto fijo de un recordatorio cuyo modelo falla ([ADR 0036](0036-turnos-propios-e-iniciativa.md) §6). Ese sí se dice: el dueño lo pidió para esa hora.
+- **Lo que no cambia:** si falla la nube y contesta el modelo local, el turno es una respuesta normal con un `llm:failed` delante.
+
+**Lo que se pierde.** Si no estás mirando la pantalla, un fallo ya no se oye. Se acepta: la frase no decía qué había pasado ni qué hacer, y a quien habla con Shiro sin mirar el silencio le dice lo mismo.

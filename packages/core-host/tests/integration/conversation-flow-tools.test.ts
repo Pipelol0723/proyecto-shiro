@@ -228,6 +228,66 @@ describe('wireConversationFlow — rama de herramientas', () => {
     expect(memory.saved.map((entry) => entry.role)).toEqual(['user', 'tool', 'tool', 'assistant']);
   });
 
+  it('cada acción se anuncia al acabar, con el id de su turno y sin su contenido', async () => {
+    const llmCloud = makeFakeLLM('llm:cloud-fake', {
+      toolScript: [
+        { name: 'fs_read', args: { path: 'a.txt' } },
+        { name: 'fs_write', args: { path: 'b.txt', content: 'secreto' } },
+      ],
+    });
+    const { bus, accepted } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud,
+      tools: registryWith([fakeTool(), writeTool()]),
+    });
+    answerApprovals(bus, true);
+    const log: unknown[] = [];
+    bus.on('tool:reported', (p) => {
+      log.push(p);
+    });
+    bus.on('llm:responded', () => {
+      log.push('respuesta');
+    });
+
+    await bus.emit('user:message', { text: 'lee y escribe', userId: 'u1' });
+
+    const turn = { turnId: accepted[0]?.turnId, userId: 'u1' };
+    expect(log).toEqual([
+      { ...turn, toolId: 'fs:read', subject: 'a.txt', ok: true, approved: null },
+      { ...turn, toolId: 'fs:write', subject: 'b.txt', ok: true, approved: true },
+      'respuesta',
+    ]);
+  });
+
+  it('si el turno se cancela con una acción en marcha, la acción queda en la memoria y no se anuncia', async () => {
+    const running = deferred();
+    const gate = deferred();
+    const execute = vi.fn(async () => {
+      running.resolve();
+      await gate.promise;
+      return { ok: true, output: 'hecho' };
+    });
+    const { bus, memory, accepted, ended } = setup({
+      router: makeFakeRouter('cloud'),
+      llmCloud: makeFakeLLM('llm:cloud-fake', {
+        toolScript: [{ name: 'fs_read', args: { path: 'a.txt' } }],
+      }),
+      tools: registryWith([fakeTool({ execute })]),
+    });
+    const reported = vi.fn();
+    bus.on('tool:reported', reported);
+
+    const turn = bus.emit('user:message', { text: 'lee', userId: 'u1' });
+    await running.promise;
+    await bus.emit('turn:cancel', { turnId: accepted[0]?.turnId ?? '', userId: 'u1' });
+    gate.resolve();
+    await turn;
+
+    expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
+    expect(memory.saved.map((entry) => entry.role)).toEqual(['user', 'tool']);
+    expect(reported).not.toHaveBeenCalled();
+  });
+
   it('una herramienta que no existe o que falla no rompe el turno', async () => {
     const llmCloud = makeFakeLLM('llm:cloud-fake', {
       toolScript: [
@@ -577,7 +637,7 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
     await first;
   });
 
-  it('un turno que acaba con la frase de error se anuncia como fallido', async () => {
+  it('un turno en el que falla el modelo se anuncia como fallido y sin respuesta', async () => {
     const llmLocal = makeFakeLLM('llm:local-fake', {
       response: () => {
         throw new Error('boom');
@@ -586,7 +646,7 @@ describe('wireConversationFlow — dos turnos seguidos', () => {
     const { bus, responded, ended } = setup({ llmLocal });
     await bus.emit('user:message', { text: 'hola', userId: 'u1' });
 
-    expect(responded).toHaveLength(1);
+    expect(responded).toEqual([]);
     expect(ended.map((p) => p.outcome)).toEqual(['failed']);
   });
 });
@@ -616,7 +676,7 @@ describe('wireConversationFlow — los eventos de un turno llevan su id y su ori
     expect(measured[0]).toMatchObject({ turnId, origin: 'user', tier: 'local' });
   });
 
-  it('la frase de error va marcada como fallback y sin modelo, y los fallos llevan el turnId', async () => {
+  it('si fallan los dos modelos, los fallos y los tiempos llevan el turnId, sin modelo', async () => {
     const { bus, accepted, responded, failed, measured } = setup({
       router: makeFakeRouter('cloud'),
       llmCloud: broken('llm:cloud-fake'),
@@ -627,10 +687,7 @@ describe('wireConversationFlow — los eventos de un turno llevan su id y su ori
 
     const turnId = accepted[0]?.turnId;
     expect(failed.map((p) => p.turnId)).toEqual([turnId, turnId]);
-    expect(responded).toHaveLength(1);
-    expect(responded[0]).toMatchObject({ turnId, origin: 'user', fallback: true });
-    // Esa frase no la escribió ningún modelo.
-    expect(responded[0]).not.toHaveProperty('tier');
+    expect(responded).toEqual([]);
     expect(measured[0]).toMatchObject({ turnId, origin: 'user' });
     expect(measured[0]).not.toHaveProperty('tier');
   });

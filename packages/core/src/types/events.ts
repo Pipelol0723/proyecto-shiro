@@ -27,6 +27,7 @@ import type { MemoryScope } from './memory-scope.js';
 import type { Note } from './notes.js';
 import type { NoticeChannel, NoticeImportance } from './notices.js';
 import type { SenseFacts, SenseStatus } from './senses.js';
+import type { ToolReport } from './tool-report.js';
 import type { TurnOrigin, TurnOutcome, TurnTrigger } from './turn.js';
 import type { TurnFailureReason } from './turn-failure.js';
 
@@ -233,7 +234,7 @@ export interface EventMap {
     userId: string;
     /**
      * Qué modelo escribió el texto. Falta cuando no lo escribió ninguno: un
-     * aviso del sistema o la frase fija de un fallo.
+     * aviso del sistema o el texto fijo de un recordatorio.
      */
     tier?: 'local' | 'cloud';
     /** ms desde user:message hasta esta emisión. */
@@ -247,15 +248,20 @@ export interface EventMap {
     origin: TurnOrigin;
     /** Solo en los turnos propios: qué lo disparó. */
     trigger?: TurnTrigger;
-    /** Presente cuando el texto es la frase fija de un fallo, no una respuesta. */
+    /**
+     * Presente cuando el texto es el fijo de un recordatorio porque el modelo
+     * falló al redactarlo. Un turno del dueño que falla no responde nada.
+     */
     fallback?: true;
   };
 
   /**
    * Un LLM no pudo responder. `reason` es una lista cerrada: el texto del
    * error no sale del servidor. El turno puede seguir con el otro modelo; si
-   * después llega un `llm:responded` normal, solo falló ese `tier`. Ver la
-   * nota del 2026-11-14 en ADR 0016. `turnId` dice en qué turno.
+   * después llega un `llm:responded`, solo falló ese `tier`. Si no llega, el
+   * turno acaba con `turn:ended` y `failed`, sin texto ni voz: contarlo es del
+   * cliente. Ver las notas del 2026-11-14 y del 2026-12-25 en ADR 0016.
+   * `turnId` dice en qué turno.
    */
   'llm:failed': {
     reason: TurnFailureReason;
@@ -407,9 +413,9 @@ export interface EventMap {
    *
    * `stages` lleva solo las etapas que ocurrieron (si el turno falla antes
    * de guardar la respuesta, no hay `persist`). `totalMs` va desde que
-   * llegó `user:message` hasta que el audio quedó listo para pedirse.
-   * `tier` es el modelo que contestó: falta si el turno acabó con la frase
-   * fija de un fallo.
+   * llegó `user:message` hasta que el audio quedó listo para pedirse; en un
+   * turno que falló, hasta que falló. `tier` es el modelo que contestó: falta
+   * si el turno falló.
    *
    * No se emite si la voz no llegó a salir porque el turno se canceló o
    * porque el dueño lo dejó atrás con otro mensaje (ADR 0036 §1 y §2).
@@ -487,6 +493,16 @@ export interface EventMap {
    * `HTMLAudioElement` dispara `ended` (o tras `tts:cancel`).
    */
   'tts:audio-ended': { userId: string; audioId?: string };
+  /**
+   * El dueño quiere oír otra vez algo que Shiro ya dijo. `text` tiene que ser
+   * ese mensaje, igual: el server lo busca en la memoria del ámbito en que se
+   * pide y, si no consta, no dice nada. `turnId` lo pone el cliente (hasta 128
+   * caracteres); lo lleva la voz (`tts:audio`) y sirve para cancelarlo.
+   *
+   * Es un turno de origen `system` y no trae `llm:responded`. Si no sale voz,
+   * llega `tts:audio-ended`. Ver la nota del 2026-12-25 en ADR 0020.
+   */
+  'tts:repeat': { turnId: string; text: string; userId: string };
 
   // ─── Tools agénticas (aprobación, ADR 0022 §4) ─────────────────────
   /**
@@ -517,6 +533,12 @@ export interface EventMap {
    * (`approved:false`). El server ejecuta la tool o la cancela.
    */
   'tool:approval': { requestId: string; approved: boolean; userId: string };
+  /**
+   * Shiro hizo algo con una herramienta en un turno del dueño, o no llegó a
+   * hacerlo. Sale al acabar cada acción, antes de la respuesta del turno. No
+   * lo emiten las sesiones de self-dev ni un turno ya cancelado.
+   */
+  'tool:reported': ToolReport & { turnId: string; userId: string };
 
   // ─── Self-improvement (ADR 0023) ───────────────────────────────────
   /**

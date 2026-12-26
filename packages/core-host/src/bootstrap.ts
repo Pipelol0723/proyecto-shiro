@@ -69,6 +69,7 @@ import {
 import { WebSocketServerTransport } from './transports/websocket-server-transport.js';
 import { wireConversationFlow } from './pipeline/conversation-flow.js';
 import { createSystemNotice } from './pipeline/system-notice.js';
+import { wireVoiceRepeat } from './pipeline/voice-repeat.js';
 import { createTurnQueue } from './pipeline/turn-queue.js';
 import { toSnapshotEntries } from './pipeline/memory-snapshot.js';
 import { createApprovalGate } from './pipeline/approval-gate.js';
@@ -794,6 +795,17 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     usage: usageMeter,
     ...(audioCache !== undefined ? { audioCache } : {}),
   });
+  //    Y lo que el dueño quiere oír otra vez, por la misma cola.
+  const disposeVoiceRepeat = wireVoiceRepeat({
+    bus,
+    turns,
+    memoryFor,
+    tts: ttsChain,
+    audioCache,
+    simulationSpeed: options.simulationSpeed ?? 1,
+    logger,
+    ...(usageMeter !== undefined ? { usage: usageMeter } : {}),
+  });
 
   // 7b. El turno propio (ADR 0036 §7): lo que Shiro dice sin que le escriban.
   //     Pasa por la misma cola. Lo llaman los disparos del paso 7c, que le
@@ -1030,6 +1042,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<BootstrapRes
     judge.dispose();
     voiceActivity.dispose();
     disposeFlow();
+    disposeVoiceRepeat();
     disposeSelfDev();
     turns.dispose();
     presence.dispose();

@@ -2,8 +2,8 @@
  * Lo que viaja al cliente en `memory:snapshot` (revisión de P-10).
  *
  * Con el historial saliendo de SQLite, los turnos `tool` llegan con su
- * metadata: argumentos enteros y salida de la herramienta. El chat no los
- * enseña, así que no tienen por qué viajar.
+ * metadata: argumentos enteros y salida de la herramienta. El hilo solo
+ * enseña qué se hizo y sobre qué, así que solo eso viaja.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -21,7 +21,7 @@ describe('toSnapshotEntries', () => {
     expect(toSnapshotEntries(entries)).toEqual(entries);
   });
 
-  it('los turnos tool viajan sin metadata: ni argumentos ni salida', () => {
+  it('de un turno tool viaja qué se hizo y sobre qué: ni argumentos ni salida', () => {
     const tool: MemoryEntry = {
       ...base,
       id: 't',
@@ -32,13 +32,40 @@ describe('toSnapshotEntries', () => {
         toolId: 'fs:write',
         args: { path: 'notas.txt', content: 'x'.repeat(10_000) },
         result: { ok: true, output: 'hecho' },
+        approved: true,
       },
     };
 
     const [sent] = toSnapshotEntries([tool]);
 
-    expect(sent).toEqual({ ...base, id: 't', role: 'tool', text: 'Ejecuté fs:write' });
+    expect(sent).toEqual({
+      ...base,
+      id: 't',
+      role: 'tool',
+      text: 'Ejecuté fs:write',
+      metadata: {
+        kind: 'tool',
+        toolId: 'fs:write',
+        subject: 'notas.txt',
+        ok: true,
+        approved: true,
+      },
+    });
     // El turno guardado no se toca.
-    expect(tool.metadata).toBeDefined();
+    expect(tool.metadata).toHaveProperty('args');
+  });
+
+  it('de una sesión de self-dev, o de una forma que no conoce, no viaja la metadata', () => {
+    const selfdev: MemoryEntry = {
+      ...base,
+      id: 's',
+      role: 'tool',
+      text: 'Trabajé en el chat',
+      metadata: { kind: 'selfdev', topic: 'el chat', ok: true, summary: 'largo' },
+    };
+
+    expect(toSnapshotEntries([selfdev])).toEqual([
+      { ...base, id: 's', role: 'tool', text: 'Trabajé en el chat' },
+    ]);
   });
 });
