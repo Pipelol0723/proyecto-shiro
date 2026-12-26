@@ -6,7 +6,7 @@
  * lectura de presencia de keys desde el entorno.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModulesConfigSchema } from '@proyecto-shiro/core';
 import type { ModulesConfig } from '@proyecto-shiro/core';
 import {
@@ -296,19 +296,25 @@ describe('checkSystemHealth', () => {
 
   // Un servicio lento no puede hacer que llegue, tarde, la copia de antes.
   it('mira la copia después de los servicios', async () => {
-    const order: string[] = [];
-    await checkSystemHealth({
-      ...targets,
-      readLastBackup: () => {
-        order.push('copia');
-        return undefined;
-      },
-      fetchImpl: makeFetch(() => {
-        order.push('servicio');
-        return 200;
-      }),
+    let answer = (): void => undefined;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
     });
-    expect(order).toEqual(['servicio', 'servicio', 'servicio', 'copia']);
+    const respond = makeFetch(() => 200);
+    const readLastBackup = vi.fn(() => undefined);
+    const report = checkSystemHealth({
+      ...targets,
+      readLastBackup,
+      fetchImpl: async (...args) => {
+        await slow;
+        return respond(...args);
+      },
+    });
+    await Promise.resolve();
+    expect(readLastBackup).not.toHaveBeenCalled();
+    answer();
+    await report;
+    expect(readLastBackup).toHaveBeenCalledTimes(1);
   });
 });
 

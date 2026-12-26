@@ -117,7 +117,7 @@ export function updateNotice({
         id,
         mark: 'busy',
         title,
-        text: 'La estoy bajando. Al terminar me reinicio.',
+        text: 'La estoy instalando. Al terminar me reinicio.',
         actions: [],
       };
     case 'error':

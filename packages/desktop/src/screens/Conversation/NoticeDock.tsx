@@ -29,13 +29,7 @@ export function NoticeDock(props: NoticeDockProps): JSX.Element | null {
 
 function Dock({ notices, open, onOpen, focusHome }: NoticeDockProps): JSX.Element {
   const dock = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const zone = dock.current;
-    // Corre justo antes de quitar la zona de la página, con el foco aún dentro.
-    return () => {
-      if (zone?.contains(document.activeElement) === true) focusHome.current?.focus();
-    };
-  }, [focusHome]);
+  useFocusLeaves(dock, focusHome);
   // El botón que se pulsa suele irse con lo que hace: el foco se queda aquí.
   const run = (action: () => void) => () => {
     dock.current?.focus();
@@ -55,7 +49,7 @@ function Dock({ notices, open, onOpen, focusHome }: NoticeDockProps): JSX.Elemen
             Actividad <span className={styles.count}>{notices.length}</span>
           </h2>
           {notices.map((notice) => (
-            <NoticeCard key={notice.id} notice={notice} run={run} />
+            <NoticeCard key={notice.id} notice={notice} dock={dock} run={run} />
           ))}
         </>
       ) : (
@@ -68,16 +62,36 @@ function Dock({ notices, open, onOpen, focusHome }: NoticeDockProps): JSX.Elemen
   );
 }
 
+/** Si `from` se quita con el foco dentro, el foco pasa a `to` en vez de perderse. */
+function useFocusLeaves(from: RefObject<HTMLElement>, to: RefObject<HTMLElement>): void {
+  useLayoutEffect(() => {
+    const el = from.current;
+    // Esto corre justo antes de quitarlo de la página, con el foco aún dentro.
+    return () => {
+      if (el?.contains(document.activeElement) === true) focusOn(to);
+    };
+  }, [from, to]);
+}
+
+/** Lo que haya ahí en este momento, no lo que había al montar. */
+function focusOn(ref: RefObject<HTMLElement>): void {
+  ref.current?.focus();
+}
+
 function NoticeCard({
   notice: { id, mark, title, text, step, detail, code, actions },
+  dock,
   run,
 }: {
   notice: DockNotice;
+  dock: RefObject<HTMLElement>;
   run: (action: () => void) => () => void;
 }): JSX.Element {
+  const card = useRef<HTMLElement>(null);
+  useFocusLeaves(card, dock);
   const titleId = `notice-${id}`;
   return (
-    <article className={styles.card} data-tone={mark} aria-labelledby={titleId}>
+    <article ref={card} className={styles.card} data-tone={mark} aria-labelledby={titleId}>
       <h3 className={styles.title} id={titleId}>
         <Mark mark={mark} />
         {title}

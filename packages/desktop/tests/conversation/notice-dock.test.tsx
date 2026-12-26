@@ -172,7 +172,7 @@ describe('versión nueva', () => {
       );
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Actualizar y reiniciar' }));
-    expect(inDock().getByText('La estoy bajando. Al terminar me reinicio.')).toBeDefined();
+    expect(inDock().getByText('La estoy instalando. Al terminar me reinicio.')).toBeDefined();
     expect(inDock().queryByRole('button')).toBeNull();
 
     await act(async () => {
@@ -298,6 +298,16 @@ describe('con el teclado', () => {
     await health(daysAgo(0));
     expect(dock()).toBeNull();
     expect(document.activeElement).toBe(toggle());
+  });
+
+  it('si se quita solo y quedan otros, el foco se queda en la zona', async () => {
+    const { health, working } = mount();
+    await health();
+    await working('eval');
+    inDock().getByRole('button', { name: 'Copiar la orden' }).focus();
+    await health(daysAgo(0));
+    expect(titles()).toEqual(['Cambio propio en curso']);
+    expect(document.activeElement).toBe(dock());
   });
 
   it('si el foco estaba en otro sitio, no lo mueve', async () => {

@@ -224,11 +224,13 @@ describe('caída de conexión mientras Shiro habla', () => {
     const asked = vi.fn<(payload: EventMap['tts:repeat']) => void>();
     bus.on('tts:repeat', asked);
     const ask = async (audioId: string): Promise<void> => {
+      asked.mockClear();
       await act(async () => {
         fireEvent.click(repeat());
         await Promise.resolve();
       });
-      expect(asked).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'hola' }));
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(asked).toHaveBeenCalledWith(expect.objectContaining({ text: 'hola' }));
       expect(screen.getByText('Hablando')).toBeTruthy();
       await act(() =>
         bus.emit('tts:audio', {
