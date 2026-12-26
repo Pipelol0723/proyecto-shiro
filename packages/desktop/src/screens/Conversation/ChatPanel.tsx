@@ -38,6 +38,7 @@ export const ChatPanel = memo(function ChatPanel({
   );
 
   const thread = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const seen = useRef(0);
   // Cuántos mensajes había al subir a leer. `null` estando abajo.
@@ -59,15 +60,15 @@ export const ChatPanel = memo(function ChatPanel({
     setLeftAt(null);
   }, [history, items, open]);
 
-  // Si el panel encoge, el navegador conserva la posición y el último mensaje
-  // se queda por debajo del borde.
+  // Si el panel encoge, o el texto crece al cargar su letra, el navegador
+  // conserva la posición y el último mensaje se queda por debajo del borde.
   useEffect(() => {
-    const el = thread.current;
-    if (el === null) return;
+    if (thread.current === null || content.current === null) return;
     const observer = new ResizeObserver(() => {
       if (atEnd.current) follow();
     });
-    observer.observe(el);
+    observer.observe(thread.current);
+    observer.observe(content.current);
     return () => {
       observer.disconnect();
     };
@@ -101,15 +102,17 @@ export const ChatPanel = memo(function ChatPanel({
               setLeftAt((before) => (atEnd.current ? null : (before ?? history.length)));
             }}
           >
-            {history.length === 0 ? (
-              <p className={styles.empty}>Lo que digamos se queda aquí y en mi memoria.</p>
-            ) : (
-              <ol className={styles.list}>
-                {items.map((item) => (
-                  <Row key={item.key} item={item} actions={actions} />
-                ))}
-              </ol>
-            )}
+            <div ref={content}>
+              {history.length === 0 ? (
+                <p className={styles.empty}>Lo que digamos se queda aquí y en mi memoria.</p>
+              ) : (
+                <ol className={styles.list}>
+                  {items.map((item) => (
+                    <Row key={item.key} item={item} actions={actions} />
+                  ))}
+                </ol>
+              )}
+            </div>
           </div>
           {leftAt !== null && (
             <button

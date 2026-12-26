@@ -67,7 +67,7 @@ export function ActionRow({ action }: { action: ToolAction }): JSX.Element {
             <code>{subject}</code>
           </>
         )}
-        {note !== undefined && <span className={styles.note}> {note}</span>}
+        {note !== undefined && <span className={styles.note}> · {note}</span>}
       </p>
       <Time timestamp={action.timestamp} />
     </div>

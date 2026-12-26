@@ -177,7 +177,7 @@ packages/desktop/src/
 ├── layout/                      ← Sidebar, Header, TabbedPage y los destinos con sus apartados
 ├── state/                       ← companion-context, companion-reducer, useCompanionState
 ├── screens/
-│   ├── Conversation/            ← ConversationScreen (escenario: `stage-view.ts` decide el estado), Composer y ChatPanel
+│   ├── Conversation/            ← ConversationScreen (escenario: `stage-view.ts` decide el estado), Composer y ChatPanel (hilo: `thread-view.ts` decide las filas)
 │   ├── Shiro/                   ← Ficha y Aspecto
 │   └── System/                  ← Estado (salud), Claves (API keys) y Módulos y ajustes
 ├── components/
@@ -218,7 +218,12 @@ acciones cuando el usuario actúa:
 | `USER_SAID`             | `bus.on('user:message')` — texto tipeado **o** transcrito                                                                                 | `user:message`          |
 | `THINK_START`           | `bus.on('router:routed')`                                                                                                                 | `router:routed`         |
 | `SHIRO_REPLY`           | `bus.on('llm:responded')`                                                                                                                 | `llm:responded`         |
-| `TURN_FAILED`           | `bus.on('llm:failed')` — un LLM no pudo responder; aviso con el motivo                                                                    | `llm:failed`            |
+| `TURN_ACCEPTED`         | `bus.on('turn:accepted')` — su turno ya tiene id: el mensaje del dueño se queda con él                                                    | `turn:accepted`         |
+| `TURN_ENDED`            | `bus.on('turn:ended')` — deja de pensar; si falló sin decir por qué, lo apunta en el mensaje                                              | `turn:ended`            |
+| `TURN_FAILED`           | `bus.on('llm:failed')` — un modelo no pudo contestar: el motivo cuelga del mensaje del dueño de ese turno                                 | `llm:failed`            |
+| `TOOL_REPORTED`         | `bus.on('tool:reported')` — lo que hizo con una herramienta, colgado del mismo mensaje                                                    | `tool:reported`         |
+| `VOICE_REPEATED`        | `bus.on('tts:repeat')` — lo emite el propio cliente: el dueño quiere oír otra vez un mensaje                                              | `tts:repeat`            |
+| `VOICE_CUT`             | (sin evento) `AudioProvider` cortó la voz porque se cayó la conexión: se apunta en el mensaje que sonaba                                  | —                       |
 | `TURN_MEASURED`         | `bus.on('turn:measured')` — tiempos por etapa, en la respuesta de su turno                                                                | `turn:measured`         |
 | (cliente origina)       | `bus.emit('tts:audio-started')` cuando la voz empieza a sonar                                                                             | `tts:audio-started`     |
 | (sin acción)            | `bus.on('tts:audio')` → `useTtsPlayback` hace fetch + reproduce el blob                                                                   | `tts:audio`             |
@@ -234,6 +239,13 @@ acciones cuando el usuario actúa:
 | `SENSE_CHANGED`         | `bus.on('sense:changed')` — el estado de un sentido encendido y lo que sabe, al conectar y cuando cambia                                  | `sense:changed`         |
 | `LIVE_CHANGED`          | `bus.on('live:changed')` — si los directos están encendidos y cómo va el canal del chat, con sus mensajes por minuto                      | `live:changed`          |
 | (sin acción)            | `bus.on('notice:raised')` → `<SystemNotices>` lo saca como notificación del sistema, si se activó en Sistema                              | `notice:raised`         |
+
+El historial guarda solo mensajes. Lo que pasó con uno cuelga de él: en el del
+dueño, las acciones (`actions`) y los modelos que fallaron (`failures`); en el
+de Shiro, si se le cortó la voz (`voiceCut`). Las filas del hilo las saca de
+ahí `threadItems`, y con el historial plegado `threadTail` da la última al
+escenario. Los fallos y los cortes no se guardan en la memoria: al recargar la
+app desaparecen, y las acciones vuelven con la instantánea.
 
 > **Wiring voz → texto unificado**: `useCompanionState` re-emite
 > `user:message` al recibir `stt:transcribed` con texto no vacío. Así

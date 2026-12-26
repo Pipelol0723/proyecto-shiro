@@ -4,16 +4,29 @@ import { turnTrigger, type TriggerKind } from '@proyecto-shiro/core';
 import { ChatPanel, type ChatPanelProps } from '../../src/screens/Conversation/ChatPanel';
 import type { CompanionMessage } from '../../src/state/companion-reducer';
 
-/** Avisa al panel de que cambió de alto. jsdom no trae `ResizeObserver`. */
-let resized: () => void = () => undefined;
+// jsdom no trae `ResizeObserver`: estos dos dicen qué cambió de alto, y solo se
+// entera quien lo estaba mirando.
+let observed: Element[];
+let notify: () => void;
+function panelResized(): void {
+  if (observed.includes(screen.getByRole('log'))) notify();
+}
+function contentResized(): void {
+  const panel = screen.getByRole('log');
+  if (observed.some((el) => el !== panel && panel.contains(el))) notify();
+}
 beforeEach(() => {
+  observed = [];
+  notify = () => undefined;
   vi.stubGlobal(
     'ResizeObserver',
     class {
       constructor(callback: () => void) {
-        resized = callback;
+        notify = callback;
       }
-      observe = vi.fn();
+      observe(el: Element): void {
+        observed.push(el);
+      }
       disconnect = vi.fn();
     },
   );
@@ -146,7 +159,16 @@ describe('ChatPanel — por dónde se abre', () => {
     view = 200;
     expect(pending()).toBe(100);
     act(() => {
-      resized();
+      panelResized();
+    });
+    expect(pending()).toBe(0);
+  });
+
+  it('si el texto crece al cargar su letra, el último mensaje sigue a la vista', () => {
+    render(panel(messages(19)));
+    thread().scrollTop = 1_000;
+    act(() => {
+      contentResized();
     });
     expect(pending()).toBe(0);
   });
@@ -156,7 +178,7 @@ describe('ChatPanel — por dónde se abre', () => {
     scrollUp();
     view = 200;
     act(() => {
-      resized();
+      panelResized();
     });
     expect(thread().scrollTop).toBe(200);
   });
@@ -325,7 +347,7 @@ describe('ChatPanel — cada mensaje', () => {
     };
     render(panel([{ ...said, role: 'user', text: 'apúntalo', actions: [action] }, said]));
     expect(row('notas/pendientes.md').textContent).toBe(
-      'Escribí notas/pendientes.md con tu permiso21:01',
+      'Escribí notas/pendientes.md · con tu permiso21:01',
     );
   });
 
