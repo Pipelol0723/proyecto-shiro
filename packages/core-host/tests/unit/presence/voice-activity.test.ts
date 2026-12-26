@@ -61,6 +61,12 @@ describe('createVoiceActivity', () => {
     expect(activity.playing()).toBe(false);
   });
 
+  it('un turno que se quedó sin voz no da por acabada la que suena', async () => {
+    await bus.emit('tts:audio', audio);
+    await bus.emit('tts:audio-ended', { userId: audio.userId, turnId: 'otro' });
+    expect(activity.playing()).toBe(true);
+  });
+
   it('al consultar sin clientes olvida el audio anterior a la reconexión', async () => {
     await bus.emit('tts:audio', audio);
     expect(activity.playing()).toBe(true);

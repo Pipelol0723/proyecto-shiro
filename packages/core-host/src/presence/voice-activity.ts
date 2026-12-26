@@ -40,9 +40,11 @@ export function createVoiceActivity({
     }),
     bus.on('tts:audio-ended', (event) => {
       if (!event || typeof event !== 'object') return;
-      const { audioId } = event;
+      const { audioId, turnId } = event;
       if (typeof audioId === 'string') startedAt.delete(audioId);
-      else if (audioId === undefined) startedAt.clear();
+      // Con `turnId` y sin audio, ese turno no llegó a tener voz: otra que
+      // esté sonando sigue.
+      else if (audioId === undefined && turnId === undefined) startedAt.clear();
     }),
     bus.on('tts:cancel', (event) => {
       if (typeof event?.audioId === 'string') startedAt.delete(event.audioId);

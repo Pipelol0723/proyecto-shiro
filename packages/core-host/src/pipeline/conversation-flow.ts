@@ -490,6 +490,7 @@ export function wireConversationFlow(options: WireConversationFlowOptions): () =
             emotion,
             tier: effectiveTier,
             latencyMs,
+            turnId: userEntryId,
             ...((recordedTool || hasPublic) && { unreviewable: true }),
           },
         }),
@@ -860,7 +861,7 @@ export async function dispatchTTS(
   /** Nadie va a oír esta voz: no sale, y el cliente deja de esperarla. */
   const silenced = (): boolean => {
     if (mute?.aborted !== true) return false;
-    void bus.emit('tts:audio-ended', { userId });
+    void bus.emit('tts:audio-ended', { userId, turnId });
     return true;
   };
   if (silenced()) return true;
@@ -898,7 +899,7 @@ export async function dispatchTTS(
     // se mostró ya por `llm:responded`, así que el usuario lee la
     // respuesta aunque no la escuche.
     logger.warn('TTS falló entero — emitiendo tts:audio-ended directo', { err });
-    void bus.emit('tts:audio-ended', { userId });
+    void bus.emit('tts:audio-ended', { userId, turnId });
     // Falló con la voz ya callada: cuenta como callada.
     return mute?.aborted === true;
   }

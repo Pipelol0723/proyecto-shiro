@@ -491,8 +491,11 @@ export interface EventMap {
    * El cliente terminó de reproducir el audio. La UI quita subtítulos y
    * el avatar vuelve a idle. El cliente lo emite cuando el
    * `HTMLAudioElement` dispara `ended` (o tras `tts:cancel`).
+   *
+   * Sin `audioId` lo emite el core-host: ese turno se quedó sin voz.
+   * `turnId` dice cuál, para no dar por acabada otra que esté sonando.
    */
-  'tts:audio-ended': { userId: string; audioId?: string };
+  'tts:audio-ended': { userId: string; audioId?: string; turnId?: string };
   /**
    * El dueño quiere oír otra vez algo que Shiro ya dijo. `text` tiene que ser
    * ese mensaje, igual: el server lo busca en la memoria del ámbito en que se
@@ -591,8 +594,17 @@ export interface EventMap {
    * puesto solo lleva lo público. Sale también al cambiar de ámbito, y
    * entonces el cliente sustituye lo que enseñaba. Si falta, es `private`.
    * En un historial privado cada entrada dice de qué almacén salió.
+   *
+   * `pendingTurnIds`: los mensajes del dueño que siguen sin acabar. Quien
+   * conecta a mitad de un turno no vio su `turn:accepted`, y sin esto no
+   * distingue un turno que sigue en marcha de uno que falló.
    */
-  'memory:snapshot': { entries: MemoryEntry[]; scope?: MemoryScope; userId: string };
+  'memory:snapshot': {
+    entries: MemoryEntry[];
+    scope?: MemoryScope;
+    pendingTurnIds?: string[];
+    userId: string;
+  };
 
   // ─── Memoria (borrar a petición del dueño, P-11b) ───────────────────
   /**

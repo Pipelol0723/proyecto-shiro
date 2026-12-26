@@ -332,7 +332,7 @@ describe('turn:cancel — con el texto ya entregado', () => {
     expect(roles()).toEqual(['user', 'assistant']);
     expect(audios).toEqual([]);
     // Sin audio, el cliente sale de «hablando» con este aviso.
-    expect(audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(audioEnded).toEqual([{ userId: 'u1', turnId: ended[0]?.turnId }]);
     expect(ended).toMatchObject([{ outcome: 'cancelled' }]);
     // Un turno cancelado no anota sus tiempos.
     expect(measured).toEqual([]);
@@ -374,7 +374,7 @@ describe('turn:cancel — con el texto ya entregado', () => {
 
     expect(muted).toBe(true);
     await vi.waitFor(() => {
-      expect(audioEnded).toEqual([{ userId: 'u1' }]);
+      expect(audioEnded).toEqual([{ userId: 'u1', turnId: 't1' }]);
     });
   });
 });

@@ -26,7 +26,8 @@ describe('toSnapshotEntries', () => {
       ...base,
       id: 't',
       role: 'tool',
-      text: 'Ejecuté fs:write',
+      // El texto que se guarda lleva parte de los argumentos y de la salida.
+      text: 'Ejecuté fs:write con {"path":"notas.txt","content":"xxx"}. Resultado: hecho',
       metadata: {
         kind: 'tool',
         toolId: 'fs:write',
@@ -42,7 +43,7 @@ describe('toSnapshotEntries', () => {
       ...base,
       id: 't',
       role: 'tool',
-      text: 'Ejecuté fs:write',
+      text: '',
       metadata: {
         kind: 'tool',
         toolId: 'fs:write',
@@ -55,7 +56,7 @@ describe('toSnapshotEntries', () => {
     expect(tool.metadata).toHaveProperty('args');
   });
 
-  it('de una sesión de self-dev, o de una forma que no conoce, no viaja la metadata', () => {
+  it('de una sesión de self-dev, o de una forma que no conoce, no viaja nada de lo que hizo', () => {
     const selfdev: MemoryEntry = {
       ...base,
       id: 's',
@@ -64,8 +65,6 @@ describe('toSnapshotEntries', () => {
       metadata: { kind: 'selfdev', topic: 'el chat', ok: true, summary: 'largo' },
     };
 
-    expect(toSnapshotEntries([selfdev])).toEqual([
-      { ...base, id: 's', role: 'tool', text: 'Trabajé en el chat' },
-    ]);
+    expect(toSnapshotEntries([selfdev])).toEqual([{ ...base, id: 's', role: 'tool', text: '' }]);
   });
 });

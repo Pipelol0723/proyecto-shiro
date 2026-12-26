@@ -103,7 +103,7 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
     expect(ctx.roles()).toEqual(['user', 'assistant', 'user', 'assistant']);
     expect(ctx.audios.map((audio) => audio.turnId)).toEqual([ctx.accepted[1]?.turnId]);
     // Sin audio, el cliente deja de esperar la voz del primero con este aviso.
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1', turnId: ctx.accepted[0]?.turnId }]);
     // El primero contestó: su texto se entregó.
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied']);
     // Sin voz no hay tiempo «hasta la voz»: solo se mide el segundo.
@@ -133,7 +133,7 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
 
     expect(ctx.responded).toHaveLength(2);
     expect(ctx.audios.map((audio) => audio.turnId)).toEqual([ctx.accepted[1]?.turnId]);
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }]);
+    expect(ctx.audioEnded).toEqual([{ userId: 'u1', turnId: ctx.accepted[0]?.turnId }]);
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied']);
     expect(ctx.measured.map((turn) => turn.turnId)).toEqual([ctx.accepted[1]?.turnId]);
   });
@@ -164,7 +164,10 @@ describe('la voz de un turno que el dueño dejó atrás', () => {
 
     expect(ctx.responded).toHaveLength(3);
     expect(ctx.audios.map((audio) => audio.turnId)).toEqual([ctx.accepted[2]?.turnId]);
-    expect(ctx.audioEnded).toEqual([{ userId: 'u1' }, { userId: 'u1' }]);
+    expect(ctx.audioEnded).toEqual([
+      { userId: 'u1', turnId: ctx.accepted[0]?.turnId },
+      { userId: 'u1', turnId: ctx.accepted[1]?.turnId },
+    ]);
     expect(ctx.ended.map((turn) => turn.outcome)).toEqual(['replied', 'replied', 'replied']);
   });
 

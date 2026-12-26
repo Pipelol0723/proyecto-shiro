@@ -81,6 +81,8 @@ export interface TurnQueue {
    * `dispose()` es `false`.
    */
   idle(): boolean;
+  /** Los turnos del dueño que siguen sin acabar: el que atiende y los que esperan. */
+  pendingOwnerTurns(): string[];
   /**
    * Pide parar un turno, esté esperando o en marcha. Uno que espera conserva
    * su sitio y empieza ya cancelado: su `run` decide qué deja hecho. Devuelve
@@ -268,6 +270,12 @@ export function createTurnQueue(options: TurnQueueOptions): TurnQueue {
 
     idle(): boolean {
       return !disposed && !draining && waiting.length === 0;
+    },
+
+    pendingOwnerTurns(): string[] {
+      return [...(running !== undefined ? [running] : []), ...waiting]
+        .filter(({ request }) => request.origin === 'user')
+        .map(({ request }) => request.turnId);
     },
 
     cancel,

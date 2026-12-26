@@ -717,6 +717,9 @@ describe('wireConversationFlow', () => {
       expect(entry?.metadata).toMatchObject({
         emotion: 'divertida',
         tier: 'cloud',
+        // El id del turno es el del mensaje al que contesta: un cliente que
+        // vuelve tras un corte sabe así que ya se le contestó.
+        turnId: memory.saved.find((e) => e.role === 'user')?.id,
       });
       expect(typeof entry?.metadata?.latencyMs).toBe('number');
 

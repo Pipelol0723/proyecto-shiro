@@ -511,7 +511,11 @@ describe('turno propio', () => {
       await next;
       if (origin === 'user') synthesis.resolve(audio);
       expect(ctx.voiced).toHaveBeenCalledTimes(origin === 'system' ? 1 : 0);
-      expect(ctx.audioEnded.mock.calls).toEqual(origin === 'user' ? [[{ userId: 'u1' }]] : []);
+      expect(ctx.audioEnded.mock.calls).toEqual(
+        origin === 'user'
+          ? [[{ userId: 'u1', turnId: ctx.responded.mock.calls[0]?.[0].turnId }]]
+          : [],
+      );
       expect(ctx.memory.saved).toHaveLength(1);
     },
   );

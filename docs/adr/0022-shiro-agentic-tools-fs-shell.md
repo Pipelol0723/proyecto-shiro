@@ -253,6 +253,6 @@ Enmienda, implementada en el mismo PR. Es parte del paso RD-4 del [plan de mejor
 
 - **Evento nuevo, `tool:reported`**: sale al acabar cada acción de un turno del dueño, antes de su respuesta. Lleva la herramienta, sobre qué fue, si salió bien y si tuvo permiso (`approved`: `null` en las que no lo piden).
 - **«Sobre qué fue» es un dato corto**: la ruta, la orden con sus argumentos, el título o el texto, el primero que haya, en una línea y con 120 caracteres como mucho. Ni los argumentos enteros ni la salida, que pueden llevar el contenido de un archivo.
-- **`memory:snapshot` lleva lo mismo** en la metadata de los turnos `tool`, así que las acciones siguen en el hilo al recargar. Antes viajaban sin metadata.
+- **`memory:snapshot` lleva lo mismo** en la metadata de los turnos `tool`, así que las acciones siguen en el hilo al recargar. Antes viajaban sin metadata, pero con su texto, que repite hasta 200 caracteres de los argumentos y 300 de la salida: desde ahora va vacío.
 - **No se anuncian** las acciones de una sesión de self-dev, que tiene su propio progreso, ni la que acaba con el turno ya cancelado. Esa última queda en la memoria, así que aparece al recargar.
 - **Frontera de confianza (SEC-16):** el dato llega a todos los clientes del bus, como ya hacían `tool:requires-approval` (con más detalle) y la instantánea. No abre nada nuevo mientras el bus siga en loopback; con el token del [ADR 0027](0027-autenticacion-token-bus-stt-multicliente.md) entra en el mismo reparto.
