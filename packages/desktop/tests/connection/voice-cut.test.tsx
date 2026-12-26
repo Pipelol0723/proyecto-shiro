@@ -223,27 +223,36 @@ describe('caída de conexión mientras Shiro habla', () => {
 
     const asked = vi.fn<(payload: EventMap['tts:repeat']) => void>();
     bus.on('tts:repeat', asked);
-    await act(async () => {
-      fireEvent.click(repeat());
-      await Promise.resolve();
-    });
-    expect(asked).toHaveBeenCalledWith(expect.objectContaining({ text: 'hola' }));
-    expect(screen.getByText('Hablando')).toBeTruthy();
+    const ask = async (audioId: string): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(repeat());
+        await Promise.resolve();
+      });
+      expect(asked).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'hola' }));
+      expect(screen.getByText('Hablando')).toBeTruthy();
+      await act(() =>
+        bus.emit('tts:audio', {
+          turnId: asked.mock.lastCall?.[0].turnId ?? '',
+          audioId,
+          url: `/audio/${audioId}.mp3`,
+          mimeType: 'audio/mpeg',
+          userId: 'me',
+        }),
+      );
+      expect(screen.getByText(NOTICE)).toBeTruthy();
+    };
+    const play = (event: 'playing' | 'error'): Promise<void> =>
+      act(async () => {
+        FakeAudio.instances.at(-1)?.trigger(event);
+        await Promise.resolve();
+      });
+    // Llegó pero no se puede reproducir: sigue a medias, y se puede volver a probar.
+    await ask('a2');
+    await play('error');
     expect(screen.getByText(NOTICE)).toBeTruthy();
-    await act(() =>
-      bus.emit('tts:audio', {
-        turnId: asked.mock.calls[0]?.[0].turnId ?? '',
-        audioId: 'a2',
-        url: '/audio/a2.mp3',
-        mimeType: 'audio/mpeg',
-        userId: 'me',
-      }),
-    );
-    expect(screen.getByText(NOTICE)).toBeTruthy();
-    await act(async () => {
-      FakeAudio.instances.at(-1)?.trigger('playing');
-      await Promise.resolve();
-    });
+
+    await ask('a3');
+    await play('playing');
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 

@@ -142,5 +142,16 @@ describe('presence:reported', () => {
     expect(report).toHaveBeenLastCalledWith(initialReport);
     await mode('none');
     expect(report).toHaveBeenLastCalledWith({ ...initialReport, composing: true });
+
+    // Y al revés: lo que se deja escrito en público cuenta con el modo puesto.
+    await mode('streaming');
+    fireEvent.click(screen.getByRole('button', { name: 'Conversación' }));
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hola, chat' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sistema' }));
+    expect(report).toHaveBeenLastCalledWith({ ...initialReport, composing: true });
+    await mode('none');
+    fireEvent.click(screen.getByRole('button', { name: 'Conversación' }));
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Mensaje privado');
   });
 });
