@@ -122,4 +122,25 @@ describe('presence:reported', () => {
       [{ ...initialReport, composing: true }],
     ]);
   });
+
+  it('desde otra pantalla cuenta el borrador del modo puesto, no el que quedó guardado', async () => {
+    const { bus, report } = setup();
+    const mode = (activity: 'streaming' | 'none'): Promise<void> =>
+      act(() =>
+        bus.emit('presence:changed', {
+          state: 'awake',
+          reason: 'asked',
+          activity,
+          scope: activity === 'none' ? 'private' : 'public',
+          userId: 'me',
+        }),
+      );
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Mensaje privado' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sistema' }));
+    expect(report).toHaveBeenLastCalledWith({ ...initialReport, composing: true });
+    await mode('streaming');
+    expect(report).toHaveBeenLastCalledWith(initialReport);
+    await mode('none');
+    expect(report).toHaveBeenLastCalledWith({ ...initialReport, composing: true });
+  });
 });

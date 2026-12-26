@@ -56,7 +56,7 @@ class FakeAudio {
     list.push(listener);
     this.listeners.set(event, list);
   }
-  trigger(event: 'ended' | 'error'): void {
+  trigger(event: 'playing' | 'ended' | 'error'): void {
     for (const l of this.listeners.get(event) ?? []) l();
   }
 }
@@ -239,6 +239,11 @@ describe('caída de conexión mientras Shiro habla', () => {
         userId: 'me',
       }),
     );
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+    await act(async () => {
+      FakeAudio.instances.at(-1)?.trigger('playing');
+      await Promise.resolve();
+    });
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 

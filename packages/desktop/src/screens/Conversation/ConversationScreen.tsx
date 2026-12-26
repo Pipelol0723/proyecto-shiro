@@ -25,7 +25,7 @@ import { useAudio } from '../../audio/use-audio';
 import { ChatPanel } from './ChatPanel';
 import { CircuitLine } from './CircuitLine';
 import { Composer } from './Composer';
-import { NO_DRAFTS, type Drafts } from './drafts';
+import { draftScope, isDrafting, NO_DRAFTS, type Drafts } from './drafts';
 import { Notice } from './Notice';
 import { StageWords } from './StageWords';
 import { FailureRow, VoiceCutRow, type ThreadActions } from './ThreadRows';
@@ -72,14 +72,14 @@ export function ConversationScreen({
   const connected = useConnectionState() === 'open';
   // Con un modo público puesto, lo que se escribía en privado se guarda: ni se
   // ve ni se manda. Vuelve con el modo.
-  const scope = state.activity?.scope ?? 'private';
+  const scope = draftScope(state);
   const [drafts, setDrafts] = useState(savedDrafts?.current ?? NO_DRAFTS);
   const draft = drafts[scope];
   const setDraft = (text: string): void => {
     setDrafts((all) => ({ ...all, [scope]: text }));
   };
-  const lastDrafts = useRef({ drafts, draft });
-  lastDrafts.current = { drafts, draft };
+  const lastDrafts = useRef(drafts);
+  lastDrafts.current = drafts;
   // En una ventana estrecha el historial empieza plegado; cada ancho recuerda
   // lo suyo.
   const width = useNarrowWindow() ? 'narrow' : 'wide';
@@ -99,18 +99,16 @@ export function ConversationScreen({
 
   // Un mensaje a medias, escrito o dictándose: lo lleva el informe de
   // presencia (ADR 0036, §4) como un sí o un no. Al salir de la pantalla el
-  // borrador se guarda y sigue contando; el dictado, no: se corta.
-  const composing = draft.trim().length > 0 || state.listening;
+  // borrador se guarda y lo cuenta `AwayDraft`; el dictado se corta.
+  const composing = isDrafting(drafts, scope) || state.listening;
   useEffect(() => {
     onComposingChange?.(composing);
   }, [composing, onComposingChange]);
   useEffect(() => {
     return () => {
-      const last = lastDrafts.current;
-      if (savedDrafts !== undefined) savedDrafts.current = last.drafts;
-      onComposingChange?.(savedDrafts !== undefined && last.draft.trim().length > 0);
+      if (savedDrafts !== undefined) savedDrafts.current = lastDrafts.current;
     };
-  }, [savedDrafts, onComposingChange]);
+  }, [savedDrafts]);
   useEffect(() => {
     return () => {
       // Al salir se desmonta el micro y su dictado se corta sin transcripción:

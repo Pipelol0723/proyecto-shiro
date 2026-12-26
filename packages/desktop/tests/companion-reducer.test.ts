@@ -843,8 +843,12 @@ describe('companionReducer — lo que cuelga de un mensaje (RD-4)', () => {
     expect(voiceless.speaking).toBe(false);
     expect(voiceless.history[0]?.voiceCut).toBe(true);
 
-    // La voz que llega es la suya, y al acabar se calla.
-    const heard = run([{ type: 'AUDIO_READY', turnId: 'r1', audioId: 'a1' }], again);
+    // Ni si llega y no se puede reproducir, ni si la que suena es otra.
+    const ready = run([{ type: 'AUDIO_READY', turnId: 'r1', audioId: 'a1' }], again);
+    expect(ready.history[0]?.voiceCut).toBe(true);
+    expect(run([{ type: 'VOICE_STARTED', audioId: 'otro' }], ready)).toBe(ready);
+
+    const heard = run([{ type: 'VOICE_STARTED', audioId: 'a1' }], ready);
     expect(heard.history[0]).not.toHaveProperty('voiceCut');
     const ended = run([{ type: 'SPEAK_END', audioId: 'a1' }], heard);
     expect(ended).toMatchObject({ speaking: false, subtitle: '' });

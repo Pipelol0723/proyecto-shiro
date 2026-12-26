@@ -225,7 +225,7 @@ acciones cuando el usuario actúa:
 | `VOICE_REPEATED`        | `bus.on('tts:repeat')` — lo emite el propio cliente: el dueño quiere oír otra vez un mensaje                                              | `tts:repeat`            |
 | `VOICE_CUT`             | (sin evento) `AudioProvider` cortó la voz porque se cayó la conexión: se apunta en el mensaje que sonaba                                  | —                       |
 | `TURN_MEASURED`         | `bus.on('turn:measured')` — tiempos por etapa, en la respuesta de su turno                                                                | `turn:measured`         |
-| (cliente origina)       | `bus.emit('tts:audio-started')` cuando la voz empieza a sonar                                                                             | `tts:audio-started`     |
+| `VOICE_STARTED`         | `bus.on('tts:audio-started')` — lo emite el propio cliente cuando la voz empieza a sonar                                                  | `tts:audio-started`     |
 | (sin acción)            | `bus.on('tts:audio')` → `useTtsPlayback` hace fetch + reproduce el blob                                                                   | `tts:audio`             |
 | (cliente origina)       | `bus.emit('tts:cancel')` cuando el usuario interrumpe a Shiro mid-speech                                                                  | `tts:cancel`            |
 | `SPEAK_END`             | `bus.on('tts:audio-ended')` — el audio acabó (lo dice el cliente) o ese turno se quedó sin voz (lo dice el server)                        | `tts:audio-ended`       |

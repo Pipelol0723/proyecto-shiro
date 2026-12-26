@@ -193,6 +193,8 @@ export type CompanionAction =
   /** El dueño quiere oír otra vez un mensaje de Shiro. */
   | { type: 'VOICE_REPEATED'; turnId: string; text: string }
   | { type: 'AUDIO_READY'; turnId: string; audioId: string }
+  /** Esa voz ya se oye. */
+  | { type: 'VOICE_STARTED'; audioId: string }
   /** Con `turnId` y sin audio: ese turno se quedó sin voz. */
   | { type: 'SPEAK_END'; audioId?: string; turnId?: string }
   | { type: 'LISTEN_END' }
@@ -520,17 +522,19 @@ export function companionReducer(state: CompanionState, action: CompanionAction)
     case 'AUDIO_READY':
       if (action.turnId !== state.speakingTurnId) return state;
       if (action.audioId === state.earlyAudioEndId) return endSpeech(state);
-      return {
-        ...state,
-        speakingAudioId: action.audioId,
-        earlyAudioEndId: null,
-        // Si era lo que se quedó a medias, ya se está oyendo entero.
-        history: updateLast(
+      return { ...state, speakingAudioId: action.audioId, earlyAudioEndId: null };
+
+    case 'VOICE_STARTED':
+      if (action.audioId !== state.speakingAudioId) return state;
+      // Si era lo que se quedó a medias, ya se está oyendo.
+      return withHistory(
+        state,
+        updateLast(
           state.history,
           ({ role, text }) => role === 'shiro' && text === state.subtitle,
           ({ voiceCut: _cut, ...message }) => message,
         ),
-      };
+      );
 
     case 'SPEAK_END':
       if (action.turnId !== undefined && action.turnId !== state.speakingTurnId) return state;

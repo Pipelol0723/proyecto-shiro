@@ -18,13 +18,14 @@
  * `BusProvider` cae al default `InProcessTransport`.
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { EventMap, IEventBus } from '@proyecto-shiro/core';
 import { BusProvider } from './bus-context';
 import { ConnectionProvider, type ConnectionSource } from './connection/connection-context';
 import { ConnectionBanner } from './connection/ConnectionBanner';
 import { useWakeUp } from './health/use-wake-up';
 import { CompanionProvider } from './state/companion-context';
+import { useCompanion } from './state/use-companion';
 import { usePresenceReporter } from './state/use-presence-reporter';
 import { SystemNotices } from './notices/SystemNotices';
 import { AudioProvider } from './audio/audio-context';
@@ -32,7 +33,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { readFlag, writeFlag } from './layout/stored-flag';
 import { Sidebar, Header, type ScreenId, type ShiroTabId, type SystemTabId } from './layout';
 import { ConversationScreen, ShiroScreen, SystemScreen } from './screens';
-import { NO_DRAFTS } from './screens/Conversation/drafts';
+import { draftScope, isDrafting, NO_DRAFTS, type Drafts } from './screens/Conversation/drafts';
 import { UpdateBanner } from './updater/UpdateBanner';
 import { ToolApprovalModal } from './components/ToolApproval';
 import { SelfDevStatus } from './components/SelfDev';
@@ -87,6 +88,25 @@ function AppSession(): JSX.Element {
       </ErrorBoundary>
     </>
   );
+}
+
+/**
+ * Mientras se mira otra pantalla, el mensaje a medias sigue contando: el del
+ * modo puesto, que se cambia justo desde ahí (Sistema).
+ */
+function AwayDraft({
+  drafts,
+  onChange,
+}: {
+  drafts: MutableRefObject<Drafts>;
+  onChange: (composing: boolean) => void;
+}): null {
+  const [state] = useCompanion();
+  const scope = draftScope(state);
+  useEffect(() => {
+    onChange(isDrafting(drafts.current, scope));
+  }, [drafts, onChange, scope]);
+  return null;
 }
 
 /** Fallback de último recurso cuando algo del árbol crashea al renderizar. */
@@ -196,6 +216,7 @@ function AppShell({
               savedDrafts={savedDrafts}
             />
           )}
+          {screen !== 'chat' && <AwayDraft drafts={savedDrafts} onChange={onComposingChange} />}
           {screen === 'shiro' && <ShiroScreen tab={shiroTab} onTabChange={setShiroTab} />}
           {screen === 'system' && <SystemScreen tab={systemTab} onTabChange={setSystemTab} />}
         </div>

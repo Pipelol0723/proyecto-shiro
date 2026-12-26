@@ -26,6 +26,7 @@
  *   sense:changed    → SENSE_CHANGED (estado y datos de un sentido encendido)
  *   live:changed     → LIVE_CHANGED (cómo van los directos: la faceta y el canal del chat)
  *   presence:changed → ACTIVITY_CHANGED (modo de actividad y ámbito del servidor)
+ *   tts:audio-started → VOICE_STARTED (si repetía una voz cortada, ya se oye)
  *   tts:audio-ended  → SPEAK_END
  *   memory:snapshot  → HYDRATE_FROM_MEMORY (rehidrata el chat al reconectar y al
  *                      cambiar de ámbito, y dice cómo acabó lo que un corte
@@ -198,6 +199,10 @@ export function useCompanionState(): [CompanionState, React.Dispatch<CompanionAc
 
   useBusEvent('tts:audio', (p) => {
     dispatch({ type: 'AUDIO_READY', turnId: p.turnId, audioId: p.audioId });
+  });
+
+  useBusEvent('tts:audio-started', (p) => {
+    dispatch({ type: 'VOICE_STARTED', audioId: p.audioId });
   });
 
   useBusEvent('tts:audio-ended', (p) => {
