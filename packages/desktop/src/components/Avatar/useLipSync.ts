@@ -1,6 +1,7 @@
 /**
- * useLipSync — sincroniza la apertura de boca del modelo Live2D con el
- * audio del TTS que ya está sonando en el cliente (ADR 0021 §5).
+ * useLipSync — sincroniza la apertura de boca del modelo con el audio del
+ * TTS que ya está sonando en el cliente (ADR 0021 §5). El orbe usa el mismo
+ * volumen para su azul al hablar.
  *
  * Idea: el `HTMLAudioElement` del TTS (expuesto por `useTtsPlayback`) se
  * conecta a un `AudioContext` → `MediaElementAudioSourceNode` →
@@ -78,6 +79,16 @@ export function computeMouthOpen(freqData: Uint8Array, gain = DEFAULT_GAIN): num
   return scaled;
 }
 
+/**
+ * Un solo contexto para toda la app: el orbe y los motores se montan y se
+ * desmontan al navegar, y el navegador limita cuántos puede haber abiertos.
+ */
+let sharedContext: AudioContext | null = null;
+
+function getSharedContext(): AudioContext {
+  return (sharedContext ??= new AudioContext());
+}
+
 /** El analyser de un `<audio>` y el contexto en el que vive. */
 interface AttachedAnalyser {
   analyser: AnalyserNode;
@@ -128,9 +139,6 @@ export function useLipSync(options: UseLipSyncOptions): void {
     audioContextFactory,
   } = options;
 
-  // Una sola AudioContext por instancia del hook; NO se cierra en el
-  // cleanup para no invalidar el source cacheado del elemento.
-  const ctxRef = useRef<AudioContext | null>(null);
   // Valor actual de boca, para suavizar entre frames.
   const mouthRef = useRef(0);
 
@@ -141,10 +149,9 @@ export function useLipSync(options: UseLipSyncOptions): void {
       return;
     }
 
-    const attached = attachAnalyser(
-      () => (ctxRef.current ??= audioContextFactory ? audioContextFactory() : new AudioContext()),
-      audioElement,
-    );
+    // El contexto no se cierra al desmontar: el analyser del elemento, que
+    // queda guardado, vive en él.
+    const attached = attachAnalyser(audioContextFactory ?? getSharedContext, audioElement);
     if (attached === null) return;
     const { analyser } = attached;
 

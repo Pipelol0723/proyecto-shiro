@@ -191,6 +191,26 @@ describe('useLipSync', () => {
     expect(ctx.sources).toBe(1);
   });
 
+  it('sin fábrica propia, todos los usos comparten un solo AudioContext', () => {
+    const created = vi.fn();
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          created();
+          return makeFakeContext();
+        }
+      },
+    );
+    const setMouthOpen = (): void => undefined;
+    for (const audioElement of [fakeAudio(), fakeAudio(), fakeAudio()]) {
+      renderHook(() => {
+        useLipSync({ audioElement, setMouthOpen });
+      }).unmount();
+    }
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+
   it('cierra la boca (0) al desmontar', () => {
     const ctx = makeFakeContext(200);
     const values: number[] = [];

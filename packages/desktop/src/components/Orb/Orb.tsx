@@ -1,192 +1,100 @@
 /**
- * Orb — placeholder visual del avatar (ADR 0009).
+ * Orb — Shiro cuando no hay un modelo que la dibuje (ADR 0009).
  *
- * SVG metaball animado que reacciona a 4 estados del companion:
- * - emotion: gradiente de color, uno por emoción (`--<emoción>-color` del tema).
- * - speaking: amplitud pulsante (escala el SVG con la "voz").
- * - listening: anillos giran más rápido + halo más intenso.
- * - thinking: partículas orbitando alrededor del orb.
+ * Un núcleo de luz blanca con su aro, un anillo de puntos y un halo. La
+ * emoción cambia la intensidad y el pulso, no el color (ver `./glow.ts`). Al
+ * hablar, el blanco se funde con el azul de su pelo, y la mezcla sigue el
+ * volumen real de la voz.
  *
- * Smart container: no se suscribe al EventBus directamente. Recibe todo
- * por props. El conector vivirá en `ConversationScreen` (PR C).
- *
- * Composición del SVG (de fondo a frente):
- * 1. `.halo` — gradiente radial difuminado con CSS, escala con amplitud.
- * 2. `.rings` — dos círculos SVG con stroke gradient que rotan.
- * 3. `.svg` — el orb principal con filtro Gaussian blur ("goo"), 4 blobs
- *    internos orbitando, y un highlight blanco difuminado.
- * 4. `.particles` — 8 partículas absolutas orbitando, solo si `thinking`.
- *
- * El filtro `feGaussianBlur` + `feColorMatrix` produce el efecto metaball:
- * los blobs cercanos se "fusionan" visualmente como gotas de mercurio.
+ * No se suscribe al EventBus: recibe todo por props. El volumen se escribe
+ * directamente en la variable `--orb-voice` del nodo, sin pasar por el estado
+ * de React: cambia en cada fotograma.
  */
 
-import { useOrbAmplitude } from './useOrbAmplitude';
-import type { Emotion, OrbProps } from './types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLipSync } from '../Avatar/useLipSync';
+import { orbGlow, type OrbState } from './glow';
+import type { OrbProps } from './types';
 import styles from './Orb.module.css';
 
-const EMOTION_TO_VAR: Record<Emotion, string> = {
-  neutral: '--neutral-color',
-  divertida: '--divertida-color',
-  pensativa: '--pensativa-color',
-  molesta: '--molesta-color',
-  vulnerable: '--vulnerable-color',
-  sorprendida: '--sorprendida-color',
-  feliz: '--feliz-color',
-  avergonzada: '--avergonzada-color',
-  somnolienta: '--somnolienta-color',
+const STATE_NAME: Record<OrbState, string> = {
+  waking: 'arrancando',
+  offline: 'sin conexión',
+  listening: 'escuchando',
+  speaking: 'hablando',
+  thinking: 'pensando',
+  idle: 'en reposo',
 };
 
+function orbState({ presence, listening, speaking, thinking }: OrbProps): OrbState {
+  if (presence === 'waking' || presence === 'offline') return presence;
+  if (listening) return 'listening';
+  if (speaking) return 'speaking';
+  return thinking ? 'thinking' : 'idle';
+}
+
+/** Si la voz se oye ya: un audio que aún carga, o que se quedó sin datos, no cuenta. */
+function useSounding(audio: HTMLAudioElement | null): boolean {
+  const [sounding, setSounding] = useState(false);
+  useEffect(() => {
+    if (audio === null) return;
+    const start = (): void => {
+      setSounding(true);
+    };
+    const stop = (): void => {
+      setSounding(false);
+    };
+    // El orbe puede montarse con la frase a medias, al volver de otra pantalla.
+    if (!audio.paused && audio.currentTime > 0) start();
+    audio.addEventListener('playing', start);
+    audio.addEventListener('waiting', stop);
+    audio.addEventListener('pause', stop);
+    return () => {
+      audio.removeEventListener('playing', start);
+      audio.removeEventListener('waiting', stop);
+      audio.removeEventListener('pause', stop);
+      stop();
+    };
+  }, [audio]);
+  return sounding;
+}
+
 export function Orb(props: OrbProps): JSX.Element {
-  const {
-    emotion = 'neutral',
-    speaking = false,
-    listening = false,
-    thinking = false,
-    size = 280,
-  } = props;
+  const { emotion = 'neutral', size = 280, audioElement = null } = props;
+  const state = orbState(props);
+  const { level, peak = level, pattern } = orbGlow(state, emotion, props.presence === 'deaf');
 
-  const amp = useOrbAmplitude({ speaking, listening });
-
-  // Escalas derivadas de la amplitud — sutil para no marear.
-  const scale = 1 + amp * 0.08;
-  const haloScale = 1 + amp * 0.15;
-
-  const colorVar = EMOTION_TO_VAR[emotion];
-  // Estilos dinámicos: solo lo que cambia por render (color/escala).
-  // El resto vive en CSS Module para que el navegador lo cachee.
-  const orbStyle = {
-    width: size,
-    height: size,
-    '--orb-primary': `var(${colorVar})`,
-  } as React.CSSProperties;
-
-  const wrapClass = [
-    styles.wrap,
-    speaking && styles.isSpeaking,
-    listening && styles.isListening,
-    thinking && styles.isThinking,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const sounding = useSounding(audioElement);
+  const root = useRef<HTMLDivElement>(null);
+  const setVoice = useCallback((volume: number) => {
+    root.current?.style.setProperty('--orb-voice', volume.toFixed(3));
+  }, []);
+  useLipSync({ audioElement, setMouthOpen: setVoice, enabled: state === 'speaking' });
 
   return (
-    <div className={wrapClass} style={orbStyle} data-emotion={emotion}>
-      {/* Halo exterior — gradiente radial difuminado con CSS */}
-      <div
-        className={styles.halo}
-        style={{
-          transform: `scale(${haloScale.toString()})`,
-        }}
-      />
-
-      {/* Anillos giratorios */}
-      <svg className={styles.rings} viewBox="0 0 300 300" aria-hidden="true">
-        <defs>
-          <linearGradient id="orb-ring-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="var(--orb-primary)" stopOpacity="0.6" />
-            <stop offset="100%" stopColor="var(--accent-2)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <circle
-          cx="150"
-          cy="150"
-          r="120"
-          fill="none"
-          stroke="url(#orb-ring-gradient)"
-          strokeWidth="1"
-          strokeDasharray="2 4"
-          className={styles.ring1}
-        />
-        <circle
-          cx="150"
-          cy="150"
-          r="135"
-          fill="none"
-          stroke="url(#orb-ring-gradient)"
-          strokeWidth="0.5"
-          strokeDasharray="1 6"
-          className={styles.ring2}
-        />
-      </svg>
-
-      {/* Orb principal — SVG metaball con filtro Gaussian blur */}
-      <svg
-        className={styles.svg}
-        viewBox="0 0 300 300"
-        style={{ transform: `scale(${scale.toString()})` }}
-        aria-hidden="true"
-      >
-        <defs>
-          <filter id="orb-goo">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur" />
-            <feColorMatrix
-              in="blur"
-              mode="matrix"
-              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10"
-              result="goo"
-            />
-            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
-          </filter>
-          <radialGradient id="orb-radial" cx="35%" cy="30%">
-            <stop offset="0%" stopColor="white" stopOpacity="0.9" />
-            <stop offset="40%" stopColor="var(--orb-primary)" stopOpacity="1" />
-            <stop offset="100%" stopColor="var(--accent-2)" stopOpacity="1" />
-          </radialGradient>
-        </defs>
-        <g filter="url(#orb-goo)">
-          <circle cx="150" cy="150" r="80" fill="url(#orb-radial)" className={styles.orbMain} />
-          <circle
-            cx="150"
-            cy="150"
-            r="28"
-            fill="var(--orb-primary)"
-            className={`${styles.orbBlob} ${styles.orbBlobA}`}
-          />
-          <circle
-            cx="150"
-            cy="150"
-            r="22"
-            fill="var(--accent-2)"
-            className={`${styles.orbBlob} ${styles.orbBlobB}`}
-          />
-          <circle
-            cx="150"
-            cy="150"
-            r="18"
-            fill="var(--orb-primary)"
-            className={`${styles.orbBlob} ${styles.orbBlobC}`}
-          />
-        </g>
-        {/* Highlight blanco difuminado — da sensación de superficie reflectiva */}
-        <ellipse
-          cx="120"
-          cy="115"
-          rx="32"
-          ry="20"
-          fill="white"
-          opacity="0.35"
-          className={styles.highlight}
-        />
-      </svg>
-
-      {/* Partículas — solo durante thinking */}
-      {thinking && (
-        <div className={styles.particles} aria-hidden="true">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <span
-              key={i}
-              className={styles.particle}
-              style={
-                {
-                  '--i': i,
-                  '--n': 8,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
+    <div
+      ref={root}
+      className={styles.orb}
+      style={
+        {
+          '--orb-size': `${String(size)}px`,
+          '--orb-level': level,
+          '--orb-peak': peak,
+        } as React.CSSProperties
+      }
+      role="img"
+      aria-label={`Shiro, ${STATE_NAME[state]}`}
+      data-emotion={emotion}
+      data-state={state}
+      data-voiced={sounding}
+      data-glow={pattern}
+    >
+      <span className={styles.halo} />
+      <span className={styles.dots} />
+      <span className={styles.ring} />
+      <span className={styles.core}>
+        <span className={styles.voice} />
+      </span>
     </div>
   );
 }

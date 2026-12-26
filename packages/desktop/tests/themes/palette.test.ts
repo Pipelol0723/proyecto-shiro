@@ -15,6 +15,8 @@ const CANON: Record<string, string> = {
   '--uniform': 'uniform',
   '--field': 'uniformShade',
   '--hair': 'hair',
+  '--hair-light': 'hairLight',
+  '--hair-shade': 'hairShade',
   '--glow': 'glow',
   '--halo': 'glowHalo',
   '--sand': 'skinShade',

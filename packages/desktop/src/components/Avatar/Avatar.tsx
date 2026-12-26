@@ -93,6 +93,7 @@ function AvatarStage(
     speaking = false,
     listening = false,
     thinking = false,
+    presence = 'awake',
     size = 280,
     audioElement = null,
     candidates,
@@ -144,7 +145,9 @@ function AvatarStage(
       speaking={speaking}
       listening={listening}
       thinking={thinking}
+      presence={presence}
       size={size}
+      audioElement={audioElement}
     />
   );
 
