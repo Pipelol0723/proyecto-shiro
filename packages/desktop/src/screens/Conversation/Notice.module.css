@@ -1,0 +1,28 @@
+.notice {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.text {
+  flex: 1;
+  margin: 0;
+}
+
+.action {
+  flex: none;
+  color: var(--accent-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.action:hover {
+  color: var(--accent-hover);
+}

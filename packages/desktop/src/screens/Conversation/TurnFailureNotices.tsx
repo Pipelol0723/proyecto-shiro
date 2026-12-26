@@ -5,7 +5,7 @@
 
 import type { TurnFailure } from '../../state/companion-reducer';
 import { describeTurnFailure } from '../../state/turn-failure-text';
-import styles from './ConversationScreen.module.css';
+import { Notice } from './Notice';
 
 export function TurnFailureNotices({
   failures,
@@ -15,9 +15,7 @@ export function TurnFailureNotices({
   return (
     <>
       {failures.map((failure) => (
-        <p key={`${failure.tier}-${failure.reason}`} className={styles.cutNotice} role="status">
-          {describeTurnFailure(failure)}
-        </p>
+        <Notice key={`${failure.tier}-${failure.reason}`}>{describeTurnFailure(failure)}</Notice>
       ))}
     </>
   );

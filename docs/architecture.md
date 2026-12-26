@@ -177,7 +177,7 @@ packages/desktop/src/
 ├── layout/                      ← Sidebar, Header, TabbedPage y los destinos con sus apartados
 ├── state/                       ← companion-context, companion-reducer, useCompanionState
 ├── screens/
-│   ├── Conversation/            ← ConversationScreen + ChatPanel
+│   ├── Conversation/            ← ConversationScreen (escenario: `stage-view.ts` decide el estado), Composer y ChatPanel
 │   ├── Shiro/                   ← Ficha y Aspecto
 │   └── System/                  ← Estado (salud), Claves (API keys) y Módulos y ajustes
 ├── components/
@@ -190,7 +190,7 @@ packages/desktop/src/
 │   └── ErrorBoundary.tsx
 ├── audio/                       ← captura PTT (AudioWorklet) + useTtsPlayback
 ├── updater/                     ← useAppUpdater + UpdateBanner (auto-updater)
-├── health/                      ← salud del sistema + useSecretsSave
+├── health/                      ← salud del sistema, useWakeUp (arranque y conexión) + useSecretsSave
 ├── styles/
 └── themes/                      ← tema único «Shiro» (CSS vars en :root)
 ```
@@ -289,7 +289,7 @@ sequenceDiagram
     Mem-->>LLM: contexto
     LLM->>Bus: emit("llm:responded", { text, emotion })
 
-    Bus->>Client: deliver (orbe cambia color, subtítulos)
+    Bus->>Client: deliver (orbe cambia de brillo, subtítulos)
     Bus->>Avatar: deliver (mismo evento → expresión)
     Bus->>Mem: deliver (registra respuesta assistant)
 
@@ -1100,10 +1100,11 @@ conversación; los parámetros emocionales se propagan al TTS
 (`emotion → stability` en ElevenLabs, `emotion → style` en Gemini) y al Orbe/Avatar (`emotion → expresión`) en cada
 respuesta.
 
-El **orbe placeholder** consume el campo `emotion` del payload de
-`llm:responded` y pinta con la CSS var de esa emoción. En el tema «Shiro»
-las nueve valen el blanco firma, así que hoy el orbe no cambia de color con la
-emoción (nota del 2026-12-11). Ver
+El **orbe** consume el campo `emotion` del payload de `llm:responded` y la
+enseña con la intensidad y el pulso de su brillo, siempre blanco: los valores
+son los del canon (`docs/design/shiro-design-master/expressions.json`). Solo al
+hablar el blanco se funde con el azul del pelo, y la mezcla sigue el volumen
+real de la voz. Ver la nota del 2026-12-24 en el
 [ADR 0009](adr/0009-orbe-placeholder-avatar.md).
 
 ## Cómo añadir un módulo nuevo (en 5 pasos)

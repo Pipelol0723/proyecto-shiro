@@ -101,7 +101,7 @@ export function ChatPanel({ history, open, onToggle }: ChatPanelProps): JSX.Elem
           }}
         >
           {history.length === 0 && (
-            <li className={styles.empty}>Aún no hay mensajes. Probá hablar o escribir.</li>
+            <li className={styles.empty}>Aquí irá quedando lo que hablemos.</li>
           )}
           {history.map((msg, i) => (
             <li

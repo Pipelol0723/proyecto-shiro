@@ -49,7 +49,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IEventBus, EventMap } from '@proyecto-shiro/core';
 import { describeMicError, describeSttFailure } from './mic-error-text.js';
-import { WhisperSttClient } from './whisper-stt-client.js';
+import { micLevel } from './mic-level.js';
+import { WhisperSttClient, WhisperSttError } from './whisper-stt-client.js';
 import workletUrl from './pcm-capture-processor.js?url';
 
 const TARGET_SAMPLE_RATE = 16_000;
@@ -84,6 +85,8 @@ export interface UseMicrophonePTTOptions {
   enabled?: boolean;
   /** Comprueba si se admite el turno antes de pedir el micrófono. */
   beforeStart?: () => boolean;
+  /** Cómo de alto entra la voz, de 0 a 1, con cada trozo que se captura. */
+  onLevel?: (level: number) => void;
 }
 
 export interface UseMicrophonePTTResult {
@@ -91,6 +94,8 @@ export interface UseMicrophonePTTResult {
   state: MicrophonePTTState;
   /** Qué pasó y qué hacer, en español, si `state === 'error'`. */
   error: string | null;
+  /** Si el último fallo es de Whisper, y no del micrófono ni de su permiso. */
+  whisperFailed: boolean;
   /**
    * Arranca un turno programáticamente (sin esperar el keydown). Útil
    * para botones de micro o para tests.
@@ -99,11 +104,14 @@ export interface UseMicrophonePTTResult {
   /** Detiene el turno en curso (equivalente al keyup). */
   stop: () => Promise<void>;
   /**
-   * Corta la captura en curso SIN pedir la transcripción final: no se emite
-   * `stt:transcribed`. Para cuando se pierde la conexión con el core-host y
-   * un mensaje de voz ya no tendría a dónde ir. No hace nada si no se graba.
+   * Corta el turno en curso, también si ya se estaba transcribiendo: no se
+   * emite `stt:transcribed`. Para cuando se pierde la conexión con el
+   * core-host y un mensaje de voz ya no tendría a dónde ir. No hace nada si no
+   * hay ninguno.
    */
   cancel: () => void;
+  /** Retira el aviso del último fallo, si lo que lo causó ya se arregló. */
+  dismissError: () => void;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -165,16 +173,20 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     userId,
     enabled = true,
     beforeStart,
+    onLevel,
   } = options;
   // En una ref: quien llama pasa una función nueva en cada render, y `start`
   // no debe cambiar con ella (los listeners de teclado dependen de `start`).
   const beforeStartRef = useRef(beforeStart);
   beforeStartRef.current = beforeStart;
+  const onLevelRef = useRef(onLevel);
+  onLevelRef.current = onLevel;
 
   const [state, setState] = useState<MicrophonePTTState>(() =>
     microphoneSupported() ? 'idle' : 'unsupported',
   );
   const [error, setError] = useState<string | null>(null);
+  const [whisperFailed, setWhisperFailed] = useState(false);
 
   const keyboardFocus = useKeyboardFocus(enabled);
 
@@ -192,6 +204,8 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
    * que ya se canceló o falló (el permiso del micro, el WS) lo mira y se retira.
    */
   const turnRef = useRef<{ over: boolean } | null>(null);
+  /** El turno empezó con la tecla: solo entonces soltarla lo termina. */
+  const byKeyRef = useRef(false);
   /** Da por terminada la espera al worklet de `flushWorklet`, si hay una. */
   const flushWaiterRef = useRef<(() => void) | null>(null);
 
@@ -234,120 +248,128 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     clientRef.current = null;
   }, []);
 
-  const start = useCallback(async (): Promise<void> => {
-    if (stateRef.current === 'unsupported') return;
-    if (stateRef.current !== 'idle' && stateRef.current !== 'error') return;
-    if (beforeStartRef.current?.() === false) return;
-    setError(null);
-    setStateAndRef('requesting');
+  const begin = useCallback(
+    async (byKey: boolean): Promise<void> => {
+      if (stateRef.current === 'unsupported') return;
+      if (stateRef.current !== 'idle' && stateRef.current !== 'error') return;
+      if (beforeStartRef.current?.() === false) return;
+      byKeyRef.current = byKey;
+      setError(null);
+      setWhisperFailed(false);
+      setStateAndRef('requesting');
 
-    const turn = { over: false };
-    turnRef.current = turn;
+      const turn = { over: false };
+      turnRef.current = turn;
 
-    /** El turno falló: se dice por qué y se suelta todo. Solo la primera vez. */
-    const fail = (message: string): void => {
-      if (turn.over) return;
-      turn.over = true;
-      setError(message);
-      setStateAndRef('error');
-      teardown();
-    };
-
-    let mediaStream: MediaStream | null = null;
-    let audioContext: AudioContext | null = null;
-    /** Suelta lo que este arranque llegó a abrir y aún no estaba en los refs. */
-    const releaseLocal = (): void => {
-      mediaStream?.getTracks().forEach((t) => {
-        t.stop();
-      });
-      audioContext?.close().catch(() => undefined);
-    };
-    try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-      });
-      // Mientras se pedía el micro, el turno se canceló o la pantalla se fue.
-      if (turn.over) {
-        releaseLocal();
-        return;
-      }
-
-      const client = new WhisperSttClient({
-        url: serviceUrl,
-        onPartial: (text) => {
-          void bus.emit('stt:partial', { text, userId });
-        },
-        onFinal: (text) => {
-          void bus.emit('stt:transcribed', { text, userId, isFinal: true });
-        },
-        onError: (_reason, code) => {
-          fail(describeSttFailure(code));
-        },
-      });
-      clientRef.current = client;
-      // El WS se abre mientras se prepara la captura; no se espera aquí. Lo
-      // que se diga antes de que abra lo guarda el cliente.
-      client.open().catch((err: unknown) => {
-        fail(describeMicError(err));
-      });
-
-      // El browser podría rechazar el sampleRate solicitado y devolver otro;
-      // el worklet leerá su `sampleRate` global real y decimará si hace falta.
-      const ContextCtor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (ContextCtor === undefined) {
-        throw new Error('AudioContext no disponible en este navegador');
-      }
-      audioContext = new ContextCtor({ sampleRate: TARGET_SAMPLE_RATE });
-      await audioContext.audioWorklet.addModule(workletUrl);
-      // Mientras cargaba el worklet, el turno se canceló o Whisper falló.
-      if (turn.over) {
-        releaseLocal();
-        return;
-      }
-      mediaStreamRef.current = mediaStream;
-      audioContextRef.current = audioContext;
-
-      const source = audioContext.createMediaStreamSource(mediaStream);
-      sourceNodeRef.current = source;
-      const worklet = new AudioWorkletNode(audioContext, 'pcm-capture-processor', {
-        processorOptions: {
-          targetSampleRate: TARGET_SAMPLE_RATE,
-          sourceSampleRate: audioContext.sampleRate,
-        },
-        numberOfInputs: 1,
-        numberOfOutputs: 0,
-        channelCount: 1,
-      });
-      workletNodeRef.current = worklet;
-
-      // Chunks PCM Int16 LE del worklet al cliente, que los envía o, si el WS
-      // sigue abriendo, los guarda hasta que abra.
-      worklet.port.onmessage = (event) => {
-        const data: unknown = event.data;
-        if (data instanceof ArrayBuffer) {
-          client.sendChunk(data);
-          return;
-        }
-        if (isFlushedMessage(data)) flushWaiterRef.current?.();
+      /** El turno falló: se dice por qué y se suelta todo. Solo la primera vez. */
+      const fail = (message: string, ofWhisper: boolean): void => {
+        if (turn.over) return;
+        turn.over = true;
+        setError(message);
+        setWhisperFailed(ofWhisper);
+        setStateAndRef('error');
+        teardown();
       };
 
-      source.connect(worklet);
-      // El worklet no produce salida audio; no conectamos a destination.
+      let mediaStream: MediaStream | null = null;
+      let audioContext: AudioContext | null = null;
+      /** Suelta lo que este arranque llegó a abrir y aún no estaba en los refs. */
+      const releaseLocal = (): void => {
+        mediaStream?.getTracks().forEach((t) => {
+          t.stop();
+        });
+        audioContext?.close().catch(() => undefined);
+      };
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        });
+        // Mientras se pedía el micro, el turno se canceló o la pantalla se fue.
+        if (turn.over) {
+          releaseLocal();
+          return;
+        }
 
-      void bus.emit('stt:listening', { userId });
-      setStateAndRef('recording');
-    } catch (err) {
-      if (turn.over) {
+        const client = new WhisperSttClient({
+          url: serviceUrl,
+          onPartial: (text) => {
+            void bus.emit('stt:partial', { text, userId });
+          },
+          onFinal: (text) => {
+            void bus.emit('stt:transcribed', { text, userId, isFinal: true });
+          },
+          onError: (_reason, code) => {
+            fail(describeSttFailure(code), true);
+          },
+        });
+        clientRef.current = client;
+        // El WS se abre mientras se prepara la captura; no se espera aquí. Lo
+        // que se diga antes de que abra lo guarda el cliente.
+        client.open().catch((err: unknown) => {
+          fail(describeMicError(err), true);
+        });
+
+        // El browser podría rechazar el sampleRate solicitado y devolver otro;
+        // el worklet leerá su `sampleRate` global real y decimará si hace falta.
+        const ContextCtor =
+          window.AudioContext ??
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (ContextCtor === undefined) {
+          throw new Error('AudioContext no disponible en este navegador');
+        }
+        audioContext = new ContextCtor({ sampleRate: TARGET_SAMPLE_RATE });
+        await audioContext.audioWorklet.addModule(workletUrl);
+        // Mientras cargaba el worklet, el turno se canceló o Whisper falló.
+        if (turn.over) {
+          releaseLocal();
+          return;
+        }
+        mediaStreamRef.current = mediaStream;
+        audioContextRef.current = audioContext;
+
+        const source = audioContext.createMediaStreamSource(mediaStream);
+        sourceNodeRef.current = source;
+        const worklet = new AudioWorkletNode(audioContext, 'pcm-capture-processor', {
+          processorOptions: {
+            targetSampleRate: TARGET_SAMPLE_RATE,
+            sourceSampleRate: audioContext.sampleRate,
+          },
+          numberOfInputs: 1,
+          numberOfOutputs: 0,
+          channelCount: 1,
+        });
+        workletNodeRef.current = worklet;
+
+        // Chunks PCM Int16 LE del worklet al cliente, que los envía o, si el WS
+        // sigue abriendo, los guarda hasta que abra.
+        worklet.port.onmessage = (event) => {
+          const data: unknown = event.data;
+          if (data instanceof ArrayBuffer) {
+            client.sendChunk(data);
+            onLevelRef.current?.(micLevel(data));
+            return;
+          }
+          if (isFlushedMessage(data)) flushWaiterRef.current?.();
+        };
+
+        source.connect(worklet);
+        // El worklet no produce salida audio; no conectamos a destination.
+
+        void bus.emit('stt:listening', { userId });
+        setStateAndRef('recording');
+      } catch (err) {
+        if (turn.over) {
+          releaseLocal();
+          return;
+        }
+        // El stream puede no estar aún en los refs: se suelta aquí también.
         releaseLocal();
-        return;
+        fail(describeMicError(err), err instanceof WhisperSttError);
       }
-      // El stream puede no estar aún en los refs: se suelta aquí también.
-      releaseLocal();
-      fail(describeMicError(err));
-    }
-  }, [bus, serviceUrl, userId, setStateAndRef, teardown]);
+    },
+    [bus, serviceUrl, userId, setStateAndRef, teardown],
+  );
+  const start = useCallback(() => begin(false), [begin]);
 
   /**
    * Pide al worklet lo que tenga a medias y espera a que lo entregue. Lo
@@ -422,6 +444,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       if (turn !== null && !turn.over) {
         turn.over = true;
         setError(describeMicError(err));
+        setWhisperFailed(err instanceof WhisperSttError);
         setStateAndRef('error');
       }
     } finally {
@@ -431,9 +454,16 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
   }, [cancelTurn, flushWorklet, setStateAndRef, teardown]);
 
   const cancel = useCallback((): void => {
-    if (stateRef.current !== 'recording' && stateRef.current !== 'requesting') return;
+    if (!['requesting', 'recording', 'finalizing'].includes(stateRef.current)) return;
     cancelTurn();
   }, [cancelTurn]);
+
+  const dismissError = useCallback((): void => {
+    if (stateRef.current !== 'error') return;
+    setError(null);
+    setWhisperFailed(false);
+    setStateAndRef('idle');
+  }, [setStateAndRef]);
 
   // Listeners de teclado: keydown/keyup de la tecla configurada. Ignora
   // si el foco está en un input/textarea (espacio sirve para escribir).
@@ -447,12 +477,12 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       if (isTypingTarget(e.target)) return;
       if (keyboardFocus.current && isOtherControl(e.target)) return;
       e.preventDefault();
-      void start();
+      void begin(true);
     }
     function onKeyUp(e: KeyboardEvent): void {
-      if (e.code !== activationKey) return;
-      if (isTypingTarget(e.target)) return;
-      void stop();
+      // Aunque el foco haya saltado al campo mientras se hablaba. Un dictado
+      // que empezó con el botón no es suyo: ese espacio es de lo que se escribe.
+      if (e.code === activationKey && byKeyRef.current) void stop();
     }
 
     window.addEventListener('keydown', onKeyDown);
@@ -461,7 +491,7 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [activationKey, enabled, keyboardFocus, start, state, stop]);
+  }, [activationKey, begin, enabled, keyboardFocus, state, stop]);
 
   // Limpieza si el componente se desmonta a mitad de turno.
   useEffect(() => {
@@ -470,5 +500,5 @@ export function useMicrophonePTT(options: UseMicrophonePTTOptions): UseMicrophon
     };
   }, [teardown]);
 
-  return { state, error, start, stop, cancel };
+  return { state, error, whisperFailed, start, stop, cancel, dismissError };
 }

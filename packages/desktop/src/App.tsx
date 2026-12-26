@@ -23,6 +23,7 @@ import type { EventMap, IEventBus } from '@proyecto-shiro/core';
 import { BusProvider } from './bus-context';
 import { ConnectionProvider, type ConnectionSource } from './connection/connection-context';
 import { ConnectionBanner } from './connection/ConnectionBanner';
+import { useWakeUp } from './health/use-wake-up';
 import { CompanionProvider } from './state/companion-context';
 import { usePresenceReporter } from './state/use-presence-reporter';
 import { SystemNotices } from './notices/SystemNotices';
@@ -148,6 +149,7 @@ function AppShell({
   const [shiroTab, setShiroTab] = useState<ShiroTabId>('profile');
   const [systemTab, setSystemTab] = useState<SystemTabId>('status');
   const [menuHidden, setMenuHidden] = useState(readMenuHidden);
+  const wakeUp = useWakeUp();
 
   function toggleMenu(): void {
     writeMenuHidden(!menuHidden);
@@ -159,8 +161,9 @@ function AppShell({
       {/* Aviso de auto-update (ADR 0024 §4). Invisible fuera de Tauri
           y cuando la app está al día. */}
       <UpdateBanner />
-      {/* Aviso de conexión perdida con el core-host (P-07a). */}
-      <ConnectionBanner />
+      {/* Aviso de conexión perdida con el core-host (P-07a). En Conversación lo
+          dice el propio escenario, sin tapar nada. */}
+      <ConnectionBanner hidden={screen === 'chat'} />
       {/* Modal de aprobación de tools agénticas confirm (ADR 0022 §4).
           Invisible salvo cuando Shiro pide permiso para una acción. */}
       <ToolApprovalModal />
@@ -174,7 +177,16 @@ function AppShell({
           <UsageChip />
         </Header>
         <div className={styles.content}>
-          {screen === 'chat' && <ConversationScreen onComposingChange={onComposingChange} />}
+          {screen === 'chat' && (
+            <ConversationScreen
+              onComposingChange={onComposingChange}
+              wakeUp={wakeUp}
+              onOpenSystem={() => {
+                setSystemTab('status');
+                setScreen('system');
+              }}
+            />
+          )}
           {screen === 'shiro' && <ShiroScreen tab={shiroTab} onTabChange={setShiroTab} />}
           {screen === 'system' && <SystemScreen tab={systemTab} onTabChange={setSystemTab} />}
         </div>

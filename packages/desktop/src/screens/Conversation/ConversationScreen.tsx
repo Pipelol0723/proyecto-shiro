@@ -1,60 +1,75 @@
 /**
- * ConversationScreen — pantalla principal del cliente.
+ * ConversationScreen — el escenario y, a su lado, el historial.
  *
- * Coordina:
- *   - El orbe (avatar placeholder) — reactivo al state del companion.
- *   - Subtítulos en vivo (sttLive cuando el usuario habla, subtitle
- *     cuando Shiro habla).
- *   - Input de texto para enviar mensajes manualmente → emite
- *     `user:message` al bus.
- *   - Botón de micro real (push-to-talk) que captura audio del micro,
- *     lo manda al microservicio Whisper por WS y publica los eventos
- *     `stt:listening` / `stt:partial` / `stt:transcribed` al bus.
- *     También responde a `Space` (mientras el foco no esté en el input).
- *   - ChatPanel lateral con historial.
+ * El escenario enseña a Shiro, su estado en una línea, lo que se dice y el
+ * campo para escribirle o hablarle. Qué estado toca lo decide `stage-view.ts`:
+ * uno solo cada vez, y los problemas (sin oído, sin conexión) dentro del
+ * escenario, sin tapar nada.
  *
- * Toda la lógica del turno (router/llm/tts) vive server-side desde
- * ADR 0012 — el cliente solo emite `user:message` y consume los
- * eventos que el server emite de vuelta.
- *
- * NOTA: la traducción `stt:transcribed` → `user:message` (para arrancar
- * el pipeline conversacional cuando el usuario habla) llega en un PR
- * aparte (PR #13 del hito STT). En este PR el botón ya captura y los
- * eventos `stt:*` se publican; falta el último wire.
+ * Toda la lógica del turno (router/llm/tts) vive server-side desde ADR 0012:
+ * aquí solo se emite `user:message`, se captura el micro (que habla con el
+ * microservicio Whisper) y se consumen los eventos que el servidor devuelve.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Avatar } from '../../components/Avatar';
-import { IconMic, IconSend } from '../../components/Icons';
 import { useBus } from '../../use-bus';
 import { useConnectionState } from '../../connection/use-connection';
+import type { WakeUp } from '../../health/use-wake-up';
 import { newMessageId } from '../../state/message-id';
 import { LOCAL_USER_ID } from '../../state/local-user';
 import { useCompanion } from '../../state/use-companion';
 import { useMicrophonePTT } from '../../audio/useMicrophonePTT';
 import { useAudio } from '../../audio/use-audio';
 import { ChatPanel } from './ChatPanel';
+import { CircuitLine } from './CircuitLine';
+import { Composer } from './Composer';
+import { Notice } from './Notice';
+import { StageWords } from './StageWords';
 import { TurnFailureNotices } from './TurnFailureNotices';
+import { stageView } from './stage-view';
+import { useNarrowWindow } from './use-narrow-window';
 import styles from './ConversationScreen.module.css';
 
 const DEFAULT_AVATAR_SIZE = 560;
-const MIN_AVATAR_SIZE = 360;
+const MIN_AVATAR_SIZE = 180;
 const MAX_AVATAR_SIZE = 720;
+/** Lo que ocupan el texto, el campo y los atajos bajo Shiro. */
+const BELOW_AVATAR_PX = 300;
+
+/** Sin quien lo cuente (las pruebas que montan solo la pantalla), ya arrancó. */
+const AWAKE: WakeUp = { phase: 'awake', health: null };
 
 function clampAvatarSize(size: number): number {
   return Math.min(MAX_AVATAR_SIZE, Math.max(MIN_AVATAR_SIZE, Math.floor(size)));
 }
 
+export interface ConversationScreenProps {
+  onComposingChange?: (value: boolean) => void;
+  /** Cómo va el arranque y qué servicios responden. */
+  wakeUp?: WakeUp;
+  /** Lleva a Sistema, donde se ve qué está apagado. */
+  onOpenSystem?: () => void;
+}
+
 export function ConversationScreen({
   onComposingChange,
-}: { onComposingChange?: (value: boolean) => void } = {}): JSX.Element {
+  wakeUp = AWAKE,
+  onOpenSystem,
+}: ConversationScreenProps = {}): JSX.Element {
   const bus = useBus();
   const [state, dispatch] = useCompanion();
   // Sin conexión abierta no se puede escribir ni hablar (P-07a, R-068).
   const connected = useConnectionState() === 'open';
   const [draft, setDraft] = useState('');
-  const [chatOpen, setChatOpen] = useState(true);
+  // En una ventana estrecha el historial empieza plegado; cada ancho recuerda
+  // lo suyo.
+  const narrow = useNarrowWindow();
+  const [chatOpen, setChatOpen] = useState({ wide: true, narrow: false });
+  const width = narrow ? 'narrow' : 'wide';
   const stageRef = useRef<HTMLElement | null>(null);
+  const figureRef = useRef<HTMLDivElement | null>(null);
+  const meterRef = useRef<HTMLSpanElement | null>(null);
   const [avatarSize, setAvatarSize] = useState(DEFAULT_AVATAR_SIZE);
 
   // Un mensaje a medias, escrito o dictándose: lo lleva el informe de
@@ -72,24 +87,31 @@ export function ConversationScreen({
   useEffect(() => {
     return () => {
       // Al salir se desmonta el micro y su dictado se corta sin transcripción:
-      // sin esto, «Escuchando…» seguía puesto al volver.
+      // sin esto, «Te escucho» seguía puesto al volver.
       dispatch({ type: 'LISTEN_END' });
     };
   }, [dispatch]);
 
+  // El tamaño sale del escenario y no del hueco que deja el texto: cambiarlo
+  // reconstruye el modelo Live2D. Si el hueco se queda corto (un aviso, una
+  // frase larga), la figura solo se encoge.
   useEffect(() => {
     const stage = stageRef.current;
-    if (stage === null) return;
+    const figure = figureRef.current;
+    if (stage === null || figure === null) return;
 
-    const updateAvatarSize = (): void => {
+    const update = (): void => {
       const { width, height } = stage.getBoundingClientRect();
-      const nextSize = clampAvatarSize(Math.min(width * 0.56, height - 260));
-      setAvatarSize((current) => (current === nextSize ? current : nextSize));
+      const size = clampAvatarSize(Math.min(width * 0.56, height - BELOW_AVATAR_PX));
+      setAvatarSize(size);
+      const fit = figure.clientHeight === 0 ? 1 : Math.min(1, figure.clientHeight / size);
+      figure.style.setProperty('--fit', fit.toFixed(3));
     };
 
-    updateAvatarSize();
-    const resizeObserver = new ResizeObserver(updateAvatarSize);
+    update();
+    const resizeObserver = new ResizeObserver(update);
     resizeObserver.observe(stage);
+    resizeObserver.observe(figure);
 
     return () => {
       resizeObserver.disconnect();
@@ -101,50 +123,76 @@ export function ConversationScreen({
   // 0020) — el toggle de la UI cambia esta preferencia.
   const ttsPlayback = useAudio();
 
-  // Mientras el LLM piensa, bloqueamos input. Mientras Shiro habla
-  // (speaking) SÍ permitimos input — pero antes emitimos `tts:cancel`
-  // para cortar el audio actual (ADR 0020 decisión 4: cancelable
-  // mid-speech). Sin esta distinción el usuario no podría corregir
-  // hasta que la frase obsoleta terminara.
-  const thinking = state.thinking;
-  const sending = thinking; // alias semántico para los disables
+  // Mientras piensa se puede ir escribiendo, pero no enviar. Mientras habla sí,
+  // y antes se corta su voz (ADR 0020, decisión 4): si no, habría que esperar
+  // a que acabara una frase que ya no viene a cuento.
+  const { thinking, speaking, speakingTurnId } = state;
+  const { cancel: cancelVoice } = ttsPlayback;
+  const stopSpeaking = useCallback((): void => {
+    cancelVoice(speakingTurnId);
+    if (speaking) dispatch({ type: 'SPEAK_END' });
+  }, [cancelVoice, speakingTurnId, speaking, dispatch]);
   function beginInput(): boolean {
     if (!connected || thinking) return false;
-    ttsPlayback.cancel(state.speakingTurnId);
-    if (state.speaking) dispatch({ type: 'SPEAK_END' });
+    stopSpeaking();
     return true;
   }
+  useEffect(() => {
+    if (!speaking) return;
+    function onKeyDown(e: KeyboardEvent): void {
+      // Con un permiso por contestar, Escape es suyo. Se mira en la captura,
+      // antes de que el diálogo se cierre con esa misma pulsación.
+      // Y `isComposing`: ese Escape cierra las sugerencias de un teclado asiático.
+      if (e.key !== 'Escape' || e.isComposing) return;
+      if (document.querySelector('[role="alertdialog"]') !== null) return;
+      stopSpeaking();
+    }
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [speaking, stopSpeaking]);
+
+  // Cuatro veces por segundo: va directo al nodo, sin repintar la pantalla.
+  const showLevel = useCallback((level: number): void => {
+    meterRef.current?.style.setProperty('--mic-level', level.toFixed(2));
+  }, []);
   const ptt = useMicrophonePTT({
     bus,
     userId: LOCAL_USER_ID,
     // Un turno aceptado durante la captura aún debe dejar pasar el keyup.
     enabled: connected,
     beforeStart: beginInput,
+    onLevel: showLevel,
   });
   const micActive = ptt.state === 'recording' || ptt.state === 'requesting';
-  const micDisabled = ptt.state === 'unsupported' || (thinking && !micActive) || !connected;
+  const finishing = ptt.state === 'finalizing';
+  const micDisabled =
+    ptt.state === 'unsupported' || finishing || (thinking && !micActive) || !connected;
 
-  // Si se pierde la conexión con la captura en curso, `enabled` desmonta los
+  // Si se pierde la conexión con un dictado en curso, `enabled` desmonta los
   // listeners de teclado (se pierde el keyup) y el botón queda deshabilitado
-  // (se pierde el pointerup): hay que parar el micro explícitamente.
-  // Se cancela (no `stop`): parar pediría la transcripción a Whisper y se
-  // emitiría un `stt:transcribed` local que el servidor nunca recibiría.
-  // Además se apaga `listening`: si la conexión se cayó mientras el micro
-  // arrancaba, su `stt:listening` llega después de CONNECTION_LOST y nadie más
-  // lo apagaría («Escuchando…» fijo).
-  const { state: pttState, cancel: pttCancel } = ptt;
+  // (se pierde el pointerup): hay que cortarlo aquí. También si el micro aún
+  // arrancaba, porque empezaría a grabar sin nadie que lo suelte, y si ya se
+  // estaba transcribiendo, porque el texto entraría en el historial sin que el
+  // servidor lo recibiera. Que se perdió lo dice `CONNECTION_LOST`.
+  const { cancel: pttCancel, dismissError } = ptt;
+  const dictating = micActive || finishing;
   useEffect(() => {
-    if (!connected && pttState === 'recording') {
-      pttCancel();
-      dispatch({ type: 'LISTEN_END' });
-    }
-  }, [connected, pttState, pttCancel, dispatch]);
+    if (!connected && dictating) pttCancel();
+  }, [connected, dictating, pttCancel]);
 
   // Si el micro falla tras `stt:listening` (permiso denegado, sin dispositivo),
-  // nadie emitiría `stt:transcribed` y «Escuchando…» quedaría fijo (R-118).
+  // nadie emitiría `stt:transcribed` y «Te escucho» quedaría fijo (R-118).
   useEffect(() => {
     if (ptt.state === 'error' && state.listening) dispatch({ type: 'LISTEN_END' });
   }, [ptt.state, state.listening, dispatch]);
+
+  // Si el fallo es de Whisper, el informe de salud que se tiene ya no vale.
+  const whisperFailed = ptt.state === 'error' && ptt.whisperFailed;
+  useEffect(() => {
+    if (whisperFailed) void bus.emit('system:health-check', {});
+  }, [bus, whisperFailed]);
 
   async function sendMessage(text: string): Promise<void> {
     if (!text.trim() || !beginInput()) return;
@@ -155,141 +203,129 @@ export function ConversationScreen({
     });
   }
 
-  function onSubmitText(e: React.FormEvent): void {
-    e.preventDefault();
+  function send(): void {
     const text = draft.trim();
-    if (!text || sending || !connected) return;
+    if (!text || thinking || !connected) return;
     setDraft('');
     void sendMessage(text);
   }
 
-  // Click-and-hold como alternativa al teclado: pulsar el botón inicia
-  // captura; soltar (o salir) la termina. Para accesibilidad básica,
-  // un toggle con click rápido también funciona.
-  function onMicPointerDown(e: React.PointerEvent<HTMLButtonElement>): void {
-    if (micDisabled) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    void ptt.start();
-  }
-  function onMicPointerUp(): void {
-    if (micActive) void ptt.stop();
-  }
+  const view = stageView({
+    connected,
+    wakeUp,
+    listening: state.listening,
+    finishing,
+    speaking,
+    thinking,
+    unheard: state.unheard,
+    hasHistory: state.history.length > 0,
+  });
+  const lastMessage = state.history.at(-1);
+
+  // Whisper ha vuelto: el aviso de que no contestaba ya no es verdad. Solo si
+  // consta que estuvo caído; otros fallos suyos no se arreglan así.
+  const wasDeaf = useRef(false);
+  useEffect(() => {
+    if (wasDeaf.current && !view.deaf && whisperFailed) dismissError();
+    wasDeaf.current = view.deaf;
+  }, [view.deaf, whisperFailed, dismissError]);
 
   const micTitle = (() => {
-    if (ptt.state === 'unsupported') return 'Tu navegador no soporta captura de audio';
-    if (!connected) return 'Sin conexión con Shiro';
-    if (micActive) return 'Soltando para terminar…';
-    if (sending) return 'Espera a que termine el turno actual';
-    if (state.speaking) return 'Interrumpir y hablar';
-    return 'Mantén pulsado (o Space) para hablar';
+    if (ptt.state === 'unsupported') return 'Aquí no puedo usar el micrófono';
+    if (!connected) return 'Micrófono no disponible sin conexión';
+    if (micActive) return 'Te escucho: suelta para enviar';
+    if (finishing) return 'Estoy pasando a texto lo que has dicho';
+    if (thinking) return 'Estoy pensando: espera un momento para hablar';
+    if (view.deaf) return 'Whisper está apagado: mantén pulsado para probar otra vez';
+    if (speaking) return 'Interrumpirme y hablar';
+    return 'Mantén pulsado para hablar';
   })();
-
-  const muteTitle = ttsPlayback.muted
-    ? 'Audio silenciado en este dispositivo — click para activar'
-    : 'Audio activo — click para silenciar';
+  const openSystem =
+    onOpenSystem === undefined ? undefined : { label: 'Abrir Sistema', onClick: onOpenSystem };
 
   return (
     <div className={styles.screen}>
-      <section ref={stageRef} className={styles.stage}>
-        <Avatar
-          emotion={state.emotion}
-          speaking={state.speaking}
-          listening={state.listening}
-          thinking={state.thinking}
-          size={avatarSize}
-          audioElement={ttsPlayback.audioElement}
+      <section ref={stageRef} className={styles.stage} aria-label="Escenario">
+        <div ref={figureRef} className={styles.figure}>
+          <CircuitLine />
+          <div className={styles.avatar}>
+            <Avatar
+              emotion={state.emotion}
+              speaking={speaking}
+              listening={state.listening}
+              thinking={thinking}
+              presence={view.presence}
+              size={avatarSize}
+              audioElement={ttsPlayback.audioElement}
+            />
+          </div>
+          <CircuitLine flipped />
+        </div>
+
+        <StageWords
+          view={view}
+          heard={state.sttLive}
+          finishing={finishing}
+          question={lastMessage?.role === 'user' ? lastMessage.text : undefined}
+          subtitle={state.subtitle}
+          reply={lastMessage?.role === 'shiro' ? lastMessage : undefined}
+          chatOpen={chatOpen[width]}
+          muted={ttsPlayback.muted}
+          connected={connected}
+          meterRef={meterRef}
         />
 
-        <div className={styles.statusBar}>
-          {state.listening && <span className={styles.status}>Escuchando…</span>}
-          {state.thinking && (
-            <span className={styles.status}>
-              {state.routedTo === null
-                ? 'Pensando…'
-                : `Pensando con ${state.routedTo === 'cloud' ? 'Claude' : 'Qwen'}…`}
-            </span>
+        <div className={styles.notices}>
+          {state.voiceCutByConnection && (
+            <Notice>Hay un problema con la conexión: se cortó lo que estaba diciendo.</Notice>
           )}
-          {state.speaking && <span className={styles.status}>Hablando…</span>}
-          <span className={styles.status} title="Emoción de la última respuesta de Shiro">
-            🎭 {state.emotion}
-          </span>
-          <button
-            type="button"
-            className={styles.muteToggle}
-            onClick={() => {
-              ttsPlayback.setMuted(!ttsPlayback.muted);
-            }}
-            title={muteTitle}
-            aria-label={muteTitle}
-            aria-pressed={ttsPlayback.muted}
-          >
-            {ttsPlayback.muted ? 'audio off' : 'audio on'}
-          </button>
+          <TurnFailureNotices failures={state.turnFailures} />
+          {ptt.state === 'error' && ptt.error !== null ? (
+            <Notice role="alert" action={ptt.whisperFailed ? openSystem : undefined}>
+              {ptt.error}
+            </Notice>
+          ) : (
+            view.deaf &&
+            view.state === 'idle' && (
+              <>
+                <Notice action={openSystem}>No te oigo. Whisper está apagado.</Notice>
+                <p className={styles.aside}>Escribir sigue funcionando.</p>
+              </>
+            )
+          )}
         </div>
 
-        {/* Subtítulos / transcripción en vivo */}
-        <div className={styles.captionBox}>
-          {state.sttLive && <p className={styles.userCaption}>{state.sttLive}</p>}
-          {state.subtitle && <p className={styles.shiroCaption}>{state.subtitle}</p>}
-        </div>
-
-        {state.voiceCutByConnection && (
-          <p className={styles.cutNotice} role="status">
-            Hay un problema con la conexión: se cortó lo que Shiro estaba diciendo.
-          </p>
-        )}
-
-        <TurnFailureNotices failures={state.turnFailures} />
-
-        {ptt.state === 'error' && ptt.error !== null && (
-          <p className={styles.micError} role="alert">
-            {ptt.error}
-          </p>
-        )}
-
-        <form className={styles.inputDock} onSubmit={onSubmitText}>
-          <button
-            type="button"
-            className={`${styles.iconBtn} ${micActive ? styles.micRecording : ''}`}
-            data-ptt
-            disabled={micDisabled}
-            onPointerDown={onMicPointerDown}
-            onPointerUp={onMicPointerUp}
-            onPointerCancel={onMicPointerUp}
-            onPointerLeave={onMicPointerUp}
-            title={micTitle}
-            aria-label={micTitle}
-            aria-pressed={micActive}
-          >
-            <IconMic />
-          </button>
-          <input
-            type="text"
-            className={styles.input}
-            placeholder={connected ? 'Escribe a Shiro…' : 'Sin conexión con Shiro…'}
-            value={draft}
-            disabled={sending || !connected}
-            onChange={(e) => {
-              setDraft(e.currentTarget.value);
-            }}
-          />
-          <button
-            type="submit"
-            className={`${styles.iconBtn} ${styles.send}`}
-            disabled={sending || !connected || !draft.trim()}
-            aria-label="Enviar"
-          >
-            <IconSend />
-          </button>
-        </form>
+        <Composer
+          draft={draft}
+          onDraftChange={setDraft}
+          onSend={send}
+          onStop={stopSpeaking}
+          placeholder={view.placeholder}
+          connected={connected}
+          thinking={thinking}
+          speaking={speaking}
+          mic={{
+            active: micActive,
+            disabled: micDisabled,
+            deaf: view.deaf,
+            title: micTitle,
+            onPress: () => {
+              void ptt.start();
+            },
+            onRelease: () => {
+              if (micActive) void ptt.stop();
+            },
+          }}
+          muted={ttsPlayback.muted}
+          onMutedChange={ttsPlayback.setMuted}
+        />
       </section>
 
       <ChatPanel
         history={state.history}
-        open={chatOpen}
+        open={chatOpen[width]}
         onToggle={() => {
-          setChatOpen((v) => !v);
+          setChatOpen((open) => ({ ...open, [width]: !open[width] }));
         }}
       />
     </div>

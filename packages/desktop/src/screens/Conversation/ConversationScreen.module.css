@@ -1,6 +1,7 @@
 .screen {
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -9,70 +10,77 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 14px;
-  padding: 32px 32px 36px;
   min-width: 0;
   min-height: 0;
+  padding: 16px 24px 14px;
+  background-image: radial-gradient(var(--border-soft) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-.statusBar {
+/* Shiro ocupa lo que dejan el texto y el campo, y si no cabe se encoge. */
+.figure {
+  flex: 1;
   display: flex;
-  gap: 12px;
-  min-height: 24px;
-}
-
-.status {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-mute);
-  padding: 4px 12px;
-  border-radius: var(--radius-mark);
-  background: var(--surface);
-  border: 1px solid var(--surface-border);
-}
-
-.captionBox {
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
   width: 100%;
-  max-width: 640px;
-  min-height: 64px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.avatar {
+  flex: none;
+  transform: scale(var(--fit, 1));
+}
+
+.circuit {
+  flex: none;
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.circuit rect {
+  fill: var(--border-strong);
+  stroke: none;
+}
+
+.flipped {
+  transform: scaleX(-1);
+}
+
+.notices {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 8px;
-  align-items: center;
+  max-width: 620px;
+}
+
+.notices:empty {
+  display: none;
+}
+
+.aside {
+  margin: 0;
   text-align: center;
-}
-
-.userCaption {
-  font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 13px;
   color: var(--ink-faint);
-  font-style: italic;
-  margin: 0;
-}
-
-.shiroCaption {
-  font-family: var(--font-display);
-  font-size: 19px;
-  color: var(--ink);
-  line-height: 1.4;
-  margin: 0;
-  max-width: 640px;
 }
 
 .inputDock {
   display: flex;
-  align-items: center;
+  flex: none;
+  align-items: flex-end;
   gap: 8px;
   width: 100%;
-  max-width: 640px;
+  max-width: 620px;
   padding: 8px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--surface-border);
-  backdrop-filter: var(--backdrop-blur);
-  -webkit-backdrop-filter: var(--backdrop-blur);
-  box-shadow: var(--shadow-md);
+  background: var(--field);
 }
 
 /* El campo no lleva marco propio: su foco lo enseña el muelle entero. */
@@ -80,27 +88,72 @@
   border-color: var(--focus);
 }
 
-.iconBtn {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-sm);
+/* Crece con lo que se escribe, hasta unas cinco líneas. */
+.input {
+  field-sizing: content;
+  flex: 1;
+  min-width: 0;
+  max-height: 122px;
+  padding: 11px 4px;
+  border: none;
   background: transparent;
-  color: var(--ink-mute);
+  resize: none;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink);
+}
+
+/* En una línea: si se partiera, el campo vacío crecería por el ejemplo. */
+.input::placeholder {
+  overflow: hidden;
+  color: var(--ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input:focus {
+  outline: none;
+}
+
+.mic,
+.send,
+.stop {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  height: 44px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   transition:
     background 160ms var(--ease-out),
     color 160ms var(--ease-out);
 }
 
-.iconBtn:hover:not(:disabled) {
+.mic {
+  color: var(--ink-mute);
+  border-color: var(--border);
+}
+
+.mic:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent);
 }
 
-.iconBtn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+/* Whisper apagado: trazo discontinuo, además del icono tachado. */
+.mic[data-deaf='true'] {
+  border-style: dashed;
+  border-color: var(--warn);
+}
+
+.mic[aria-pressed='true'],
+.mic[aria-pressed='true']:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .send {
@@ -113,90 +166,53 @@
   color: var(--on-accent);
 }
 
-/* Botón micro mientras el PTT está activo: rellena con acento y pulsa */
-.micRecording {
-  background: var(--accent);
-  color: var(--on-accent);
-  animation: micPulse 1s var(--ease-out) infinite;
-}
-
-.micRecording:hover {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-@keyframes micPulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 var(--halo);
-  }
-  50% {
-    box-shadow: 0 0 0 6px transparent;
-  }
-}
-
-.cutNotice {
-  font-family: var(--font-body);
-  font-size: 12px;
-  color: var(--ink);
-  margin: 0;
-  padding: 4px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface-solid);
-  border: 1px solid var(--warn);
-  max-width: 640px;
-  text-align: center;
-}
-
-.micError {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-mute);
-  margin: 0;
-  padding: 4px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--surface-border);
-  max-width: 640px;
-  text-align: center;
-}
-
-.muteToggle {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-mute);
-  padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  border: 1px solid var(--surface-border);
-  transition:
-    background 160ms var(--ease-out),
-    color 160ms var(--ease-out);
-}
-
-.muteToggle:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.muteToggle[aria-pressed='true'] {
-  color: var(--ink-faint);
-}
-
-.input {
-  flex: 1;
-  border: none;
+.send:disabled,
+.mic:disabled {
   background: transparent;
-  font-family: var(--font-body);
-  font-size: 14px;
-  color: var(--ink);
-  padding: 8px 4px;
+  border-color: var(--border-soft);
+  color: var(--ink-faint);
+  cursor: not-allowed;
 }
 
-.input::placeholder {
+.stop {
+  padding: 0 16px 0 12px;
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stop:hover {
+  border-color: var(--accent-2);
+}
+
+.hints {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 18px;
+  font-size: 12px;
   color: var(--ink-faint);
 }
 
-.input:focus {
-  outline: none;
+.hints kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-mark);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-mute);
+}
+
+.voice {
+  min-height: 24px;
+  color: var(--ink-mute);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.voice:hover {
+  color: var(--accent);
 }

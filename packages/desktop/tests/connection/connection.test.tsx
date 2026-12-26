@@ -217,7 +217,7 @@ describe('ConversationScreen sin conexión', () => {
       </Tree>,
     );
     const mic = (): HTMLButtonElement => {
-      const el = document.querySelector('button[aria-pressed]:not([aria-label^="Audio"])');
+      const el = document.querySelector('button[data-ptt]');
       if (el === null) throw new Error('micro no encontrado');
       return el as HTMLButtonElement;
     };
@@ -230,7 +230,7 @@ describe('ConversationScreen sin conexión', () => {
 
     const input = screen.getByRole('textbox');
     expect(input).toHaveProperty('disabled', true);
-    expect(input.getAttribute('placeholder')).toMatch(/Sin conexión con Shiro/);
+    expect(input.getAttribute('placeholder')).toBe('Ahora no puedo leerte.');
     expect(screen.getByRole('button', { name: 'Enviar' })).toHaveProperty('disabled', true);
     expect(mic().disabled).toBe(true);
   });
@@ -247,8 +247,8 @@ describe('ConversationScreen sin conexión', () => {
       await bus.emit('turn:accepted', { turnId: 'a', origin: 'user', userId: 'me' });
       await bus.emit('stt:listening', {} as EventMap['stt:listening']);
     });
-    expect(screen.getByText('Pensando…')).toBeDefined();
-    expect(screen.getByText(/Escuchando/)).toBeDefined();
+    // De los dos, el escenario enseña uno: el que tiene al dueño hablando.
+    expect(screen.getByText('Te escucho')).toBeDefined();
     await act(async () => {
       await bus.emit('llm:responded', {
         text: 'hola',
@@ -257,14 +257,20 @@ describe('ConversationScreen sin conexión', () => {
         latencyMs: 1,
       } as EventMap['llm:responded']);
     });
-    expect(screen.getByText(/Hablando/)).toBeDefined();
+    await act(async () => {
+      await bus.emit('stt:transcribed', { text: 'hola', userId: 'me', isFinal: true });
+    });
+    expect(screen.getByText('Hablando')).toBeDefined();
+    await act(async () => {
+      await bus.emit('turn:accepted', { turnId: 'b', origin: 'user', userId: 'me' });
+      await bus.emit('stt:listening', { userId: 'me' });
+    });
 
     act(() => {
       source.set('closed');
     });
 
-    expect(screen.queryByText(/Pensando/)).toBeNull();
-    expect(screen.queryByText(/Escuchando/)).toBeNull();
-    expect(screen.queryByText(/Hablando/)).toBeNull();
+    // En reposo solo está si no escucha, ni piensa, ni habla.
+    expect(screen.getByText('En reposo')).toBeDefined();
   });
 });

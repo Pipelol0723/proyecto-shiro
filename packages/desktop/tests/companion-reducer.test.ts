@@ -78,6 +78,23 @@ describe('companionReducer', () => {
       // El historial lo alimenta USER_SAID (que llega por user:message),
       // no STT_FINAL, para unificar el camino tipeado/hablado.
       expect(result.history).toHaveLength(0);
+      expect(result.unheard).toBe(false);
+    });
+
+    it('vacío, apunta que no se oyó nada hasta que pase algo nuevo', () => {
+      const unheard = companionReducer(
+        { ...baseState, listening: true },
+        { type: 'STT_FINAL', text: '  ', userId: 'u1' },
+      );
+      expect(unheard).toMatchObject({ listening: false, unheard: true });
+      for (const next of [
+        { type: 'LISTEN_START' },
+        { type: 'USER_SAID', text: 'hola', userId: 'u1' },
+        { type: 'SHIRO_REPLY', text: 'hola', emotion: 'neutral', latencyMs: 1 },
+        { type: 'CONNECTION_LOST' },
+      ] as const) {
+        expect(companionReducer(unheard, next).unheard).toBe(false);
+      }
     });
   });
 

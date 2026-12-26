@@ -1,0 +1,131 @@
+/* Alto fijo de partida, para que Shiro no salte cada vez que cambia el texto. */
+.words {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  min-height: 96px;
+  text-align: center;
+}
+
+.words p {
+  margin: 0;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-mute);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.note,
+.caption {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+/* Una respuesta larga se lee entera en el historial: aquí no echa a Shiro. */
+.caption {
+  max-height: 5.6em;
+  overflow-y: auto;
+  padding: 0 12px;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-width: thin;
+}
+
+/* Lo último que dijo, ya en reposo. */
+.caption[data-caption='idle'] {
+  color: var(--ink-mute);
+}
+
+/* Un dictado largo no empuja el campo fuera de la ventana. La columna del revés
+   deja a la vista el final, que es lo que se está diciendo. */
+.heard {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 5.8em;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+
+.question {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--ink-faint);
+}
+
+/* Ocho barras: las encendidas dicen cómo de alto entra la voz. */
+.meter {
+  --mic-level: 0;
+  display: inline-flex;
+  gap: 3px;
+}
+
+.meter i {
+  width: 6px;
+  height: 12px;
+  color: var(--accent);
+  background: currentColor;
+  opacity: clamp(0.2, (var(--mic-level) * 8 - var(--bar)) * 8, 1);
+  transition: opacity 120ms linear;
+}
+
+/* Con un arranque normal no llega a verse: tarda menos que esto. */
+.parts {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-faint);
+  animation: parts-in 200ms 400ms var(--ease-out) backwards;
+}
+
+.parts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@keyframes parts-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.readOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
